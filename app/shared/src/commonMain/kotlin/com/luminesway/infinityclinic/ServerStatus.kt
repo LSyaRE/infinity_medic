@@ -1,0 +1,73 @@
+package com.luminesway.infinityclinic
+
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import demo1.app.shared.generated.resources.Res
+import demo1.app.shared.generated.resources.server_connected
+import demo1.app.shared.generated.resources.server_disconnected
+import demo1.app.shared.generated.resources.server_retry
+import io.ktor.client.*
+import io.ktor.client.call.*
+import io.ktor.client.plugins.*
+import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.jetbrains.compose.resources.getString
+
+internal val defaultHttpClient by lazy {
+    HttpClient {
+        install(ContentNegotiation) { json() }
+        install(HttpTimeout) { requestTimeoutMillis = 5_000 }
+    }
+}
+
+/** True only if our own server answers, not just anything listening on the port. */
+suspend fun isServerUp(baseUrl: String = getPlatform().serverUrl, client: HttpClient = defaultHttpClient): Boolean =
+    try {
+        val response = client.get("$baseUrl/health")
+        response.status == HttpStatusCode.OK && response.body<HealthResponse>().service == SERVICE_NAME
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        false
+    }
+
+private const val CHECK_INTERVAL_MS = 10_000L
+
+/** Checks the server periodically and shows a snackbar whenever the connection state changes. */
+@Composable
+fun ServerStatusWatcher(snackbar: SnackbarHostState) {
+    LaunchedEffect(Unit) {
+        val retryNow = Channel<Unit>(Channel.CONFLATED)
+        var lastUp: Boolean? = null
+        while (true) {
+            val up = isServerUp()
+            if (up != lastUp) {
+                lastUp = up
+                snackbar.currentSnackbarData?.dismiss()
+                // showSnackbar suspends until dismissed, so it runs apart from the polling loop.
+                launch {
+                    val result = snackbar.showSnackbar(
+                        getString(if (up) Res.string.server_connected else Res.string.server_disconnected),
+                        actionLabel = if (up) null else getString(Res.string.server_retry),
+                        withDismissAction = true,
+                        // "Disconnected" stays until the connection is back or the user closes it.
+                        duration = if (up) SnackbarDuration.Short else SnackbarDuration.Indefinite,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        lastUp = null // show the outcome of the retry, even if still disconnected
+                        retryNow.trySend(Unit)
+                    }
+                }
+            }
+            withTimeoutOrNull(CHECK_INTERVAL_MS) { retryNow.receive() }
+        }
+    }
+}

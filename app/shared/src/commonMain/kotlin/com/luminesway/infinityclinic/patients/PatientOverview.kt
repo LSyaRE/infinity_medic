@@ -1,0 +1,123 @@
+package com.luminesway.infinityclinic.patients
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import demo1.app.shared.generated.resources.*
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+
+/** Sections of a patient's record. Each one will open its own screen; none exist yet. */
+enum class PatientSection(val title: StringResource, val description: StringResource, val icon: DrawableResource) {
+    PERSONAL(Res.string.option_personal_title, Res.string.option_personal_desc, Res.drawable.ic_person),
+    HISTORY(Res.string.option_history_title, Res.string.option_history_desc, Res.drawable.ic_description),
+    APPOINTMENTS(Res.string.option_appointments_title, Res.string.option_appointments_desc, Res.drawable.ic_event),
+    PRESCRIPTIONS(Res.string.option_prescriptions_title, Res.string.option_prescriptions_desc, Res.drawable.ic_pharmacy),
+    EXAMS(Res.string.option_exams_title, Res.string.option_exams_desc, Res.drawable.ic_science),
+    ALLERGIES(Res.string.option_allergies_title, Res.string.option_allergies_desc, Res.drawable.ic_warning),
+}
+
+/** Selected patient: identity header plus one button per record section. */
+@Composable
+fun PatientOverview(
+    patient: PatientSummary,
+    onSectionClick: (PatientSection) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
+        PatientHeader(patient, onClose)
+        Spacer(Modifier.height(24.dp))
+        BoxWithConstraints {
+            val columns = when {
+                maxWidth >= 720.dp -> 3
+                maxWidth >= 440.dp -> 2
+                else -> 1
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PatientSection.entries.chunked(columns).forEach { row ->
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { section ->
+                            SectionButton(section, { onSectionClick(section) }, Modifier.weight(1f).fillMaxHeight())
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(56.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+            Text(patient.initials, style = MaterialTheme.typography.titleMedium, color = colors.onPrimary)
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(patient.name, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(Res.string.patient_meta, patient.document, patient.age),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            // Honest label: these patients are invented.
+            Text(
+                stringResource(Res.string.patients_sample_badge),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSecondaryContainer,
+                modifier = Modifier
+                    .background(colors.secondaryContainer, MaterialTheme.shapes.small)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        IconButton(onClick = onClose) {
+            Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.patient_close))
+        }
+    }
+}
+
+@Composable
+private fun SectionButton(section: PatientSection, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerLowest,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        modifier = modifier,
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+            Box(
+                Modifier.size(40.dp).background(colors.primaryContainer, MaterialTheme.shapes.medium),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(section.icon), null, Modifier.size(22.dp), tint = colors.onPrimaryContainer)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(stringResource(section.title), style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    stringResource(section.description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

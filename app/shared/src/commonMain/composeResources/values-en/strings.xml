@@ -1,0 +1,70 @@
+<resources>
+    <string name="app_name">Infinity Clinic</string>
+
+    <string name="auth_login_title">Sign in</string>
+    <string name="auth_register_title">Create account</string>
+    <string name="auth_email">Email</string>
+    <string name="auth_password">Password</string>
+    <string name="auth_password_hint">At least %1$d characters</string>
+    <string name="auth_login_action">Sign in</string>
+    <string name="auth_register_action">Sign up</string>
+    <string name="auth_no_account">No account? Sign up</string>
+    <string name="auth_have_account">Already have an account? Sign in</string>
+    <string name="auth_logout">Sign out</string>
+
+    <string name="error_invalid_email">Enter a valid email address</string>
+    <string name="error_password_too_short">Password must be at least %1$d characters</string>
+    <string name="error_invalid_credentials">Incorrect email or password</string>
+    <string name="error_email_taken">An account with that email already exists</string>
+    <string name="error_server_unavailable">We couldn't reach the clinic. Please try again in a few minutes.</string>
+
+    <string name="server_connected">Connected to the clinic</string>
+    <string name="server_retry">Retry</string>
+    <string name="server_disconnected">No connection to the clinic. We'll keep trying.</string>
+
+    <string name="action_back">Back</string>
+
+    <string name="account_login">Sign in</string>
+    <string name="account_menu">My account</string>
+
+    <string name="patients_title">Patients</string>
+    <string name="patients_search_hint">Search patient by name or ID</string>
+    <string name="patients_create">New patient</string>
+    <string name="patients_create_soon">Registering patients is coming soon. Nothing is saved yet.</string>
+    <string name="patients_empty_title">No patients yet</string>
+    <string name="patients_empty_body">Patients you register will show up here. Start with “New patient”.</string>
+    <string name="patients_no_results">No patient matches “%1$s”</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_shortcut">Ctrl K</string>
+    <string name="search_open">Search patient…</string>
+    <string name="search_palette_hint">Type the patient’s name or ID number.</string>
+    <string name="search_add_named">Add new patient “%1$s”</string>
+    <string name="search_esc">Esc</string>
+    <string name="search_enter">Enter</string>
+    <string name="patients_create_soon_named">Registering “%1$s” is coming soon. Nothing is saved yet.</string>
+    <string name="patients_sample_badge">Sample data</string>
+    <string name="patient_meta">ID %1$s · %2$d years</string>
+    <string name="patient_close">Close patient</string>
+    <string name="search_section_patients">Patients</string>
+    <string name="option_soon">“%1$s” is coming soon.</string>
+    <string name="option_personal_title">Personal details</string>
+    <string name="option_personal_desc">ID, contact and emergency contact</string>
+    <string name="option_history_title">Medical history</string>
+    <string name="option_history_desc">Consultations, diagnoses and treatments</string>
+    <string name="option_appointments_title">Appointments</string>
+    <string name="option_appointments_desc">Upcoming and past</string>
+    <string name="option_prescriptions_title">Prescriptions</string>
+    <string name="option_prescriptions_desc">Prescribed medication</string>
+    <string name="option_exams_title">Tests</string>
+    <string name="option_exams_desc">Lab and imaging orders and results</string>
+    <string name="option_allergies_title">Allergies and background</string>
+    <string name="option_allergies_desc">Allergies, chronic conditions and regular medication</string>
+    <string name="nav_open_menu">Open menu</string>
+    <string name="nav_patients">Patients</string>
+    <string name="nav_clinics">Clinics</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="table_name">Name</string>
+    <string name="table_document">ID</string>
+    <string name="table_age">Age</string>
+</resources>

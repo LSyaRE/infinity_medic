@@ -1,0 +1,71 @@
+<!-- Default language: Spanish. English translations live in values-en/strings.xml -->
+<resources>
+    <string name="app_name">Infinity Clinic</string>
+
+    <string name="auth_login_title">Iniciar sesión</string>
+    <string name="auth_register_title">Crear cuenta</string>
+    <string name="auth_email">Correo electrónico</string>
+    <string name="auth_password">Contraseña</string>
+    <string name="auth_password_hint">Mínimo %1$d caracteres</string>
+    <string name="auth_login_action">Entrar</string>
+    <string name="auth_register_action">Registrarme</string>
+    <string name="auth_no_account">¿No tienes cuenta? Regístrate</string>
+    <string name="auth_have_account">¿Ya tienes cuenta? Inicia sesión</string>
+    <string name="auth_logout">Cerrar sesión</string>
+
+    <string name="error_invalid_email">Ingresa un correo electrónico válido</string>
+    <string name="error_password_too_short">La contraseña debe tener al menos %1$d caracteres</string>
+    <string name="error_invalid_credentials">Correo o contraseña incorrectos</string>
+    <string name="error_email_taken">Ya existe una cuenta con ese correo</string>
+    <string name="error_server_unavailable">No pudimos conectarnos con la clínica. Inténtalo de nuevo en unos minutos.</string>
+
+    <string name="server_connected">Conectado con la clínica</string>
+    <string name="server_retry">Reintentar</string>
+    <string name="server_disconnected">Sin conexión con la clínica. Seguiremos intentando.</string>
+
+    <string name="action_back">Volver</string>
+
+    <string name="account_login">Iniciar sesión</string>
+    <string name="account_menu">Mi cuenta</string>
+
+    <string name="patients_title">Pacientes</string>
+    <string name="patients_search_hint">Buscar paciente por nombre o documento</string>
+    <string name="patients_create">Nuevo paciente</string>
+    <string name="patients_create_soon">Registrar pacientes estará disponible pronto. Por ahora no se guardan datos.</string>
+    <string name="patients_empty_title">Aún no hay pacientes</string>
+    <string name="patients_empty_body">Los pacientes que registres aparecerán aquí. Empieza con «Nuevo paciente».</string>
+    <string name="patients_no_results">Ningún paciente coincide con «%1$s»</string>
+    <string name="search_clear">Borrar búsqueda</string>
+    <string name="search_shortcut">Ctrl K</string>
+    <string name="search_open">Buscar paciente…</string>
+    <string name="search_palette_hint">Escribe el nombre o el número de documento del paciente.</string>
+    <string name="search_add_named">Agregar nuevo paciente «%1$s»</string>
+    <string name="search_esc">Esc</string>
+    <string name="search_enter">Enter</string>
+    <string name="patients_create_soon_named">Registrar a «%1$s» estará disponible pronto. Por ahora no se guardan datos.</string>
+    <string name="patients_sample_badge">Datos de ejemplo</string>
+    <string name="patient_meta">Doc. %1$s · %2$d años</string>
+    <string name="patient_close">Cerrar paciente</string>
+    <string name="search_section_patients">Pacientes</string>
+    <string name="option_soon">«%1$s» estará disponible pronto.</string>
+    <string name="option_personal_title">Datos personales</string>
+    <string name="option_personal_desc">Identificación, contacto y contacto de emergencia</string>
+    <string name="option_history_title">Historia clínica</string>
+    <string name="option_history_desc">Consultas, diagnósticos y tratamientos</string>
+    <string name="option_appointments_title">Citas</string>
+    <string name="option_appointments_desc">Próximas y anteriores</string>
+    <string name="option_prescriptions_title">Recetas</string>
+    <string name="option_prescriptions_desc">Medicamentos indicados</string>
+    <string name="option_exams_title">Exámenes</string>
+    <string name="option_exams_desc">Órdenes y resultados de laboratorio e imagen</string>
+    <string name="option_allergies_title">Alergias y antecedentes</string>
+    <string name="option_allergies_desc">Alergias, enfermedades crónicas y medicación habitual</string>
+    <string name="nav_open_menu">Abrir menú</string>
+    <string name="nav_patients">Pacientes</string>
+    <string name="nav_clinics">Clínicas</string>
+    <string name="nav_settings">Configuración</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="table_name">Nombre</string>
+    <string name="table_document">Documento</string>
+    <string name="table_age">Edad</string>
+</resources>
