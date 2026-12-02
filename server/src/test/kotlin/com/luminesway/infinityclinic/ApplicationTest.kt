@@ -17,4 +17,12 @@ class ApplicationTest {
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("Hello, Ktor!", response.bodyAsText())
     }
+
+    @Test
+    fun healthIdentifiesTheService() = testApplication {
+        application {
+            module()
+        }
+        assertEquals("""{"service":"$SERVICE_NAME"}""", client.get("/health").bodyAsText())
+    }
 }
