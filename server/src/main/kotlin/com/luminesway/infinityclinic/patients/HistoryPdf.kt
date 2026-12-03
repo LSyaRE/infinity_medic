@@ -108,6 +108,11 @@ private fun PdfWriter.identification(p: PatientSummary, now: Long) {
     field("Correo", p.email)
     field("Dirección", p.address)
     field("Contacto de emergencia", listOfNotNull(p.emergencyName, p.emergencyRelation?.let { "($it)" }, p.emergencyPhone).joinToString(" "))
+    if (p.legallyIncapable) field("Capacidad legal", "Declarado incapaz")
+    field( // R-06: who signs for the patient
+        "Representante legal",
+        listOfNotNull(p.representativeName, p.representativeRelation?.let { "($it)" }, p.representativeDocument?.let { "C.I. $it" }, p.representativePhone).joinToString(" "),
+    )
 }
 
 private fun PdfWriter.consultation(c: Consultation, author: ResultRow?) {

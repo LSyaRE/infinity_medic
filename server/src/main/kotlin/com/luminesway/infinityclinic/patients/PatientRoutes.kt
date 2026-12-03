@@ -80,6 +80,7 @@ class PatientService(private val db: Database) {
             it[emergencyName] = p.emergencyName
             it[emergencyRelation] = p.emergencyRelation
             it[emergencyPhone] = p.emergencyPhone
+            it.setRepresentative(p)
             it[branchId] = p.branchId
             it[createdAt] = System.currentTimeMillis()
         }.insertedCount == 1
@@ -119,6 +120,7 @@ class PatientService(private val db: Database) {
             it[emergencyName] = p.emergencyName
             it[emergencyRelation] = p.emergencyRelation
             it[emergencyPhone] = p.emergencyPhone
+            it.setRepresentative(p)
             it[Patients.version] = version + 1
         }
         if (!keepClinical) setClinical(clinicId, document, p, by)
@@ -209,6 +211,15 @@ class PatientService(private val db: Database) {
         this[Patients.nameNeedsReview] = p.nameNeedsReview
     }
 
+    /** R-06. */
+    private fun UpdateBuilder<*>.setRepresentative(p: PatientSummary) {
+        this[Patients.legallyIncapable] = p.legallyIncapable
+        this[Patients.representativeName] = p.representativeName
+        this[Patients.representativeDocument] = p.representativeDocument
+        this[Patients.representativeRelation] = p.representativeRelation
+        this[Patients.representativePhone] = p.representativePhone
+    }
+
     internal fun toPatient(r: ResultRow) = PatientSummary(
         firstSurname = r[Patients.firstSurname],
         secondSurname = r[Patients.secondSurname],
@@ -225,6 +236,11 @@ class PatientService(private val db: Database) {
         emergencyName = r[Patients.emergencyName],
         emergencyRelation = r[Patients.emergencyRelation],
         emergencyPhone = r[Patients.emergencyPhone],
+        legallyIncapable = r[Patients.legallyIncapable],
+        representativeName = r[Patients.representativeName],
+        representativeDocument = r[Patients.representativeDocument],
+        representativeRelation = r[Patients.representativeRelation],
+        representativePhone = r[Patients.representativePhone],
         bloodType = r.getOrNull(PatientClinical.bloodType),
         allergies = r.getOrNull(PatientClinical.allergies),
         conditions = r.getOrNull(PatientClinical.conditions),
@@ -299,7 +315,9 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             val (clinic, _) = scope(call) ?: return@put call.respond(HttpStatusCode.NotFound)
             val document = call.parameters["document"].orEmpty()
             val sent = (call.receivePatient(clinic) ?: return@put).copy(document = document)
-            val errors = sent.validate(existingDocuments = emptySet(), today = today())
+            // R-06: a record from before the representative existed stays editable (and syncable) without one; the
+            // record shows it as missing. A new patient can't skip it (POST above).
+            val errors = sent.validate(existingDocuments = emptySet(), today = today(), representativeRequired = false)
             if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
             val stored = service.update(clinic.id, document, sent, call.owner, keepClinical = !clinic.seesClinical)
             call.respond(clinic.shown(stored ?: return@put call.respond(HttpStatusCode.NotFound)))

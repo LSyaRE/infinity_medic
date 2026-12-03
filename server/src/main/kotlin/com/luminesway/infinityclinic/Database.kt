@@ -119,6 +119,12 @@ object Patients : Table("patients") {
     val emergencyName = varchar("emergency_name", 200).nullable()
     val emergencyRelation = varchar("emergency_relation", 80).nullable()
     val emergencyPhone = varchar("emergency_phone", 40).nullable()
+    // R-06: legal representative of minors and the legally incapable; identification, not clinical (R-14).
+    val legallyIncapable = bool("legally_incapable").default(false)
+    val representativeName = varchar("representative_name", 200).nullable()
+    val representativeDocument = varchar("representative_document", 32).nullable()
+    val representativeRelation = varchar("representative_relation", 80).nullable()
+    val representativePhone = varchar("representative_phone", 40).nullable()
     val branchId = long("branch_id").references(Branches.id).nullable()
     val createdAt = long("created_at") // epoch millis, for "newest first"
     /** Soft delete: out of every list and search, still stored, and restorable. Its document stays taken in the clinic. */
@@ -286,6 +292,9 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
             "first_surname" to "VARCHAR(200) NOT NULL DEFAULT ''", "second_surname" to "VARCHAR(200) NULL",
             "first_name" to "VARCHAR(200) NOT NULL DEFAULT ''", "middle_name" to "VARCHAR(200) NULL",
             "name_needs_review" to "BOOLEAN NOT NULL DEFAULT 0", "document_type" to "VARCHAR(16) NULL",
+            "legally_incapable" to "BOOLEAN NOT NULL DEFAULT 0", "representative_name" to "VARCHAR(200) NULL",
+            "representative_document" to "VARCHAR(32) NULL", "representative_relation" to "VARCHAR(80) NULL",
+            "representative_phone" to "VARCHAR(40) NULL",
         )
         // R-02: a document from before types existed is a cédula if it passes the check; otherwise it stays null, to complete.
         if (!hadDocumentType) {

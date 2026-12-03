@@ -35,7 +35,9 @@ class NewPatientTest {
     fun validFormHasNoErrors() {
         assertEquals(emptySet(), errors())
         assertEquals(emptySet(), errors(email = "ana@correo.com"))
-        assertEquals(emptySet(), errors(birth = today)) // born today is fine
+        // Born today is a fine date; as a minor, only the representative is missing (R-06), and on its own step.
+        assertEquals(NewPatientStep.REPRESENTATIVE, errors(birth = today).single { it == REPRESENTATIVE_REQUIRED }.step)
+        assertEquals(setOf(REPRESENTATIVE_REQUIRED), errors(birth = today))
     }
 
     @Test

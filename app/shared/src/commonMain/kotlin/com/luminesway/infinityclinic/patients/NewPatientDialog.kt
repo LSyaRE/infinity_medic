@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -35,6 +36,8 @@ import kotlin.time.Instant
 /** The form is split in short steps so registering doesn't feel like a wall of fields. */
 enum class NewPatientStep(val title: StringResource, val hint: StringResource) {
     IDENTITY(Res.string.new_patient_step_identity, Res.string.new_patient_step_identity_hint),
+    /** R-06: only shown for minors and the legally incapable. */
+    REPRESENTATIVE(Res.string.new_patient_step_representative, Res.string.new_patient_step_representative_hint),
     CONTACT(Res.string.new_patient_step_contact, Res.string.new_patient_step_contact_hint),
     EMERGENCY(Res.string.new_patient_step_emergency, Res.string.new_patient_step_emergency_hint),
     HEALTH(Res.string.new_patient_step_health, Res.string.new_patient_step_health_hint),
@@ -45,13 +48,14 @@ val PatientError.step: NewPatientStep
     get() = when (this) {
         PatientError.EMAIL_INVALID -> NewPatientStep.CONTACT
         PatientError.BLOOD_TYPE_INVALID -> NewPatientStep.HEALTH
+        PatientError.REPRESENTATIVE_REQUIRED, PatientError.REPRESENTATIVE_DOCUMENT_INVALID -> NewPatientStep.REPRESENTATIVE
         else -> NewPatientStep.IDENTITY
     }
 
 val PatientError.message: StringResource
     get() = when (this) {
         PatientError.DOCUMENT_TAKEN -> Res.string.new_patient_document_taken
-        PatientError.DOCUMENT_INVALID -> Res.string.new_patient_document_invalid
+        PatientError.DOCUMENT_INVALID, PatientError.REPRESENTATIVE_DOCUMENT_INVALID -> Res.string.new_patient_document_invalid
         PatientError.BIRTH_DATE_FUTURE -> Res.string.new_patient_birth_future
         PatientError.EMAIL_INVALID -> Res.string.new_patient_email_invalid
         PatientError.NAME_TOO_LONG -> Res.string.new_patient_name_too_long
@@ -79,6 +83,7 @@ private fun String.orNull(): String? = trim().ifEmpty { null }
  * R-01: the name is asked in four fields, as on the cédula; [initialName] (what was typed in search) goes whole into
  * the first surname, for the user to move if needed.
  * R-02: the document comes with its type, cédula by default; a cédula is checked with its check digit.
+ * R-06: a minor, or a patient marked legally incapable, gets a step for the legal representative, all of it required.
  * Without [showClinical] (R-21: reception and administration) the health step is left out; the server rejects it anyway.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -113,18 +118,31 @@ fun NewPatientDialog(
     var conditions by remember { mutableStateOf("") }
     var medications by remember { mutableStateOf("") }
     var branchId by remember { mutableStateOf(initialBranchId) }
+    var legallyIncapable by remember { mutableStateOf(false) }
+    var representativeName by remember { mutableStateOf("") }
+    var representativeDocument by remember { mutableStateOf("") }
+    var representativeRelation by remember { mutableStateOf("") }
+    var representativePhone by remember { mutableStateOf("") }
     // A step shows its errors only after the user tried to leave it, then they update live while fixing.
     var attempted by remember { mutableStateOf(emptySet<NewPatientStep>()) }
     var pickingDate by remember { mutableStateOf(false) }
     val today = remember { today() }
+    val withRepresentative = needsRepresentative(birthDate, legallyIncapable, today)
+    // Typed representative data is dropped (not validated, not saved) once the step no longer applies.
+    fun rep(value: String) = if (withRepresentative) value else ""
     val errors = validateNewPatient(
         firstSurname, secondSurname, firstName, middleName, document, birthDate, sex, email, existingDocuments, today,
         branchId = branchId, branchIds = branches.mapTo(HashSet()) { it.id }, documentType = documentType,
+        legallyIncapable = legallyIncapable, representativeName = rep(representativeName),
+        representativeDocument = rep(representativeDocument), representativeRelation = rep(representativeRelation),
+        representativePhone = rep(representativePhone),
     )
     fun errorOf(vararg kinds: PatientError) = kinds.firstOrNull { it in errors && it.step in attempted }?.message
 
-    // HEALTH is the last step, so dropping it keeps ordinals as indexes.
-    val steps = if (showClinical) NewPatientStep.entries else NewPatientStep.entries - NewPatientStep.HEALTH
+    val steps = NewPatientStep.entries.filter {
+        (showClinical || it != NewPatientStep.HEALTH) && (withRepresentative || it != NewPatientStep.REPRESENTATIVE)
+    }
+    val index = steps.indexOf(step)
     val isLast = step == steps.last()
     val next: () -> Unit = next@{
         if (saving) return@next
@@ -132,7 +150,7 @@ fun NewPatientDialog(
         val date = birthDate
         when {
             errors.any { it.step == step } -> Unit // stay and show this step's errors
-            !isLast -> step = steps[step.ordinal + 1]
+            !isLast -> step = steps[index + 1]
             errors.isEmpty() && date != null -> onSave(
                 PatientSummary(
                     firstSurname = cleanName(firstSurname),
@@ -154,6 +172,11 @@ fun NewPatientDialog(
                     conditions = conditions.orNull(),
                     medications = medications.orNull(),
                     branchId = branchId,
+                    legallyIncapable = legallyIncapable,
+                    representativeName = cleanName(rep(representativeName)).ifEmpty { null },
+                    representativeDocument = rep(representativeDocument).orNull(),
+                    representativeRelation = rep(representativeRelation).orNull(),
+                    representativePhone = rep(representativePhone).orNull(),
                 ),
             )
             // An earlier step went invalid after leaving it (e.g. edited back): send the user there.
@@ -163,8 +186,9 @@ fun NewPatientDialog(
 
     // Cancel / Esc with something typed asks first: re-typing a patient is the costly mistake here.
     val dirty = firstSurname != initialName || document.isNotEmpty() || birthDate != null || sex != null ||
-        listOf(secondSurname, firstName, middleName, phone, email, address, emergencyName, emergencyRelation, emergencyPhone, allergies, conditions, medications)
-            .any { it.isNotEmpty() } || bloodType != null
+        listOf(secondSurname, firstName, middleName, phone, email, address, emergencyName, emergencyRelation, emergencyPhone, allergies, conditions, medications,
+            representativeName, representativeDocument, representativeRelation, representativePhone)
+            .any { it.isNotEmpty() } || bloodType != null || legallyIncapable
     var confirmDiscard by remember { mutableStateOf(false) }
     val cancel: () -> Unit = { if (dirty) confirmDiscard = true else onDismiss() }
 
@@ -174,14 +198,14 @@ fun NewPatientDialog(
 
     StepDialog(
         title = stringResource(Res.string.patients_create),
-        step = step.ordinal,
+        step = index,
         stepCount = steps.size,
         stepTitle = stringResource(step.title),
         stepHint = stringResource(step.hint),
         saveLabel = stringResource(Res.string.new_patient_save),
         saving = saving,
         onCancel = cancel,
-        onBack = { step = steps[step.ordinal - 1] },
+        onBack = { step = steps[index - 1] },
         onNext = next,
     ) {
         when (step) {
@@ -238,6 +262,11 @@ fun NewPatientDialog(
                             FilterChip(selected = sex == value, onClick = { sex = value }, label = { Text(stringResource(label)) })
                         }
                 }
+                // R-06: an adult unable to decide for themselves also needs a representative.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(legallyIncapable, { legallyIncapable = it })
+                    Text(stringResource(Res.string.new_patient_legally_incapable), style = MaterialTheme.typography.bodyMedium)
+                }
                 if (branches.isNotEmpty()) {
                     ChipField(stringResource(Res.string.new_patient_branch), errorOf(PatientError.BRANCH_REQUIRED)) {
                         branches.forEach { branch ->
@@ -245,6 +274,27 @@ fun NewPatientDialog(
                         }
                     }
                 }
+            }
+            NewPatientStep.REPRESENTATIVE -> {
+                fun missing(value: String) = errorOf(PatientError.REPRESENTATIVE_REQUIRED)?.takeIf { value.isBlank() }
+                FormField(
+                    representativeName, { representativeName = it }, stringResource(Res.string.new_patient_representative_name),
+                    error = missing(representativeName), modifier = Modifier.focusRequester(firstField),
+                )
+                FormField(
+                    representativeDocument, { representativeDocument = it }, stringResource(Res.string.new_patient_representative_document),
+                    error = missing(representativeDocument) ?: errorOf(PatientError.REPRESENTATIVE_DOCUMENT_INVALID),
+                    keyboardType = KeyboardType.Number,
+                )
+                FormField(
+                    representativeRelation, { representativeRelation = it }, stringResource(Res.string.new_patient_representative_relation),
+                    error = missing(representativeRelation),
+                )
+                FormField(
+                    representativePhone, { representativePhone = it }, stringResource(Res.string.new_patient_representative_phone),
+                    error = missing(representativePhone), keyboardType = KeyboardType.Phone,
+                    imeAction = ImeAction.Done, onDone = next,
+                )
             }
             NewPatientStep.CONTACT -> {
                 FormField(

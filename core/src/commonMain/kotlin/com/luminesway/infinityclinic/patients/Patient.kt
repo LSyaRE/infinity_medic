@@ -31,6 +31,9 @@ const val MAX_NAME_PART = 60
  *
  * R-02/R-03: [document] is the clinical record number, of kind [documentType]. A null [documentType] marks a patient
  * from before the type existed whose document isn't a valid cédula: the record asks for it to be completed.
+ *
+ * R-06: minors and patients marked [legallyIncapable] have a legal representative (name, cédula, relation, phone):
+ * who signs for them (AM 5316). Identification data, not clinical: it stays in [withoutClinical].
  */
 @Serializable
 data class PatientSummary(
@@ -57,6 +60,11 @@ data class PatientSummary(
     val middleName: String? = null,
     val nameNeedsReview: Boolean = false,
     val documentType: DocumentType? = null,
+    val legallyIncapable: Boolean = false,
+    val representativeName: String? = null,
+    val representativeDocument: String? = null,
+    val representativeRelation: String? = null,
+    val representativePhone: String? = null,
 ) {
     /** "Torres Pérez Ana María": the cédula's order. What lists show and search looks in. */
     val fullName: String
@@ -66,12 +74,12 @@ data class PatientSummary(
     val age: Int get() = ageOn(today())
 
     /** Completed years on [date]: one less if this year's birthday hasn't arrived yet. */
-    fun ageOn(date: LocalDate): Int {
-        val years = date.year - birthDate.year
-        val birthdayPassed = date.month > birthDate.month ||
-            (date.month == birthDate.month && date.day >= birthDate.day)
-        return if (birthdayPassed) years else years - 1
-    }
+    fun ageOn(date: LocalDate): Int = completedYears(birthDate, date)
+
+    /** R-06: whether the record lacks the legal representative it needs on [today] (see [needsRepresentative]). */
+    fun missingRepresentative(today: LocalDate): Boolean =
+        needsRepresentative(birthDate, legallyIncapable, today) &&
+            listOf(representativeName, representativeDocument, representativeRelation, representativePhone).any { it.isNullOrBlank() }
 
     /** R-21: without blood type, allergies, conditions and medications: what staff outside the health chain gets. */
     fun withoutClinical(): PatientSummary = copy(bloodType = null, allergies = null, conditions = null, medications = null)
@@ -98,9 +106,25 @@ data class PatientSummary(
             emergencyName = emergencyName.orNull(), emergencyRelation = emergencyRelation.orNull(),
             emergencyPhone = emergencyPhone.orNull(), bloodType = bloodType.orNull(),
             allergies = allergies.orNull(), conditions = conditions.orNull(), medications = medications.orNull(),
+            representativeName = representativeName?.let(::cleanName).orNull(), representativeDocument = representativeDocument.orNull(),
+            representativeRelation = representativeRelation.orNull(), representativePhone = representativePhone.orNull(),
         )
     }
 }
+
+/** Completed years from [birth] to [date]: one less if that year's birthday hasn't arrived yet. */
+fun completedYears(birth: LocalDate, date: LocalDate): Int {
+    val years = date.year - birth.year
+    val birthdayPassed = date.month > birth.month || (date.month == birth.month && date.day >= birth.day)
+    return if (birthdayPassed) years else years - 1
+}
+
+/** Age of majority in Ecuador. */
+const val ADULT_AGE = 18
+
+/** R-06: a minor on [today], or someone marked legally incapable, needs a legal representative. */
+fun needsRepresentative(birthDate: LocalDate?, legallyIncapable: Boolean, today: LocalDate): Boolean =
+    legallyIncapable || (birthDate != null && birthDate <= today && completedYears(birthDate, today) < ADULT_AGE)
 
 fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 
@@ -109,7 +133,7 @@ fun cleanName(name: String): String = name.trim().split(Regex("\\s+")).filter { 
 
 enum class PatientError {
     FIRST_SURNAME_REQUIRED, FIRST_NAME_REQUIRED, NAME_TOO_LONG, DOCUMENT_REQUIRED, DOCUMENT_INVALID, DOCUMENT_TAKEN, BIRTH_DATE_REQUIRED, BIRTH_DATE_FUTURE,
-    SEX_REQUIRED, EMAIL_INVALID, BLOOD_TYPE_INVALID, BRANCH_REQUIRED,
+    SEX_REQUIRED, EMAIL_INVALID, BLOOD_TYPE_INVALID, BRANCH_REQUIRED, REPRESENTATIVE_REQUIRED, REPRESENTATIVE_DOCUMENT_INVALID,
 }
 
 /**
@@ -118,6 +142,9 @@ enum class PatientError {
  * name still [needs review][PatientSummary.nameNeedsReview] only needs [firstName], so it stays editable and syncable.
  * R-02: a [DocumentType.CEDULA] must pass [isValidCedula]. A null [documentType] (from before R-02) isn't checked,
  * for the same reason; the form always sends one.
+ * R-06: when [needsRepresentative], the representative's four fields are required; with [representativeRequired]
+ * false (edits of records from before R-06) a missing one isn't an error. A representative's document, when given,
+ * must pass [isValidCedula].
  */
 fun validateNewPatient(
     firstSurname: String,
@@ -135,6 +162,12 @@ fun validateNewPatient(
     branchIds: Set<Long> = emptySet(),
     nameNeedsReview: Boolean = false,
     documentType: DocumentType? = null,
+    legallyIncapable: Boolean = false,
+    representativeName: String = "",
+    representativeDocument: String = "",
+    representativeRelation: String = "",
+    representativePhone: String = "",
+    representativeRequired: Boolean = true,
 ): Set<PatientError> = buildSet {
     if (cleanName(firstName).isEmpty()) add(PatientError.FIRST_NAME_REQUIRED)
     if (!nameNeedsReview) {
@@ -157,10 +190,21 @@ fun validateNewPatient(
     if (bloodType != null && bloodType !in BLOOD_TYPES) add(PatientError.BLOOD_TYPE_INVALID)
     // A clinic with branches must say which one registers the patient; one without has nothing to pick.
     if (branchIds.isNotEmpty() && branchId !in branchIds) add(PatientError.BRANCH_REQUIRED)
+    if (representativeRequired && needsRepresentative(birthDate, legallyIncapable, today) &&
+        listOf(representativeName, representativeDocument, representativeRelation, representativePhone).any { it.isBlank() }
+    ) add(PatientError.REPRESENTATIVE_REQUIRED)
+    if (representativeDocument.isNotBlank() && !isValidCedula(representativeDocument.trim())) add(PatientError.REPRESENTATIVE_DOCUMENT_INVALID)
 }
 
-fun PatientSummary.validate(existingDocuments: Set<String>, today: LocalDate, branchIds: Set<Long> = emptySet()): Set<PatientError> =
+fun PatientSummary.validate(
+    existingDocuments: Set<String>,
+    today: LocalDate,
+    branchIds: Set<Long> = emptySet(),
+    representativeRequired: Boolean = true,
+): Set<PatientError> =
     validateNewPatient(
         firstSurname, secondSurname.orEmpty(), firstName, middleName.orEmpty(), document, birthDate, sex, email.orEmpty(),
         existingDocuments, today, bloodType, branchId, branchIds, nameNeedsReview, documentType,
+        legallyIncapable, representativeName.orEmpty(), representativeDocument.orEmpty(), representativeRelation.orEmpty(),
+        representativePhone.orEmpty(), representativeRequired,
     )

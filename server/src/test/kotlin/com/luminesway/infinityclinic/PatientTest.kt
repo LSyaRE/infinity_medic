@@ -12,6 +12,9 @@ import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
+import com.luminesway.infinityclinic.patients.today
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.minus
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.plugins.contentnegotiation.*
@@ -398,6 +401,28 @@ class PatientTest {
         assertEquals(HttpStatusCode.Conflict, again.status)
         assertEquals(listOf("DOCUMENT_TAKEN"), again.body<List<String>>())
         assertEquals(HttpStatusCode.Created, doc.newPatient(valle.id, cedula).status)
+    }
+
+    @Test
+    fun aMinorIsRegisteredOnlyWithALegalRepresentative() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val norte = doc.newClinic(Clinic(name = "Norte")).body<Clinic>()
+        val minor = ana.copy(birthDate = today().minus(10, DateTimeUnit.YEAR))
+
+        // R-06: a minor without representative is rejected; with one, it is stored and sent back.
+        val bad = doc.newPatient(norte.id, minor)
+        assertEquals(HttpStatusCode.BadRequest, bad.status)
+        assertEquals(listOf("REPRESENTATIVE_REQUIRED"), bad.body<List<String>>())
+        val withRep = minor.copy(
+            representativeName = " Luis  Torres ", representativeDocument = "1710034065",
+            representativeRelation = "Padre", representativePhone = "0991234567",
+        )
+        assertEquals(HttpStatusCode.Created, doc.newPatient(norte.id, withRep).status)
+        val stored = doc.patients(norte.id).body<List<PatientSummary>>().single()
+        assertEquals("Luis Torres", stored.representativeName)
+        assertEquals("1710034065", stored.representativeDocument)
+        assertFalse(stored.missingRepresentative(today()))
     }
 
     @Test
