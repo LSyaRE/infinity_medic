@@ -216,7 +216,8 @@ Use the run configurations in your IDE or these commands:
       By hand, with the app closed: copy `clinic.db` aside, then copy the backup over `clinic.db`. It only opens on
       the same computer and account, with the key from the OS store. Code: `server/.../LocalBackups.kt`.
     - *Settings › Server* sets the **sync server**: the app keeps working on this computer and uploads the data
-      there (profile, owned clinics with branches and team, patients) on *Sync now* and every 5 minutes. The first
+      there (profile, owned clinics with branches and team, patients) on *Sync now* and every 5 minutes, then brings
+      down what was created there from another device. Something deleted on one side isn't brought back. The first
       time it asks for the account's password on that server (creating the account if it doesn't exist).
       A record changed on both sides becomes a conflict: a notice, then a dialog to pick each field's value.
       State per server and account: `sync-*.json` next to `clinic.db`. Code: `app/shared/.../sync/`.

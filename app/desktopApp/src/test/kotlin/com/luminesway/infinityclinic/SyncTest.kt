@@ -86,5 +86,29 @@ class SyncTest {
             assertEquals("Penicilina", p.allergies)
             assertEquals("0991234567", p.phone)
         }
+
+        // Created on the server from another device: a branch, a team member, a patient and a whole clinic come down.
+        val rNorte = rClinics.save(remoteToken, rClinic.copy(branches = rClinic.branches + Branch(name = "Sur", address = "Av. 2"))).value()
+        val rSur = rNorte.branches.single { it.name == "Sur" }.id
+        rClinics.addMember(remoteToken, rClinic.id, Member("enfermera@clinica.com", Role.WORKER, rSur)).value()
+        rPatients.create(remoteToken, rClinic.id, ana.copy(firstSurname = "Vera", firstName = "Rosa", document = "1700000003", branchId = rSur)).value()
+        val rCentro = rClinics.save(remoteToken, Clinic(name = "Centro", branches = listOf(Branch(name = "Única", address = "Av. 3")))).value()
+        rPatients.create(remoteToken, rCentro.id, ana.copy(document = "1700000004", branchId = rCentro.branches.single().id)).value()
+        state = sync(state)
+        val norte = clinics.list(token).value().single { it.id == clinic.id }
+        val sur = norte.branches.single { it.name == "Sur" }.id
+        assertEquals(setOf("ayudante@clinica.com", "enfermera@clinica.com"), clinics.members(token, clinic.id).value().map { it.email }.toSet())
+        assertEquals(sur, patients.list(token, clinic.id).value().single { it.document == "1700000003" }.branchId) // this computer's branch id
+        assertNull(patients.list(token, clinic.id).value().firstOrNull { it.document == "1700000002" }) // deleted here: not brought back
+        val centro = clinics.list(token).value().single { it.name == "Centro" }
+        assertEquals("Única", centro.branches.single().name)
+        assertEquals(listOf("1700000004"), patients.list(token, centro.id).value().map { it.document })
+
+        // Again: nothing new, nothing duplicated on either side.
+        assertEquals(state, sync(state).copy(lastSync = state.lastSync))
+        assertEquals(2, clinics.list(token).value().size)
+        assertEquals(2, rClinics.list(remoteToken).value().size)
+        assertEquals(2, patients.list(token, clinic.id).value().size)
+        assertEquals(2, rClinics.members(remoteToken, rClinic.id).value().size)
     }
 }
