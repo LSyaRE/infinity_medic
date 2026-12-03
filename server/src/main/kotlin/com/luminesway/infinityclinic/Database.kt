@@ -4,9 +4,12 @@ import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
 import org.jetbrains.exposed.v1.core.DatabaseConfig
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.lessEq
-import org.jetbrains.exposed.v1.core.or
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 import kotlin.time.Duration.Companion.days
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -17,7 +20,7 @@ import java.sql.Connection
 object Users : Table("users") {
     val email = varchar("email", 320)
     val passwordHash = varchar("password_hash", 255)
-    /** When the account was closed; its data is erased [ACCOUNT_RETENTION_DAYS] later (see [purgeClosedAccounts]). */
+    /** When the account was closed; the account (not its clinics) is erased [ACCOUNT_RETENTION_DAYS] later (see [purgeClosedAccounts]). */
     val deletedAt = long("deleted_at").nullable()
     // The profile (see core Profile): all optional, so accounts from before it need nothing.
     val name = varchar("name", 80).nullable()
@@ -32,6 +35,8 @@ object Users : Table("users") {
 object Clinics : Table("clinics") {
     val id = long("id").autoIncrement()
     val ownerEmail = varchar("owner_email", 320).index()
+    /** R-31: who owned it before their account was purged; [ownerEmail] then holds an unusable `purged:<id>` marker. */
+    val formerOwnerEmail = varchar("former_owner_email", 320).nullable()
     val name = varchar("name", 80)
     val logo = text("logo").nullable() // Base64 PNG/JPEG, at most ~1 MB decoded
     val sharePatients = bool("share_patients").default(false)
@@ -154,6 +159,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db"): D
         addMissing(
             "clinics",
             "tax_id" to "VARCHAR(80) NULL", "phone" to "VARCHAR(80) NULL", "email" to "VARCHAR(320) NULL", "deleted_at" to "BIGINT NULL",
+            "former_owner_email" to "VARCHAR(320) NULL",
         )
         addMissing("users", "deleted_at" to "BIGINT NULL")
         addMissing("branches", "address" to "VARCHAR(200) NOT NULL DEFAULT ''", "city" to "VARCHAR(80) NULL", "phone" to "VARCHAR(80) NULL")
@@ -162,19 +168,25 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db"): D
 }
 
 /**
- * Erases for good everything of the accounts closed more than [ACCOUNT_RETENTION_DAYS] ago: patients, branches,
- * teams, clinics (deleted ones too), the places they had in other clinics, and the account itself, which frees its e-mail. Returns how many accounts went.
+ * Erases the accounts closed more than [ACCOUNT_RETENTION_DAYS] ago: the account itself (credentials and profile),
+ * which frees its e-mail, and its places in other clinics. Returns how many accounts went.
+ *
+ * R-31: its clinics, branches, teams, patients and their versions are kept: they belong to the clinic. The clinics
+ * are soft-deleted and handed to a `purged:<id>` owner no one can sign in as (it is not an e-mail), with the old
+ * e-mail in [Clinics.formerOwnerEmail], so whoever registers that e-mail later doesn't inherit them.
  */
 fun purgeClosedAccounts(db: Database, now: Long = System.currentTimeMillis()): Int = transaction(db) {
     val cutoff = now - ACCOUNT_RETENTION_DAYS.days.inWholeMilliseconds
     val emails = Users.selectAll().where { Users.deletedAt lessEq cutoff }.map { it[Users.email] }
     if (emails.isEmpty()) return@transaction 0
-    val clinicIds = Clinics.selectAll().where { Clinics.ownerEmail inList emails }.map { it[Clinics.id] }
-    // Children first: patients and members point at branches and clinics, branches at clinics.
-    PatientVersions.deleteWhere { PatientVersions.clinicId inList clinicIds }
-    Patients.deleteWhere { Patients.clinicId inList clinicIds }
-    Members.deleteWhere { (Members.clinicId inList clinicIds) or (Members.email inList emails) } // their teams, and their own places
-    Branches.deleteWhere { Branches.clinicId inList clinicIds }
-    Clinics.deleteWhere { Clinics.ownerEmail inList emails }
+    Clinics.update({ (Clinics.ownerEmail inList emails) and Clinics.deletedAt.isNull() }) { it[deletedAt] = now }
+    for (row in Clinics.selectAll().where { Clinics.ownerEmail inList emails }.toList()) {
+        val id = row[Clinics.id]
+        Clinics.update({ Clinics.id eq id }) {
+            it[formerOwnerEmail] = row[Clinics.ownerEmail]
+            it[ownerEmail] = "purged:$id"
+        }
+    }
+    Members.deleteWhere { Members.email inList emails } // its places in other clinics; its own clinics' teams stay
     Users.deleteWhere { Users.email inList emails }
 }

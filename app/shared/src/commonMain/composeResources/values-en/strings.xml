@@ -170,12 +170,12 @@
     <string name="clinic_restore_failed">The clinic couldn’t be restored. Check the connection and try again.</string>
     <string name="account_delete">Delete account</string>
     <string name="account_delete_title">Delete your account?</string>
-    <string name="account_delete_body">You’ll be signed out. Your clinics, branches and patients are kept for a year: sign in with %1$s before then and everything comes back; otherwise they are erased for good.</string>
+    <string name="account_delete_body">You’ll be signed out. Sign in with %1$s within a year and everything comes back; otherwise your account and profile are erased. Your clinics, branches and patients are not: the law requires keeping medical records.</string>
     <string name="account_delete_password">Your password, to confirm</string>
     <string name="account_delete_wrong_password">That password isn’t right.</string>
     <string name="account_delete_failed">The account couldn’t be deleted. Check the connection and try again.</string>
-    <string name="account_deleted">Your account was deleted. Sign in again before %1$s to get it back with all its data; after that it is erased for good.</string>
-    <string name="account_restored">Your account is back. Its data will no longer be erased.</string>
+    <string name="account_deleted">Your account was deleted. Sign in again before %1$s to get it back with all its data; after that your account and profile are erased (medical records are kept).</string>
+    <string name="account_restored">Your account is back. It will no longer be erased.</string>
     <string name="nav_team">Team</string>
     <string name="role_admin">Administrator</string>
     <string name="role_branch_head">Branch head</string>

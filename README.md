@@ -127,9 +127,11 @@ with shared models and validation in [`core/.../auth`](./core/src/commonMain/kot
   *Settings › Server* → `http://127.0.0.1:9091`.
 - **Test account (development only):** `demo@clinica.com` / `demo12345`. Created on startup when the server runs
   in development mode (`./gradlew :server:run` or IntelliJ with `-Dio.ktor.development=true`), never otherwise.
-- **Closing an account** ends its sessions at once; its clinics, branches and patients are kept for
-  **365 days** (`ACCOUNT_RETENTION_DAYS`). Signing in again within that year reopens it with everything
-  (`restored: true` in the login response); otherwise it is erased for good, along with the account, which frees the e-mail.
+- **Closing an account** ends its sessions at once. Signing in again within **365 days** (`ACCOUNT_RETENTION_DAYS`)
+  reopens it with everything (`restored: true` in the login response); otherwise the account (credentials, profile and
+  its places in other clinics) is erased, which frees the e-mail. Its clinics, branches and patients are **kept**
+  (R-31): they are soft-deleted and handed to a `purged:<id>` owner no one can sign in as, with the old e-mail in
+  `former_owner_email`, so whoever registers that e-mail later doesn't inherit them.
   The server checks at start-up and once a day (`purgeClosedAccounts`).
 
 ## Clinics and patients
