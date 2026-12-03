@@ -348,4 +348,6 @@
     <string name="password_show">Mostrar contraseña</string>
     <string name="password_hide">Ocultar contraseña</string>
     <string name="discard_profile_body">Lo que cambiaste en tu perfil no se guardará.</string>
+    <string name="local_key_error_title">No se puede abrir Infinity Clinic</string>
+    <string name="local_key_error_body">No se pudo obtener la clave que cifra los datos de este equipo. Infinity Clinic la guarda en el almacén seguro del sistema (Windows, llavero de macOS o Secret Service en Linux, por ejemplo gnome-keyring). Revisa que esté disponible y desbloqueado.\n\nDetalle: %1$s</string>
 </resources>

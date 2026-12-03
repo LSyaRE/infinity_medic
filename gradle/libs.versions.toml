@@ -16,7 +16,8 @@ kotlinx-datetime = "0.7.1"
 ktor = "3.6.2"
 logback = "1.6.8"
 exposed = "1.6.1"
-sqlite-jdbc = "3.54.1.0"
+sqlite-jdbc = "3.53.4.0"
+jna = "5.19.1"
 filekit = "0.17.1"
 material3 = "1.13.0"
 
@@ -52,7 +53,9 @@ ktor-serverTestHost = { module = "io.ktor:ktor-server-test-host-jvm", version.re
 kotlin-testJunit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "exposed" }
 exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "exposed" }
-sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
+# SQLite3MultipleCiphers build of xerial's driver (same org.sqlite API), Apache-2.0: encrypts the desktop database (R-23).
+sqlite-jdbc = { module = "io.github.willena:sqlite-jdbc", version.ref = "sqlite-jdbc" }
+jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 filekit-dialogs-compose = { module = "io.github.vinceglb:filekit-dialogs-compose", version.ref = "filekit" }
 wrappers-browser = { module = "org.jetbrains.kotlin-wrappers:kotlin-browser", version.ref = "kotlin-wrappers" }
 

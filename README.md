@@ -132,7 +132,8 @@ Editing a patient (`PUT /clinics/{id}/patients/{document}`) keeps the replaced v
 with who replaced it and when (R-12, R-11).
 
 The file is `./clinic.db` (override with the `CLINIC_DB` environment variable); tables are created on startup.
-`*.db` is git-ignored: it holds health data. Models and validation, shared by the app and the server:
+`*.db` is git-ignored: it holds health data. The central server's file is not encrypted by the app: its encryption
+at rest is the hosting disk's (R-23); only the desktop's local database is encrypted (see *Desktop* below). Models and validation, shared by the app and the server:
 [`core/.../clinics/Clinic.kt`](./core/src/commonMain/kotlin/com/luminesway/infinityclinic/clinics/Clinic.kt) and
 [`core/.../patients/Patient.kt`](./core/src/commonMain/kotlin/com/luminesway/infinityclinic/patients/Patient.kt).
 
@@ -195,6 +196,10 @@ Use the run configurations in your IDE or these commands:
     - Runs the server inside the app on `127.0.0.1:9090`, with its data in `%APPDATA%\InfinityClinic\clinic.db`
       (`~/.infinityclinic/clinic.db` on macOS/Linux). If the port is taken (e.g. `:server:run` is open), it uses
       that server instead.
+    - That `clinic.db` is encrypted (R-23, SQLite3MultipleCiphers/ChaCha20 via `io.github.willena:sqlite-jdbc`) with a
+      random 256-bit key made on first start and kept by the OS: DPAPI-protected `clinic.key` on Windows, the
+      keychain on macOS, Secret Service (`secret-tool`) on Linux. Without a key store the app shows an error and
+      doesn't start. A plain `clinic.db` from an older version is encrypted on the first start.
     - *Settings › Server* sets the **sync server**: the app keeps working on this computer and uploads the data
       there (profile, owned clinics with branches and team, patients) on *Sync now* and every 5 minutes. The first
       time it asks for the account's password on that server (creating the account if it doesn't exist).

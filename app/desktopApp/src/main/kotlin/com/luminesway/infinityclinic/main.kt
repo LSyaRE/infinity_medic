@@ -8,11 +8,22 @@ import androidx.compose.ui.window.Window
 import com.luminesway.infinityclinic.ui.logoPainter
 import androidx.compose.ui.window.application
 import java.io.File
+import javax.swing.JOptionPane
+import kotlin.system.exitProcess
 
 fun main() {
     // Before any logger starts: the server's own logback.xml logs every SQL statement.
     System.setProperty("logback.configurationFile", "logback-desktop.xml")
-    startLocalServer(File(localDataDir, "clinic.db").path) // false: something already serves the port, the app uses it
+    val db = File(localDataDir, "clinic.db")
+    // R-23: the local database is encrypted. Without the key the app doesn't start, and says why.
+    val key = try {
+        localDatabaseKey(canCreate = !isEncryptedDatabase(db))
+    } catch (e: Exception) {
+        val (title, body) = keyErrorMessage(e)
+        JOptionPane.showMessageDialog(null, body, title, JOptionPane.ERROR_MESSAGE)
+        exitProcess(1)
+    }
+    startLocalServer(db.path, key = key) // false: something already serves the port, the app uses it
     runApp()
 }
 
