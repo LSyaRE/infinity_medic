@@ -71,15 +71,15 @@ archivos.
 |---|---|---|---|---|---|
 | [T01](T01-purga-cuentas.md) | La purga de cuentas cerradas no borra datos clínicos | R-31 | **P0 (incumple)** | — | ✅ |
 | [T02](T02-nombres-separados.md) | Apellidos y nombres en campos separados | R-01 | P0 | — | ✅ |
-| [T03](T03-tipo-documento.md) | Tipo de documento, validar la cédula y HC única | R-02, R-03 | P0 | T02 | ⬜ |
+| [T03](T03-tipo-documento.md) | Tipo de documento, validar la cédula y HC única | R-02, R-03 | P0 | T02 | ✅ |
 | [T04](T04-representante-legal.md) | Representante legal de menores e incapaces | R-06 | P0 | T06 | ⬜ |
 | [T05](T05-enfermedad-catastrofica.md) | Enfermedad catastrófica: la cédula en lugar del nombre | R-08 | P1 | T04, T17 | ⬜ |
 | [T06](T06-separar-datos-clinicos.md) | Separar identificación de datos clínicos | R-14 | P1 | T03 | ⬜ |
-| [T07](T07-tipo-de-personal.md) | Permisos por tipo de personal | R-21 | P0 | — | ⬜ |
+| [T07](T07-tipo-de-personal.md) | Permisos por tipo de personal | R-21 | P0 | — | ✅ |
 | [T08](T08-bitacora-accesos.md) | Bitácora de accesos inalterable | R-22 | P0 | — | ✅ |
 | [T09](T09-cifrado-base-local.md) | Cifrar la base de datos de escritorio | R-23 | P0 | — | ✅ |
 | [T10](T10-tls.md) | Exigir TLS fuera de la computadora | R-23 | P0 | — | ✅ |
-| [T11](T11-respaldos-cifrados.md) | Respaldos cifrados y probados | R-23 | P0 | T09 | ⬜ |
+| [T11](T11-respaldos-cifrados.md) | Respaldos cifrados y probados | R-23 | P0 | T09 | ✅ |
 | [T12](T12-aviso-brechas.md) | Aviso de brechas a las clínicas en 2 días | R-25 | P0 | — | ✅ |
 | [T13](T13-contingencia-manual.md) | Procedimiento para cuando el sistema se cae | R-26 | P1 | — | ✅ |
 | [T14](T14-eliminacion-contacto.md) | Solicitud de eliminación: contacto sí, historia no | R-32 | P1 | T05 | ⬜ |
@@ -87,7 +87,7 @@ archivos.
 | [T16](T16-exportar-paciente.md) | Exportar los datos de un paciente (portabilidad) | R-41 | P2 | T15 | ⬜ |
 | [T17](T17-pdf-historia.md) | PDF de la historia con «CONFIDENCIAL» | R-40 | P1 | T19 | ⬜ |
 | [T18](T18-perfil-profesional.md) | Perfil profesional: cédula, profesión, especialidad, ACESS | R-42 | P1 | — | ✅ |
-| [T19](T19-consulta-servidor.md) | Consulta inmutable con autor y CIE‑10 (servidor) | R-10 a R-13 | P0 | T20 | ⬜ |
+| [T19](T19-consulta-servidor.md) | Consulta inmutable con autor y CIE‑10 (servidor) | R-10 a R-13 | P0 | T20 | ✅ |
 | [T20](T20-catalogo-cie10.md) | Catálogo CIE‑10 2018 | R-13 | P1 | — | ✅ |
 | [T21](T21-consulta-ui.md) | Pantalla de consultas | R-10 a R-12 | P0 | T19, T07 | ⬜ |
 | [T22](T22-consentimientos.md) | Consentimiento informado (formulario 024) | R-15 | P2 | T04, T21 | ⬜ |
