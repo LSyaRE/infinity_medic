@@ -34,6 +34,7 @@ import com.luminesway.infinityclinic.Destination
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.rememberFileSaver
+import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.CloseAccountDialog
 import com.luminesway.infinityclinic.auth.AuthApi
@@ -163,7 +164,7 @@ fun MainScreen(
     }
     fun sessionExpired() = onSessionExpired() // App shows the notice: this screen is about to leave
     // R-40: the server builds the PDF; saved under a random name, never the patient's (confidentialFileName).
-    val savePdf = rememberFileSaver { saved -> if (saved) scope.launch { notify(getString(Res.string.patient_pdf_saved)) } }
+    val savePdf = rememberPdfSaver { saved -> if (saved) scope.launch { notify(getString(Res.string.patient_pdf_saved)) } }
     fun downloadPdf(p: PatientSummary) = scope.launch {
         when (val result = api.historyPdf(session.token, clinic.id, p.document)) {
             is ApiResult.Ok -> savePdf(result.value, confidentialFileName("historia"))

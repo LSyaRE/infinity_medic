@@ -9,3 +9,10 @@ import androidx.compose.runtime.Composable
  */
 @Composable
 internal expect fun rememberFileSaver(onDone: (saved: Boolean) -> Unit): (bytes: ByteArray, fileName: String) -> Unit
+
+/**
+ * [rememberFileSaver] for PDFs: on the desktop it first offers to sign the PDF with the person's own certificate
+ * (R-45, PAdES); elsewhere it just saves. Any PDF document gets signing by saving through this one.
+ */
+@Composable
+internal expect fun rememberPdfSaver(onDone: (saved: Boolean) -> Unit): (bytes: ByteArray, fileName: String) -> Unit

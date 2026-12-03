@@ -602,4 +602,13 @@
     <string name="vital_pressure_short">PA %1$s/%2$s mmHg</string>
     <string name="vital_heart_rate_short">FC %1$d lpm</string>
     <string name="vital_respiratory_rate_short">FR %1$d rpm</string>
+    <!-- R-45: signing a PDF on the desktop with the professional's own certificate -->
+    <string name="pdf_sign_title">¿Firmar el PDF?</string>
+    <string name="pdf_sign_body">Fírmalo con tu certificado de firma electrónica (.p12). El certificado y su contraseña no salen de esta computadora.</string>
+    <string name="pdf_sign_no_certificate">Ningún certificado elegido</string>
+    <string name="pdf_sign_choose_certificate">Elegir certificado</string>
+    <string name="pdf_sign_password">Contraseña del certificado</string>
+    <string name="pdf_sign_failed">No se pudo firmar. Revisa el certificado y la contraseña.</string>
+    <string name="pdf_sign_confirm">Firmar y guardar</string>
+    <string name="pdf_save_unsigned">Guardar sin firmar</string>
 </resources>

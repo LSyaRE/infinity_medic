@@ -11,3 +11,7 @@ internal actual fun rememberFileSaver(onDone: (saved: Boolean) -> Unit): (bytes:
     val scope = rememberCoroutineScope()
     return { bytes, fileName -> scope.launch { FileKit.download(bytes, fileName); onDone(true) } }
 }
+
+// Signing needs the certificate on this computer's disk: desktop only (R-45).
+@Composable
+internal actual fun rememberPdfSaver(onDone: (saved: Boolean) -> Unit) = rememberFileSaver(onDone)
