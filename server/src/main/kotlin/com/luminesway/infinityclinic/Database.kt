@@ -192,7 +192,8 @@ object Consultations : Table("consultations") {
     val document = varchar("document", 32)
     val branchId = long("branch_id").references(Branches.id).nullable()
     val authorEmail = varchar("author_email", 320) // R-11: from the token
-    val createdAt = long("created_at") // server clock
+    val createdAt = long("created_at") // server clock, or the original one a sync declared (see receivedAt)
+    val receivedAt = long("received_at").nullable() // S05, R-11: when a desktop sync brought it; null if made here
     val attendedAt = long("attended_at") // R-26: when the patient was seen; createdAt unless typed in from paper
     val transcribedFromPaper = bool("transcribed_from_paper").default(false)
     val reason = text("reason")
@@ -233,6 +234,7 @@ object RestCertificates : Table("rest_certificates") {
     val document = varchar("document", 32)
     val authorEmail = varchar("author_email", 320) // R-11: from the token
     val createdAt = long("created_at")
+    val receivedAt = long("received_at").nullable() // as in Consultations
     val fromDate = varchar("from_date", 10)
     val toDate = varchar("to_date", 10)
     val diagnosisCode = varchar("diagnosis_code", 16)
@@ -265,7 +267,8 @@ object Prescriptions : Table("prescriptions") {
     val document = varchar("document", 32)
     val consultationId = long("consultation_id").references(Consultations.id)
     val authorEmail = varchar("author_email", 320) // R-11: from the token
-    val issuedAt = long("issued_at") // server clock
+    val issuedAt = long("issued_at") // server clock, or the original one a sync declared
+    val receivedAt = long("received_at").nullable() // as in Consultations
     val status = varchar("status", 16) // PrescriptionStatus name
     val controlled = bool("controlled")
     val items = text("items") // List<PrescriptionItem> JSON
@@ -290,7 +293,8 @@ object Consents : Table("consents") {
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
     val authorEmail = varchar("author_email", 320) // R-11: from the token
-    val createdAt = long("created_at") // server clock
+    val createdAt = long("created_at") // server clock, or the original one a sync declared
+    val receivedAt = long("received_at").nullable() // as in Consultations
     val status = varchar("status", 16) // ConsentStatus name
     val procedure = text("procedure").nullable()
     val refusedToSign = bool("refused_to_sign").default(false)
@@ -315,6 +319,7 @@ object ConsentAttachments : Table("consent_attachments") {
     val data = text("data")
     val uploadedBy = varchar("uploaded_by", 320)
     val uploadedAt = long("uploaded_at")
+    val receivedAt = long("received_at").nullable() // as in Consultations
     override val primaryKey = PrimaryKey(consentId)
 }
 
@@ -443,6 +448,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         addMissing("patient_clinical", "catastrophic" to "BOOLEAN NOT NULL DEFAULT 0")
         addMissing("patient_clinical_versions", "catastrophic" to "BOOLEAN NOT NULL DEFAULT 0")
         addMissing("branches", "typology" to "VARCHAR(32) NULL", "rues_code" to "VARCHAR(80) NULL", "permit_expires_on" to "VARCHAR(10) NULL")
+        for (t in listOf("consultations", "rest_certificates", "prescriptions", "consents", "consent_attachments")) addMissing(t, "received_at" to "BIGINT NULL")
     }
     return db
 }

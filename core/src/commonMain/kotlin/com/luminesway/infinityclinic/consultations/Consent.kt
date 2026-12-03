@@ -87,6 +87,11 @@ data class Consent(
     val representativePhone: String? = null,
     val replacedById: Long? = null,
     val hasAttachment: Boolean = false,
+    /** R-11, R-42: the professional as when recorded; filled when listed. */
+    val issuer: Issuer? = null,
+    /** R-11: who added the scan and when (server clock), along with [hasAttachment]. */
+    val attachedBy: String? = null,
+    val attachedAt: Long? = null,
 ) {
     /** The state in force: REVOCADO once a revocation points at it, else its own [status]. */
     val effectiveStatus: ConsentStatus get() = if (replacedById != null) ConsentStatus.REVOCADO else status

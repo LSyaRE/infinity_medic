@@ -39,7 +39,8 @@ data class Vitals(
  *
  * R-12: never edited nor deleted. A correction is a new consultation whose [replacesId] points at the one it
  * corrects; the original stays, and the server fills in its [replacedById].
- * R-11: [authorEmail] and [createdAt] are set by the server (the signed-in account and its clock), whatever is sent;
+ * R-11: [authorEmail] and [createdAt] are set by the server (the signed-in account and its clock), whatever is sent
+ * (a desktop sync of the account's own record keeps its original time: [SYNC_CREATED_AT_HEADER]);
  * [authorName] is the author's profile name when listed (null if they have none).
  * R-26: [attendedAt] is when the patient was really seen (a paper record typed in later sets it and
  * [transcribedFromPaper]); null means [createdAt]. Times are epoch millis.
@@ -84,6 +85,14 @@ enum class ConsultationError { REASON_REQUIRED, DIAGNOSIS_UNKNOWN, ATTENDED_IN_F
 
 /** How far ahead of [now] [Consultation.attendedAt] may be, for a device clock slightly off. */
 val ATTENDED_AT_CLOCK_SKEW = 5.minutes
+
+/**
+ * S05, R-11: the header a desktop sync sends when it copies a record (consultation, prescription, rest certificate,
+ * consent or its scan) its own account made on another server: the original creation time, epoch millis. The server
+ * keeps it instead of its clock only for the signed-in account's own records and never in the future (beyond
+ * [ATTENDED_AT_CLOCK_SKEW]); it notes apart when the copy really arrived.
+ */
+const val SYNC_CREATED_AT_HEADER = "X-Sync-Created-At"
 
 /**
  * Shared by the app (instant feedback) and the server (the real gate). [now] is the checker's clock, epoch millis.

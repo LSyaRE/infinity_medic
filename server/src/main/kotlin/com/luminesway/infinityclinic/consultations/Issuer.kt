@@ -2,6 +2,9 @@ package com.luminesway.infinityclinic.consultations
 
 import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.auth.Profession
+import com.luminesway.infinityclinic.clinics.owner
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.plugins.BadRequestException
 import com.luminesway.infinityclinic.patients.professionLabel
 import com.luminesway.infinityclinic.pdf.PdfWriter
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -11,18 +14,26 @@ import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.selectAll
 
 /**
- * R-11, R-42: the professional details of whoever issued a document (prescription, rest certificate), copied from
- * their profile when it was issued, so the document reads the same after they edit it. [profession] is a
- * [Profession] name.
+ * S05, R-11: the original creation time a desktop sync declares in [SYNC_CREATED_AT_HEADER] for a record its account
+ * made on another server, or null for an ordinary create (the server's clock then). [author] is the record's author
+ * there: it must be the signed-in account, so nobody records in someone else's name, and the time can't be in the
+ * future. Anything else is a 400. The row also keeps when the copy arrived (received_at), and the CREATE in the access
+ * log (R-22) has the server's clock, so a declared time never hides when the server really got it.
  */
-internal data class Issuer(
-    val name: String?,
-    val profession: String?,
-    val specialty: String?,
-    val cedula: String?,
-    val acessRegistration: String?,
-    val phone: String?,
-)
+internal fun ApplicationCall.syncedCreatedAt(author: String?): Long? {
+    val sent = request.headers[SYNC_CREATED_AT_HEADER] ?: return null
+    val at = sent.toLongOrNull()
+    val latest = System.currentTimeMillis() + ATTENDED_AT_CLOCK_SKEW.inWholeMilliseconds
+    if (at == null || at <= 0 || at > latest || author != owner) throw BadRequestException("Invalid $SYNC_CREATED_AT_HEADER")
+    return at
+}
+
+/**
+ * The [Issuer] copy for a new document by [email]: on a sync ([synced]) the one taken when it was issued on the other
+ * server, so it isn't taken again here; otherwise, or if it names no known profession, [email]'s profile now.
+ */
+internal fun Issuer?.orProfileOf(email: String, synced: Boolean): Issuer =
+    this?.takeIf { synced && (profession == null || Profession.entries.any { it.name == profession }) } ?: issuerOf(email)
 
 /** [email]'s profile now, as an [Issuer]. Runs in the caller's transaction. */
 internal fun issuerOf(email: String): Issuer {

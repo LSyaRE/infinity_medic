@@ -67,9 +67,11 @@ class PrescriptionService(private val db: Database) {
 
     /**
      * Stores [p] (validated and cleaned) for a live patient among [clinicIds], issued by [by] now (R-11), and logs a
-     * CREATE (R-22). An ANULADA record keeps no items and hangs from the original's consultation.
+     * CREATE (R-22). An ANULADA record keeps no items and hangs from the original's consultation. [syncedAt]: the
+     * original time of [by]'s own prescription brought by a desktop sync ([syncedCreatedAt]), kept with its
+     * [Prescription.issuer] copy instead of now and the profile now.
      */
-    fun create(clinicIds: List<Long>, document: String, p: Prescription, by: String): Outcome = transaction(db) {
+    fun create(clinicIds: List<Long>, document: String, p: Prescription, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
         val original = p.replacesId?.let { id ->
             val row = rowsOf(clinicId, document).singleOrNull { it[Prescriptions.id] == id }
@@ -85,22 +87,24 @@ class PrescriptionService(private val db: Database) {
         if (p.controlled && !voiding &&
             ConsultationDiagnoses.selectAll().where { ConsultationDiagnoses.consultationId eq consultationId }.empty()
         ) return@transaction Outcome.NoDiagnosis
-        val now = System.currentTimeMillis()
+        val issued = syncedAt ?: System.currentTimeMillis()
+        val issuer = p.issuer.orProfileOf(by, syncedAt != null)
         val stored = p.copy(
             consultationId = consultationId, items = if (voiding) emptyList() else p.items, controlled = p.controlled && !voiding,
-            clinicId = clinicId, document = document, authorEmail = by, issuedAt = now, replacedById = null,
+            clinicId = clinicId, document = document, authorEmail = by, issuedAt = issued, replacedById = null, issuer = issuer,
         )
         val id = Prescriptions.insert {
             it[Prescriptions.clinicId] = clinicId
             it[Prescriptions.document] = document
             it[Prescriptions.consultationId] = consultationId
             it[authorEmail] = by
-            it[issuedAt] = now
+            it[issuedAt] = issued
+            if (syncedAt != null) it[receivedAt] = System.currentTimeMillis()
             it[status] = stored.status.name
             it[controlled] = stored.controlled
             it[items] = Json.encodeToString(stored.items)
             it[replacesId] = stored.replacesId
-            Prescriptions.issuer.write(it, issuerOf(by))
+            Prescriptions.issuer.write(it, issuer)
         }[Prescriptions.id]
         logAccess(by, clinicId, document, AccessAction.CREATE)
         Outcome.Created(stored.copy(id = id))
@@ -187,6 +191,7 @@ internal fun toPrescriptions(rows: List<ResultRow>): List<Prescription> {
             authorName = it[Prescriptions.issuer.name] ?: names[it[Prescriptions.authorEmail]],
             issuedAt = it[Prescriptions.issuedAt],
             replacedById = replacedBy[it[Prescriptions.id]],
+            issuer = it.issuer(Prescriptions.issuer, it[Prescriptions.authorEmail]),
         )
     }
 }
@@ -214,9 +219,10 @@ fun Route.prescriptionRoutes(service: PrescriptionService, clinics: ClinicServic
                 val clinic = clinicOf(call) ?: return@post call.respond(HttpStatusCode.NotFound)
                 if (!clinic.myStaffType.prescribes) return@post call.respond(HttpStatusCode.Forbidden)
                 val sent = call.receive<Prescription>().cleaned()
+                val syncedAt = call.syncedCreatedAt(sent.authorEmail)
                 val errors = sent.validate()
                 if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-                when (val outcome = service.create(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), sent, call.owner)) {
+                when (val outcome = service.create(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), sent, call.owner, syncedAt)) {
                     is PrescriptionService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.prescription)
                     PrescriptionService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
                     PrescriptionService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))

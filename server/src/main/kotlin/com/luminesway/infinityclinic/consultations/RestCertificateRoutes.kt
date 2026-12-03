@@ -68,9 +68,10 @@ class RestCertificateService(private val db: Database) {
     /**
      * Issues [c] for a live patient among [clinicIds] as [by], who works in [clinic] (their staff type there, R-21).
      * The day limit (R-44) uses [by]'s specialty and the typology of the branch where the consultation took place
-     * (R-50). Logs a CREATE (R-22).
+     * (R-50). Logs a CREATE (R-22). [syncedAt]: the original time of [by]'s own certificate brought by a desktop sync
+     * ([syncedCreatedAt]), kept with its [RestCertificate.issuer] copy (whose specialty then sets the limit).
      */
-    fun create(clinic: Clinic, clinicIds: List<Long>, document: String, c: RestCertificate, by: String): Outcome = transaction(db) {
+    fun create(clinic: Clinic, clinicIds: List<Long>, document: String, c: RestCertificate, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
         val consultation = toConsultations(
             Consultations.selectAll().where {
@@ -80,7 +81,7 @@ class RestCertificateService(private val db: Database) {
         val typology = consultation.branchId?.let { id -> Branches.selectAll().where { Branches.id eq id }.singleOrNull() }
             ?.get(Branches.typology)?.let { Typology.valueOf(it) }
         // R-11: the limit uses the specialty in the copy stored with the certificate.
-        val issuer = issuerOf(by)
+        val issuer = c.issuer.orProfileOf(by, syncedAt != null)
         val errors = c.validate(clinic.myStaffType, issuer.specialty, typology, consultation.diagnoses)
         if (errors.isNotEmpty()) return@transaction Outcome.Invalid(errors)
         c.replacesId?.let { original ->
@@ -91,13 +92,13 @@ class RestCertificateService(private val db: Database) {
         }
         // The consultation's own copy of the diagnosis, whatever description was sent.
         val dx = consultation.diagnoses.first { it.code == c.diagnosis.code }
-        val now = System.currentTimeMillis()
         val id = RestCertificates.insert {
             it[consultationId] = consultation.id
             it[RestCertificates.clinicId] = clinicId
             it[RestCertificates.document] = document
             it[authorEmail] = by
-            it[createdAt] = now
+            it[createdAt] = syncedAt ?: System.currentTimeMillis()
+            if (syncedAt != null) it[receivedAt] = System.currentTimeMillis()
             it[fromDate] = c.from.toString()
             it[toDate] = c.to.toString()
             it[diagnosisCode] = dx.code
@@ -210,6 +211,7 @@ internal fun toRestCertificates(rows: List<ResultRow>): List<RestCertificate> {
             authorName = r[RestCertificates.issuer.name] ?: names[r[RestCertificates.authorEmail]],
             createdAt = r[RestCertificates.createdAt],
             replacedById = replacedBy[r[RestCertificates.id]],
+            issuer = r.issuer(RestCertificates.issuer, r[RestCertificates.authorEmail]),
         )
     }
 }
@@ -236,7 +238,8 @@ fun Route.restCertificateRoutes(service: RestCertificateService, clinics: Clinic
                 val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
                 if (!clinic.seesClinical) return@post call.respond(HttpStatusCode.Forbidden)
                 val sent = call.receive<RestCertificate>().cleaned()
-                when (val outcome = service.create(clinic, visible, call.parameters["document"].orEmpty(), sent, call.owner)) {
+                val syncedAt = call.syncedCreatedAt(sent.authorEmail)
+                when (val outcome = service.create(clinic, visible, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt)) {
                     is RestCertificateService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.certificate)
                     RestCertificateService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
                     RestCertificateService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))

@@ -56,9 +56,10 @@ class ConsultationService(private val db: Database) {
 
     /**
      * Stores [c] (validated and cleaned) for a live patient among [clinicIds], written by [by] now (R-11), and logs a
-     * CREATE (R-22). [attendedAt][Consultation.attendedAt] defaults to that moment.
+     * CREATE (R-22). [attendedAt][Consultation.attendedAt] defaults to that moment. [syncedAt]: the original time of
+     * [by]'s own record brought by a desktop sync ([syncedCreatedAt]), kept instead of now.
      */
-    fun create(clinicIds: List<Long>, document: String, c: Consultation, branchId: Long?, by: String): Outcome = transaction(db) {
+    fun create(clinicIds: List<Long>, document: String, c: Consultation, branchId: Long?, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
         c.replacesId?.let { original ->
             Consultations.selectAll()
@@ -68,15 +69,16 @@ class ConsultationService(private val db: Database) {
                 return@transaction Outcome.AlreadyReplaced
             }
         }
-        val now = System.currentTimeMillis()
-        val attended = c.attendedAt ?: now
-        val stored = c.copy(clinicId = clinicId, document = document, branchId = branchId, authorEmail = by, createdAt = now, attendedAt = attended)
+        val created = syncedAt ?: System.currentTimeMillis()
+        val attended = c.attendedAt ?: created
+        val stored = c.copy(clinicId = clinicId, document = document, branchId = branchId, authorEmail = by, createdAt = created, attendedAt = attended)
         val id = Consultations.insert {
             it[Consultations.clinicId] = clinicId
             it[Consultations.document] = document
             it[Consultations.branchId] = branchId
             it[authorEmail] = by
-            it[createdAt] = now
+            it[createdAt] = created
+            if (syncedAt != null) it[receivedAt] = System.currentTimeMillis()
             it[attendedAt] = attended
             it[transcribedFromPaper] = c.transcribedFromPaper
             it[reason] = c.reason
@@ -173,11 +175,12 @@ fun Route.consultationRoutes(service: ConsultationService, scope: (ApplicationCa
             if (!clinic.seesClinical) return@post call.respond(HttpStatusCode.Forbidden)
             val document = call.parameters["document"].orEmpty()
             val sent = call.receive<Consultation>().cleaned()
+            val syncedAt = call.syncedCreatedAt(sent.authorEmail)
             val errors = sent.validate(System.currentTimeMillis())
             if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
             // Heads and workers attend in their own branch; the administrator may say which.
             val branchId = clinic.myBranchId ?: sent.branchId?.takeIf { id -> clinic.branches.any { it.id == id } }
-            when (val outcome = service.create(visible, document, sent, branchId, call.owner)) {
+            when (val outcome = service.create(visible, document, sent, branchId, call.owner, syncedAt)) {
                 is ConsultationService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.consultation)
                 ConsultationService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
                 ConsultationService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))

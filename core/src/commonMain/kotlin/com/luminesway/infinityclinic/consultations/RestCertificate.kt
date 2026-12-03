@@ -39,6 +39,8 @@ data class RestCertificate(
     val authorName: String? = null,
     val createdAt: Long = 0,
     val replacedById: Long? = null,
+    /** R-11, R-42: the issuer as when issued; filled when listed. */
+    val issuer: Issuer? = null,
 ) {
     /** Days of rest, both ends included: always `to - from + 1`, so it can never disagree with the dates. */
     val days: Int get() = from.daysUntil(to) + 1

@@ -58,6 +58,8 @@ data class Prescription(
     val authorName: String? = null,
     val issuedAt: Long = 0,
     val replacedById: Long? = null,
+    /** R-11, R-42: the prescriber as when issued; filled when listed. */
+    val issuer: Issuer? = null,
 ) {
     /** Trimmed texts, a blank brand as null. */
     fun cleaned(): Prescription = copy(

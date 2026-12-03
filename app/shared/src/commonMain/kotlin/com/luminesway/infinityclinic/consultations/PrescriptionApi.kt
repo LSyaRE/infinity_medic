@@ -24,10 +24,14 @@ class PrescriptionApi(
         client.get(url(clinicId, document)) { bearerAuth(token) }
     }
 
-    /** [ApiResult.Conflict]: the original was already voided or reissued by someone else. */
-    suspend fun create(token: String, clinicId: Long, document: String, prescription: Prescription): ApiResult<Prescription> = apiCall {
+    /**
+     * [ApiResult.Conflict]: the original was already voided or reissued by someone else.
+     * [syncedAt]: only for a desktop sync of the account's own record made on another server, its original time (R-11).
+     */
+    suspend fun create(token: String, clinicId: Long, document: String, prescription: Prescription, syncedAt: Long? = null): ApiResult<Prescription> = apiCall {
         client.post(url(clinicId, document)) {
             bearerAuth(token)
+            syncedAt?.let { header(SYNC_CREATED_AT_HEADER, it) }
             contentType(ContentType.Application.Json)
             setBody(prescription)
         }

@@ -9,6 +9,8 @@ import com.luminesway.infinityclinic.clinics.ClinicApi
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
+import com.luminesway.infinityclinic.clinics.Typology
+import com.luminesway.infinityclinic.consultations.*
 import com.luminesway.infinityclinic.patients.PatientApi
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
@@ -166,5 +168,92 @@ class SyncTest {
         assertEquals("Penicilina", rPatients.getValue("1700000001").allergies) // not lost on the server
         assertEquals("Penicilina", patients.list(owner, norte.id).value().single { it.document == "1700000001" }.allergies) // nor here
         assertEquals(1, rClinics.list(ownerRemote).value().size) // the worker created no clinic
+    }
+
+    /**
+     * R-12, R-11 (S05): a consultation and its correction, a prescription, a rest certificate and a consent with its scan
+     * go up with their links, original author, time and issuer copy; one made on the server comes down; a second sync
+     * duplicates nothing. The server refuses a sync time for someone else's record or in the future.
+     */
+    @Test
+    fun clinicalRecordsTravelBothWaysWithTheirAuthorAndTime() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val email = "doc@clinica.com"
+        val token = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
+        AuthApi(server = { here }).saveProfile(token, Profile(name = "Dra. Ana", specialty = "Medicina general")).value()
+        val clinic = ClinicApi(server = { here }).save(
+            token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1", typology = Typology.HEALTH_CENTER_A))),
+        ).value()
+        val branch = clinic.branches.single().id
+        val doc = "1700000001"
+        PatientApi(server = { here }).create(
+            token, clinic.id, PatientSummary(firstSurname = "Torres", firstName = "Ana", document = doc, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branch),
+        ).value()
+
+        val consultations = ConsultationApi(server = { here })
+        val flu = Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)
+        val first = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos", branchId = branch)).value()
+        val fixed = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos y fiebre", diagnoses = listOf(flu), replacesId = first.id, branchId = branch)).value()
+        val item = PrescriptionItem("Paracetamol", null, "500 mg", "tableta", "oral", "10 tabletas", "1 tableta", "cada 8 horas", 3)
+        PrescriptionApi(server = { here }).create(token, clinic.id, doc, Prescription(fixed.id, listOf(item))).value()
+        RestCertificateApi(server = { here }).issue(token, clinic.id, doc, RestCertificate(fixed.id, LocalDate(2026, 12, 1), LocalDate(2026, 12, 2), flu)).value()
+        val procedure = ConsentProcedure(
+            title = "Lavado nasal", kind = ProcedureKind.TERAPEUTICO, description = "Limpiar las fosas nasales", howPerformed = "Con suero",
+            duration = "5 minutos", benefits = "Respirar mejor", frequentRisks = "Molestia", rareRisks = "Sangrado", alternatives = "Ninguna",
+            aftercare = "Reposo", consequences = "Congestión",
+        )
+        val consent = ConsentApi(server = { here }).create(token, clinic.id, doc, Consent(fixed.id, ConsentStatus.ACEPTADO, procedure)).value()
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
+        ConsentApi(server = { here }).attach(token, clinic.id, doc, consent.id, png).value()
+        // Edited after issuing: the documents keep the name they were issued with, on both servers (R-11).
+        AuthApi(server = { here }).saveProfile(token, Profile(name = "Dra. Ana Torres", specialty = "Medicina general")).value()
+        Thread.sleep(20) // so the server's clock at sync time can't pass for the original
+
+        val remoteToken = connectRemote(there, email, "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        var state = sync(SyncState())
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+
+        /** Every clinical record of the patient on one side, its ids replaced by positions so both sides compare. */
+        suspend fun records(url: String, t: String, clinicId: Long): List<Any> {
+            val c = ConsultationApi(server = { url }).list(t, clinicId, doc).value()
+            fun pos(id: Long?) = id?.let { i -> c.indexOfFirst { it.id == i } }
+            val p = PrescriptionApi(server = { url }).list(t, clinicId, doc).value()
+            val r = RestCertificateApi(server = { url }).list(t, clinicId, doc).value()
+            val k = ConsentApi(server = { url }).list(t, clinicId, doc).value()
+            return c.map { listOf(it.reason, it.authorEmail, it.createdAt, it.attendedAt, pos(it.replacesId), it.diagnoses) } +
+                p.map { listOf(it.authorEmail, it.issuedAt, pos(it.consultationId), it.items, it.issuer) } +
+                r.map { listOf(it.authorEmail, it.createdAt, pos(it.consultationId), it.from, it.to, it.issuer) } +
+                k.map { listOf(it.authorEmail, it.createdAt, pos(it.consultationId), it.procedure, it.issuer, it.attachedBy, it.attachedAt) }
+        }
+        val local = records(here, token, clinic.id)
+        assertEquals(2 + 1 + 1 + 1, local.size)
+        assertEquals(local, records(there, remoteToken, rClinic.id)) // links, authors, times and issuer copies as here
+        assertEquals("Dra. Ana", PrescriptionApi(server = { there }).list(remoteToken, rClinic.id, doc).value().single().issuer?.name)
+        val rConsent = ConsentApi(server = { there }).list(remoteToken, rClinic.id, doc).value().single()
+        assertContentEquals(png, ConsentApi(server = { there }).attachment(remoteToken, rClinic.id, doc, rConsent.id).value())
+
+        // Made on the server (from the web, say), corrected there: comes down with its own time.
+        val rApi = ConsultationApi(server = { there })
+        val rFixed = rApi.list(remoteToken, rClinic.id, doc).value().single { it.replacesId != null }
+        rApi.create(remoteToken, rClinic.id, doc, Consultation(reason = "Control", replacesId = rFixed.id)).value()
+        PrescriptionApi(server = { there }).create(remoteToken, rClinic.id, doc, Prescription(rFixed.id, status = PrescriptionStatus.ANULADA, replacesId =
+            PrescriptionApi(server = { there }).list(remoteToken, rClinic.id, doc).value().single().id)).value()
+        state = sync(state)
+        val both = records(here, token, clinic.id)
+        assertEquals(local.size + 2, both.size)
+        assertEquals(both, records(there, remoteToken, rClinic.id))
+
+        // Again: nothing new on either side.
+        sync(state)
+        assertEquals(both, records(here, token, clinic.id))
+        assertEquals(both, records(there, remoteToken, rClinic.id))
+
+        // R-11: a sync time only for the account's own record, and never ahead.
+        val now = System.currentTimeMillis()
+        assertEquals(ApiResult.Rejected, rApi.create(remoteToken, rClinic.id, doc, Consultation(reason = "X", authorEmail = "otra@clinica.com"), now - 1000))
+        assertEquals(ApiResult.Rejected, rApi.create(remoteToken, rClinic.id, doc, Consultation(reason = "X", authorEmail = email), now + 3_600_000))
+        assertEquals(both, records(there, remoteToken, rClinic.id))
     }
 }
