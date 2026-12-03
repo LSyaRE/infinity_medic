@@ -6,9 +6,12 @@ import kotlinx.serialization.Serializable
  * What someone did with a patient's record (R-22). ERASE_CONTACT: a data erasure request (R-32).
  * The MEMBER_ ones are team changes (adding, editing or removing someone, see [AccessEntry.member]): R-22 asks only
  * for access to records, but a role or staff type decides who sees them (R-21), so they go in the same chained log.
+ * LOG_BROKEN: a restore found the log it replaced already altered; [AccessEntry.document] tells which copy of that
+ * database was kept as evidence (`before-restore-<document>.db.enc` on desktop) (R-22).
  */
 enum class AccessAction {
     READ, CREATE, UPDATE, DELETE, RESTORE, EXPORT, PRINT, REVEAL_NAME, ERASE_CONTACT, MEMBER_ADD, MEMBER_UPDATE, MEMBER_REMOVE,
+    LOG_BROKEN,
 }
 
 /**

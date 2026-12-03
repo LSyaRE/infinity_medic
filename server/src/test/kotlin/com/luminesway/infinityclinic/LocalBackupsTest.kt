@@ -46,7 +46,7 @@ class LocalBackupsTest {
         val other = File(root, "other.db").path
         addPatient(other, "9999999999")
         val restorer = LocalBackups(other, key, dir)
-        restorer.restoreOnNextStart(backup.name)
+        restorer.restoreOnNextStart(backup.name, "a@b.c")
         restorer.applyPendingRestore()
         assertEquals(listOf("0102030405"), documents(other))
         assertTrue(restorer.names().any { it.startsWith("before-restore-") }) // what was there is kept
@@ -63,7 +63,7 @@ class LocalBackupsTest {
         val clinic = transaction(db) { Patients.selectAll().single()[Patients.clinicId] }
         assertTrue(PatientService(db).eraseContact(clinic, "0102030405", "a@b.c") != null)
 
-        backups.restoreOnNextStart(before)
+        backups.restoreOnNextStart(before, "a@b.c")
         backups.applyPendingRestore()
         val row = transaction(connectDatabase(source, key)) { Patients.selectAll().single() }
         assertEquals(null to null, row[Patients.phone] to row[Patients.email])
@@ -85,14 +85,69 @@ class LocalBackupsTest {
         assertTrue(PatientService(db).eraseContact(clinic, "0102030405", "a@b.c") != null)
         val written = transaction(db) { AccessLogTable.selectAll().map { it[AccessLogTable.hash] } }
 
-        backups.restoreOnNextStart(before)
+        backups.restoreOnNextStart(before, "admin@b.c")
         backups.applyPendingRestore()
         val restored = connectDatabase(source, key)
         val rows = transaction(restored) { AccessLogTable.selectAll().orderBy(AccessLogTable.id).toList() }
         assertEquals(written, rows.take(written.size).map { it[AccessLogTable.hash] }) // same lines, same hashes
         assertEquals(listOf("CREATE", "READ", "MEMBER_UPDATE", "ERASE_CONTACT", "RESTORE"), rows.map { it[AccessLogTable.action] })
-        assertEquals("system", rows.last()[AccessLogTable.email])
+        assertEquals("admin@b.c", rows.last()[AccessLogTable.email]) // C27: who asked, not "system"
         assertTrue(verifyAccessLog(restored))
+    }
+
+    @Test
+    fun aRestoreAskedForByAnOlderVersionIsLoggedBySystem() { // C27: the old marker holds only the name
+        val source = File(root, "old-marker.db").path
+        addPatient(source, "0102030405")
+        val backups = LocalBackups(source, key, dir)
+        File(dir, "restore-pending.txt").writeText(backups.backUp().file!!)
+        backups.applyPendingRestore()
+        val last = transaction(connectDatabase(source, key)) { AccessLogTable.selectAll().orderBy(AccessLogTable.id).last() }
+        assertEquals("RESTORE" to "system", last[AccessLogTable.action] to last[AccessLogTable.email])
+    }
+
+    @Test
+    fun restoringOverATamperedLogSaysSoAndKeepsTheBrokenCopy() { // C17, R-22
+        val source = File(root, "tampered.db").path
+        addPatient(source, "0102030405")
+        val db = connectDatabase(source, key)
+        val clinic = transaction(db) { Patients.selectAll().single()[Patients.clinicId] }
+        transaction(db) { logAccess("a@b.c", clinic, "0102030405", AccessAction.READ, 1) }
+        val backups = LocalBackups(source, key, dir)
+        val before = backups.backUp().file!!
+        transaction(db) { AccessLogTable.update { it[AccessLogTable.email] = "someone@else.c" } }
+        assertFalse(verifyAccessLog(db))
+
+        backups.restoreOnNextStart(before, "admin@b.c")
+        backups.applyPendingRestore()
+        val restored = connectDatabase(source, key)
+        val rows = transaction(restored) { AccessLogTable.selectAll().orderBy(AccessLogTable.id).toList() }
+        assertEquals(listOf("READ", "LOG_BROKEN", "RESTORE"), rows.map { it[AccessLogTable.action] })
+        val copy = "before-restore-${rows[1][AccessLogTable.document]}.db.enc"
+        assertTrue(copy.endsWith("-broken-log.db.enc"), copy)
+        // The evidence: still there, still broken, and not dropped with the other old copies.
+        File(dir, copy).setLastModified(System.currentTimeMillis() - java.time.Duration.ofDays(BEFORE_RESTORE_DAYS + 1).toMillis())
+        backups.applyPendingRestore()
+        assertTrue(File(dir, copy).isFile)
+        val kept = File(root, "kept.db").apply { File(dir, copy).copyTo(this) }
+        assertFalse(verifyAccessLog(connectDatabase(kept.path, key)))
+        assertTrue(verifyAccessLog(restored))
+    }
+
+    @Test
+    fun beforeRestoreCopiesAreDroppedAfter30Days() { // C11, R-32
+        val source = File(root, "expiry.db").path
+        connectDatabase(source, key)
+        dir.mkdirs()
+        val now = System.currentTimeMillis()
+        val day = java.time.Duration.ofDays(1).toMillis()
+        val old = File(dir, "before-restore-2000-01-01_000000.db.enc").apply { writeText("x"); setLastModified(now - (BEFORE_RESTORE_DAYS + 1) * day) }
+        val recent = File(dir, "before-restore-2000-01-02_000000.db.enc").apply { writeText("x"); setLastModified(now - (BEFORE_RESTORE_DAYS - 1) * day) }
+        val backup = File(dir, "clinic-2000-01-01_000000.db.enc").apply { writeText("x"); setLastModified(now - (BEFORE_RESTORE_DAYS + 1) * day) }
+        LocalBackups(source, key, dir).applyPendingRestore() // on every start, even with no restore asked for
+        assertFalse(old.exists())
+        assertTrue(recent.exists())
+        assertTrue(backup.exists()) // regular backups follow KEEP, not the age
     }
 
     @Test

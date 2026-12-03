@@ -452,7 +452,7 @@ fun MainScreen(
                 }
                 val patient = selectedPatient
                 if (destination == Destination.SETTINGS) {
-                    SettingsScreen()
+                    SettingsScreen(session.email)
                 } else if (destination == Destination.PROFILE) {
                     ProfileScreen(
                         session, clinic, profile, profileFailed,

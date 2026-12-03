@@ -16,9 +16,12 @@ import demo1.app.shared.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Settings of the app on this device, in two tabs: language and look, and the server it talks to. */
+/**
+ * Settings of the app on this device, in two tabs: language and look, and the server it talks to.
+ * [email] is the signed-in user's: the access log names them when they ask for a backup restore (R-22).
+ */
 @Composable
-fun SettingsScreen(modifier: Modifier = Modifier) {
+fun SettingsScreen(email: String, modifier: Modifier = Modifier) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(modifier.widthIn(max = 560.dp)) {
         SecondaryTabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 16.dp)) {
@@ -30,7 +33,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             Modifier.verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(32.dp),
         ) {
-            if (tab == 0) GeneralSettings() else ServerSettings()
+            if (tab == 0) GeneralSettings() else ServerSettings(email)
             Text(
                 stringResource(Res.string.settings_saved_note),
                 style = MaterialTheme.typography.bodySmall,
@@ -84,7 +87,7 @@ private fun GeneralSettings() {
  * R-23: data must travel over TLS, so a plain http:// address outside this computer can't be saved ([isAllowedServerUrl]).
  */
 @Composable
-private fun ServerSettings() {
+private fun ServerSettings(email: String) {
     val settings = LocalAppSettings.current
     val platform = remember { getPlatform() }
     // On desktop the app always works on this computer's server; the URL is where its data is uploaded, none by default.
@@ -125,7 +128,7 @@ private fun ServerSettings() {
         }
     }
     if (desktop) SyncSection()
-    platform.backups?.let { BackupSection(it) }
+    platform.backups?.let { BackupSection(it, email) }
 }
 
 @Composable

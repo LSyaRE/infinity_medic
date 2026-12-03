@@ -36,10 +36,11 @@ fun BackupWatcher(snackbar: SnackbarHostState) {
 
 /**
  * R-23: Settings › Server › Backups on desktop: the last backup and its check, «Back up now» and «Restore».
- * A restore is confirmed in a dialog and applies on the next start ([Backups.restoreOnNextStart]).
+ * A restore is confirmed in a dialog and applies on the next start ([Backups.restoreOnNextStart]); the access log
+ * names [email] as who asked for it (R-22).
  */
 @Composable
-internal fun BackupSection(backups: Backups, modifier: Modifier = Modifier) {
+internal fun BackupSection(backups: Backups, email: String, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var last by remember { mutableStateOf<BackupStatus?>(null) }
     var names by remember { mutableStateOf(emptyList<String>()) }
@@ -85,7 +86,7 @@ internal fun BackupSection(backups: Backups, modifier: Modifier = Modifier) {
             names,
             onConfirm = { name ->
                 restoring = false
-                scope.launch { withContext(Dispatchers.Default) { backups.restoreOnNextStart(name) }; pending = true }
+                scope.launch { withContext(Dispatchers.Default) { backups.restoreOnNextStart(name, email) }; pending = true }
             },
             onDismiss = { restoring = false },
         )
