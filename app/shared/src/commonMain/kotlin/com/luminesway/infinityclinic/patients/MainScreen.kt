@@ -52,7 +52,6 @@ import com.luminesway.infinityclinic.clinics.ClinicsList
 import com.luminesway.infinityclinic.clinics.IncidentNotice
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.RoleTag
-import com.luminesway.infinityclinic.clinics.patientExportFileName
 import androidx.compose.ui.text.style.TextOverflow
 import demo1.app.shared.generated.resources.*
 import com.luminesway.infinityclinic.sync.LocalSync
@@ -246,7 +245,7 @@ fun MainScreen(
     fun exportPatient(target: PatientSummary) {
         scope.launch {
             when (val result = api.export(session.token, clinic.id, target.document)) {
-                is ApiResult.Ok -> saveFile(result.value, patientExportFileName())
+                is ApiResult.Ok -> saveFile(result.value, confidentialFileName("paciente", "json"))
                 ApiResult.SessionExpired -> sessionExpired()
                 else -> notify(getString(Res.string.clinic_export_failed))
             }

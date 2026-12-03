@@ -195,7 +195,7 @@ class ExportTest {
         val response = admin.get(url)
         assertEquals(HttpStatusCode.OK, response.status)
         val disposition = response.headers[HttpHeaders.ContentDisposition].orEmpty()
-        assertTrue(Regex("""paciente-[0-9a-f]{12}\.json""").containsMatchIn(disposition), disposition) // like R-40
+        assertTrue(Regex("""paciente-[0-9a-z]+\.json""").containsMatchIn(disposition), disposition) // like R-40
         val record = Json.decodeFromString<ExportedPatientRecord>(response.bodyAsText())
         assertEquals("0991234567", record.patient.patient.phone)
         assertEquals("Látex", record.patient.patient.allergies)

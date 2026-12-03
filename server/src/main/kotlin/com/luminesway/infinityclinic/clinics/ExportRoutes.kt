@@ -11,6 +11,7 @@ import com.luminesway.infinityclinic.PatientClinicalVersions
 import com.luminesway.infinityclinic.PatientVersions
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
@@ -246,7 +247,7 @@ fun Route.exportRoutes(service: ExportService, clinics: ClinicService) {
                     ?: return@get call.respond(HttpStatusCode.NotFound)
                 call.response.header(
                     HttpHeaders.ContentDisposition,
-                    ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, patientExportFileName()).toString(),
+                    ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, confidentialFileName("paciente", "json")).toString(),
                 )
                 call.respond(record)
             }

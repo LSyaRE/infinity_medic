@@ -16,9 +16,6 @@ data class TerminateRequest(val clinicName: String)
 /** R-33, like R-40: the export's file name carries only the date, nothing that identifies the clinic or its patients. */
 fun exportFileName(date: LocalDate): String = "infinity-clinic-export-$date.zip"
 
-/** R-41, like R-40: a patient's export is named `paciente-<random>.json`, nothing that identifies them. */
-fun patientExportFileName(): String = "paciente-" + (1..12).map { "0123456789abcdef".random() }.joinToString("") + ".json"
-
 /**
  * R-41 (LOPDP art. 17, portability): body of `GET /clinics/{id}/patients/{document}/export`, one patient's data in the
  * shapes of the clinic export (R-33): the record with its clinical data, every replaced version (R-12) and the
