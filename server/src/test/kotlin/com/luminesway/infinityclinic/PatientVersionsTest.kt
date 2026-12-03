@@ -86,6 +86,36 @@ class PatientVersionsTest {
         assertEquals(listOf("recepcion@clinica.com", "medico@clinica.com"), reads.map { it.email })
     }
 
+    /** C02: marking the catastrophic disease once adds one history entry, the clinical one; no identical identification copy. */
+    @Test
+    fun oneChangedFieldGivesExactlyOneVersion() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        // With and without clinical data at creation: the demo's patient (03/12/2026) and an empty one.
+        for ((document, allergies) in listOf("1700000001" to null, "1700000002" to "Penicilina")) {
+            val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = document, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, allergies = allergies, branchId = clinic.branches.single().id)
+            val path = "/clinics/${clinic.id}/patients/$document"
+            admin.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+            val stored = admin.get(path).body<PatientSummary>()
+
+            // The ⋮ «Mark catastrophic disease»: one PUT changing one clinical field gives one clinical version.
+            admin.put(path) { contentType(ContentType.Application.Json); setBody(stored.copy(catastrophic = true)) }
+            val afterClinical = admin.get("$path/versions").body<List<PatientVersion>>()
+            assertEquals(listOf(true to false), afterClinical.map { it.clinical to it.data.catastrophic }, document)
+
+            // One identification field: one identification version.
+            admin.put(path) { contentType(ContentType.Application.Json); setBody(stored.copy(catastrophic = true, phone = "0999999999")) }
+            val afterPhone = admin.get("$path/versions").body<List<PatientVersion>>()
+            assertEquals(listOf(false, true), afterPhone.map { it.clinical }, document)
+            assertNull(afterPhone[0].data.phone)
+        }
+    }
+
     @Test
     fun versionsFromBeforeTheNameSplitAndTheClinicalSplitStillRead() = testApplication {
         val db = testDatabase()
