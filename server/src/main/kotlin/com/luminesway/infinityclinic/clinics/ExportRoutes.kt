@@ -10,12 +10,14 @@ import com.luminesway.infinityclinic.PatientClinical
 import com.luminesway.infinityclinic.PatientClinicalVersions
 import com.luminesway.infinityclinic.PatientVersions
 import com.luminesway.infinityclinic.Patients
+import com.luminesway.infinityclinic.Prescriptions
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.consultations.toConsultations
+import com.luminesway.infinityclinic.consultations.toPrescriptions
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.patients.today
@@ -79,6 +81,7 @@ class ExportService(private val db: Database) {
             "versiones-pacientes.json" to json.encodeToString(versions),
             "versiones-clinicas.json" to json.encodeToString(clinicalVersions),
             "consultas.json" to json.encodeToString(consultations),
+            "recetas.json" to json.encodeToString(exportedPrescriptions(id)),
             "bitacora.json" to json.encodeToString(accessLogOf(db, id)),
         )
     }
@@ -93,6 +96,9 @@ class ExportService(private val db: Database) {
         if (typedName.trim() != clinic.name) return@transaction Termination.NameMismatch
         val exportedAt = Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.exportedAt]
         if (exportedAt == null || exportedAt < lastChange(id)) return@transaction Termination.NotExported
+        // Prescriptions point at consultations and at each other: newest first, before the consultations.
+        val prescriptionIds = Prescriptions.selectAll().where { Prescriptions.clinicId eq id }.map { it[Prescriptions.id] }
+        for (pid in prescriptionIds.sortedDescending()) Prescriptions.deleteWhere { Prescriptions.id eq pid }
         val consultationIds = Consultations.selectAll().where { Consultations.clinicId eq id }.map { it[Consultations.id] }
         ConsultationDiagnoses.deleteWhere { ConsultationDiagnoses.consultationId inList consultationIds }
         // Newest first: a correction always comes after what it corrects and still points at it.
@@ -137,6 +143,7 @@ class ExportService(private val db: Database) {
             ExportedPatientRecord(
                 exportedPatients(id, document).single(), exportedVersions(id, document),
                 exportedClinicalVersions(id, document), exportedConsultations(id, document), now,
+                exportedPrescriptions(id, document),
             )
         }
 
@@ -176,6 +183,12 @@ class ExportService(private val db: Database) {
             .orderBy(Consultations.id, SortOrder.ASC).toList(),
     )
 
+    private fun exportedPrescriptions(clinicId: Long, document: String? = null) = toPrescriptions(
+        Prescriptions.selectAll().where { Prescriptions.clinicId eq clinicId }
+            .apply { document?.let { d -> andWhere { Prescriptions.document eq d } } }
+            .orderBy(Prescriptions.id, SortOrder.ASC).toList(),
+    )
+
     private fun zip(vararg files: Pair<String, String>): ByteArray = ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use { zip ->
             for ((name, text) in files) {
@@ -211,6 +224,9 @@ class ExportService(private val db: Database) {
             consultas.json            Consultas con sus diagnósticos CIE-10. Una corrección es otra consulta cuyo
                                       replacesId apunta a la que corrige; la original sigue aquí y su replacedById
                                       apunta a la corrección.
+            recetas.json              Recetas de cada consulta (consultationId), con sus medicamentos (items). Una
+                                      anulación (status ANULADA) o una receta que reemplaza a otra apunta a ella con
+                                      replacesId; la original sigue aquí y su replacedById apunta a esa.
             bitacora.json             Bitácora de accesos: quién abrió o cambió qué historia y cuándo. "intact" indica
                                       si la cadena de verificación estaba íntegra al exportar.
         """.trimIndent() + "\n"

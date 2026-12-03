@@ -42,6 +42,7 @@ import com.luminesway.infinityclinic.auth.ProfileAvatar
 import com.luminesway.infinityclinic.auth.ProfileScreen
 import com.luminesway.infinityclinic.clinics.TeamScreen
 import com.luminesway.infinityclinic.consultations.ConsultationsScreen
+import com.luminesway.infinityclinic.consultations.prescribes
 import com.luminesway.infinityclinic.destinationsFor
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicApi
@@ -453,6 +454,7 @@ fun MainScreen(
                     ConsultationsScreen(
                         session.token, clinic.id, patient.document, snackbar,
                         onBack = { consultationsOpen = false }, onSessionExpired = ::sessionExpired,
+                        canPrescribe = clinic.myStaffType.prescribes,
                     )
                 } else {
                     PatientOverview(

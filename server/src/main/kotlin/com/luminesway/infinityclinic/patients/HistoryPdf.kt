@@ -83,7 +83,7 @@ class HistoryPdfService(private val db: Database) {
     }
 }
 
-private fun PdfWriter.establishment(clinic: ResultRow, patient: ResultRow) {
+internal fun PdfWriter.establishment(clinic: ResultRow, patient: ResultRow) {
     heading("Establecimiento")
     field("Clínica", clinic[Clinics.name])
     field("RUC", clinic[Clinics.taxId])
@@ -153,7 +153,7 @@ private fun documentLabel(type: DocumentType) = when (type) {
     DocumentType.REFUGIADO -> "Documento de refugiado"
 }
 
-private fun professionLabel(p: Profession) = when (p) {
+internal fun professionLabel(p: Profession) = when (p) {
     Profession.MEDICINE -> "Medicina"
     Profession.DENTISTRY -> "Odontología"
     Profession.OBSTETRICS -> "Obstetricia"

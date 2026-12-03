@@ -31,6 +31,7 @@ import kotlin.time.Clock
  * A patient's consultations (R-10), opened from the overview's clinical history. Only for staff who see clinical
  * data (R-21): the caller doesn't show it to anyone else, and the server answers 403 anyway.
  * R-12: nothing is edited or deleted; «Corregir» saves a new version and the replaced ones stay visible below it.
+ * Each consultation lists its prescriptions ([PrescriptionSection], R-43); [canPrescribe] staff may issue them.
  */
 @Composable
 fun ConsultationsScreen(
@@ -40,9 +41,12 @@ fun ConsultationsScreen(
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
+    canPrescribe: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val api = remember { ConsultationApi() }
+    val prescriptionApi = remember { PrescriptionApi() }
+    var prescriptions by remember { mutableStateOf(emptyList<Prescription>()) }
     val scope = rememberCoroutineScope()
     var consultations by remember { mutableStateOf<List<Consultation>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -54,7 +58,10 @@ fun ConsultationsScreen(
     LaunchedEffect(clinicId, document, reload) {
         failed = false
         when (val result = api.list(token, clinicId, document)) {
-            is ApiResult.Ok -> consultations = result.value
+            is ApiResult.Ok -> {
+                consultations = result.value
+                (prescriptionApi.list(token, clinicId, document) as? ApiResult.Ok)?.let { prescriptions = it.value }
+            }
             ApiResult.SessionExpired -> onSessionExpired()
             else -> failed = true
         }
@@ -85,7 +92,15 @@ fun ConsultationsScreen(
                 EmptyState(Res.drawable.ic_description, Res.string.consultations_empty_title, Res.string.consultations_empty_body)
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                versionChains(list).forEach { chain -> ConsultationChain(chain, onCorrect = { draft = chain.first().toDraft() }) }
+                versionChains(list).forEach { chain ->
+                    Column {
+                        ConsultationChain(chain, onCorrect = { draft = chain.first().toDraft() })
+                        PrescriptionSection(
+                            token, clinicId, document, prescriptions, chain.map { it.id }.toSet(), chain.first().id,
+                            chain.first().diagnoses.isNotEmpty(), canPrescribe, snackbar, onChanged = { reload++ }, onSessionExpired,
+                        )
+                    }
+                }
             }
         }
     }
@@ -334,7 +349,7 @@ private fun DiagnosisRow(dx: Diagnosis, onKindChange: (DiagnosisKind) -> Unit, o
 }
 
 @Composable
-private fun Field(
+internal fun Field(
     value: String,
     onValueChange: (String) -> Unit,
     label: StringResource,
