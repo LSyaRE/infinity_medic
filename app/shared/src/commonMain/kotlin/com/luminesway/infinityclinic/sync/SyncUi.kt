@@ -100,6 +100,9 @@ fun SyncSection(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        for (clinic in sync.state.pending) {
+            Text(stringResource(Res.string.sync_pending_clinic, clinic), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         sync.error?.let { Text(stringResource(it.message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(

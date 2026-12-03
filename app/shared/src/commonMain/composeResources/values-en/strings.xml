@@ -329,12 +329,13 @@
     <string name="settings_sync_server">Sync server</string>
     <string name="settings_sync_server_body">This computer stores everything on its own server, even offline. Enter the address of the central server the data will be uploaded to.</string>
     <string name="sync_title">Sync</string>
-    <string name="sync_body">Uploads your profile, the clinics you manage with their branches and team, and their patients. While you are signed in it repeats every 5 minutes.</string>
+    <string name="sync_body">Uploads your profile, the clinics you manage with their branches and team, and their patients; in clinics where you are a member, the patients of your branch. While you are signed in it repeats every 5 minutes.</string>
     <string name="sync_need_url">Save the server address to be able to sync.</string>
     <string name="sync_connect">Connect and sync</string>
     <string name="sync_now">Sync now</string>
     <string name="sync_running">Syncing… %1$d of %2$d</string>
     <string name="sync_never">Not synced yet.</string>
+    <string name="sync_pending_clinic">The clinic %1$s will sync once its administrator syncs it from this computer.</string>
     <string name="sync_last">Last sync: %1$s</string>
     <string name="sync_offline_badge">No central server</string>
     <string name="sync_offline_hint">Working without the central server. What you save stays on this computer and syncs when it’s back.</string>
