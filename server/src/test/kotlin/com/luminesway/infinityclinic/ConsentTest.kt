@@ -197,4 +197,23 @@ class ConsentTest {
         assertEquals(HttpStatusCode.BadRequest, refused.status)
         assertEquals(listOf("REPRESENTATIVE_REQUIRED"), refused.body<List<String>>())
     }
+
+    @Test
+    fun aCatastrophicPatientsFormShowsTheDocumentNotTheName() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        doc.post("/clinics/${clinic.id}/patients") {
+            contentType(ContentType.Application.Json)
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, catastrophic = true))
+        }
+        val patientUrl = "/clinics/${clinic.id}/patients/1700000001"
+        val consultation = doc.post("$patientUrl/consultations") { contentType(ContentType.Application.Json); setBody(Consultation(reason = "Dolor")) }.body<Consultation>()
+        val consent = doc.send("$patientUrl/consents", Consent(consultation.id, ConsentStatus.ACEPTADO, consentProcedure())).body<Consent>()
+
+        // R-08: a catastrophic disease prints the document, never the name.
+        val pdf = doc.pdfText("$patientUrl/consents/${consent.id}/pdf")
+        assertTrue("1700000001" in pdf)
+        assertFalse("Torres" in pdf, pdf)
+    }
 }

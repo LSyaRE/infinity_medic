@@ -188,7 +188,7 @@ class ConsentService(private val db: Database) {
             establishment(clinic, branch)
             field("Servicio", procedure?.service)
             field("Fecha y hora", pdfDate(consent.createdAt))
-            field("Apellidos y nombres del paciente", patient.fullName)
+            field("Apellidos y nombres del paciente", patient.displayLabel) // R-08: the document for a catastrophic disease
             field(patient.documentType?.let(::documentLabel) ?: "Documento", patient.document)
             field("Historia clínica n.º", patient.document) // R-03: the document is the record number
             field("Tipo de atención", procedure?.setting?.let { if (it == CareSetting.INTERNACION) "Internación" else "Ambulatoria" })
@@ -238,7 +238,7 @@ class ConsentService(private val db: Database) {
                 field("Teléfono", consent.representativePhone)
             } else {
                 heading("Firma del paciente")
-                field("Nombre", patient.fullName)
+                field("Nombre", patient.displayLabel)
                 field("Cédula", patient.document)
             }
             if (consent.refusedToSign) {

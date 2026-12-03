@@ -13,6 +13,7 @@ import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.clinics.isPngOrJpeg
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.rememberFileSaver
+import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.LoadingButton
@@ -65,12 +66,17 @@ internal fun ConsentSection(
         snackbar.currentSnackbarData?.dismiss()
         snackbar.showSnackbar(getString(text), withDismissAction = true)
     }
-    val saveFile = rememberFileSaver { saved -> if (saved) scope.launch { notify(Res.string.consent_file_saved) } }
+    val onSaved: (Boolean) -> Unit = { saved -> if (saved) scope.launch { notify(Res.string.consent_file_saved) } }
+    // R-45: the form and the revocation can be signed on the desktop; the scan is already signed on paper.
+    val savePdf = rememberPdfSaver(onSaved)
+    val saveFile = rememberFileSaver(onSaved)
     fun download(id: Long, scan: Boolean) = scope.launch {
         val result = if (scan) api.attachment(token, clinicId, document, id) else api.pdf(token, clinicId, document, id)
         when (result) {
             // R-40: a random name, never the patient's.
-            is ApiResult.Ok -> saveFile(result.value, confidentialFileName("consentimiento", if (scan) extensionOf(result.value) else "pdf"))
+            is ApiResult.Ok ->
+                if (scan) saveFile(result.value, confidentialFileName("consentimiento", extensionOf(result.value)))
+                else savePdf(result.value, confidentialFileName("consentimiento", "pdf"))
             ApiResult.SessionExpired -> onSessionExpired()
             else -> notify(Res.string.consent_file_failed)
         }
