@@ -636,6 +636,7 @@
     <string name="prescription_error_one_item">A psychotropic or narcotic prescription has a single medicine</string>
     <string name="prescription_error_90_days">A psychotropic or narcotic prescription covers 90 days at most</string>
     <string name="prescription_error_diagnosis">For a psychotropic or narcotic, the consultation needs an ICD‑10 diagnosis</string>
+    <string name="prescription_error_no_document">A psychotropic or narcotic can't be prescribed to a patient without an ID document (temporary code): they need a cédula, passport or refugee card</string>
     <string name="diagnosis_kind_presumptive">Presumptive</string>
     <string name="diagnosis_kind_definitive">Definitive</string>
     <string name="vital_systolic">Systolic pressure (mmHg)</string>

@@ -73,17 +73,27 @@ data class Prescription(
     )
 }
 
-enum class PrescriptionError { NO_ITEMS, ITEM_INCOMPLETE, DURATION_INVALID, CONTROLLED_ONE_ITEM, CONTROLLED_OVER_90_DAYS, ORIGINAL_REQUIRED }
+enum class PrescriptionError { NO_ITEMS, ITEM_INCOMPLETE, DURATION_INVALID, CONTROLLED_ONE_ITEM, CONTROLLED_OVER_90_DAYS, CONTROLLED_NO_DOCUMENT, ORIGINAL_REQUIRED }
 
 /** ACESS‑2022‑0046 art. 29: the longest treatment a controlled-substance prescription may cover. */
 const val CONTROLLED_MAX_DAYS = 90
 
 /**
+ * R-02: the temporary 17-digit code of a patient without an ID document (AM 115 art. 10). There is no "no document"
+ * [com.luminesway.infinityclinic.patients.DocumentType] yet, so such a patient is told apart by the code itself.
+ */
+// ponytail: a real passport or refugee number of exactly 17 digits would count as no document; check the type once R-02 adds one for it.
+fun isTemporaryCode(document: String): Boolean = document.trim().let { it.length == 17 && it.all(Char::isDigit) }
+
+/**
  * Shared by the app (instant feedback) and the server (the real gate). An ANULADA record only needs the prescription
  * it voids; an EMITIDA one needs every field of every item, and a controlled one exactly one item for at most
  * [CONTROLLED_MAX_DAYS] days.
+ *
+ * R-43 (C09, decision 5): a controlled prescription is fine for a patient with a cédula, passport or refugee card, and
+ * refused for one without a document, whose [patientDocument] is a [temporary code][isTemporaryCode]. Null skips it.
  */
-fun Prescription.validate(): Set<PrescriptionError> = buildSet {
+fun Prescription.validate(patientDocument: String? = null): Set<PrescriptionError> = buildSet {
     if (status == PrescriptionStatus.ANULADA) {
         if (replacesId == null) add(PrescriptionError.ORIGINAL_REQUIRED)
         return@buildSet
@@ -95,8 +105,17 @@ fun Prescription.validate(): Set<PrescriptionError> = buildSet {
     if (controlled) {
         if (items.size > 1) add(PrescriptionError.CONTROLLED_ONE_ITEM)
         if (items.any { it.durationDays > CONTROLLED_MAX_DAYS }) add(PrescriptionError.CONTROLLED_OVER_90_DAYS)
+        if (patientDocument != null && isTemporaryCode(patientDocument)) add(PrescriptionError.CONTROLLED_NO_DOCUMENT)
     }
 }
+
+/**
+ * R-43 (C09, decision 4): whether the account [email] may void or reissue this prescription: its author, or an
+ * administrator of the clinic ([isClinicAdmin], [com.luminesway.infinityclinic.clinics.Role.ADMIN]). The server
+ * enforces it; the app only offers the actions to them.
+ */
+fun Prescription.mayBeReplacedBy(email: String, isClinicAdmin: Boolean): Boolean =
+    isClinicAdmin || authorEmail.equals(email, ignoreCase = true)
 
 /** LOS art. 168: only medicine, dentistry and obstetrics prescribe. The server enforces it (R-21). */
 val StaffType.prescribes: Boolean

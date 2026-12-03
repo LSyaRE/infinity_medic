@@ -28,12 +28,15 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * The prescriptions (R-43) written in one consultation, below its card. Anyone who sees clinical data sees them and
- * downloads their PDF; only [canPrescribe] staff (LOS art. 168) issue, reissue or void them. R-12: nothing is edited;
- * a voided or replaced prescription stays, marked. R-46: nothing here sends it to the patient.
+ * downloads their PDF; only [canPrescribe] staff (LOS art. 168) issue or reissue them. R-43: reissuing and voiding are
+ * offered only on prescriptions [mayBeReplacedBy] the signed-in account (their author or the clinic's administrator).
+ * R-12: nothing is edited; a voided or replaced prescription stays, marked. R-46: nothing here sends it to the patient.
  *
  * @param prescriptions every prescription of the patient; the section keeps those of [consultationIds].
  * @param consultationIds the versions of the consultation; new prescriptions hang from [currentId].
+ * @param document the patient's document; a temporary code refuses a controlled prescription (R-43).
  * @param hasDiagnosis whether [currentId] has a CIE‑10 diagnosis, which a controlled prescription needs.
+ * @param myEmail the signed-in account; with [isClinicAdmin], who may void or reissue ([mayBeReplacedBy]).
  * @param onChanged runs after one is issued or voided, to reload the list.
  */
 @Composable
@@ -46,6 +49,8 @@ internal fun PrescriptionSection(
     currentId: Long,
     hasDiagnosis: Boolean,
     canPrescribe: Boolean,
+    myEmail: String,
+    isClinicAdmin: Boolean,
     snackbar: SnackbarHostState,
     onChanged: () -> Unit,
     onSessionExpired: () -> Unit,
@@ -84,6 +89,7 @@ internal fun PrescriptionSection(
         }
         shown.forEach { p ->
             val newer = prescriptions.firstOrNull { it.id == p.replacedById }
+            val replaceable = newer == null && p.mayBeReplacedBy(myEmail, isClinicAdmin)
             PrescriptionCard(
                 p, newer,
                 actions = listOfNotNull(
@@ -96,15 +102,15 @@ internal fun PrescriptionSection(
                             }
                         }
                     },
-                    if (canPrescribe && newer == null) MenuAction(Res.string.prescription_replace) { draft = PrescriptionDraft.of(p, currentId) } else null,
-                    if (canPrescribe && newer == null) MenuAction(Res.string.prescription_void, destructive = true) { voiding = p } else null,
+                    if (canPrescribe && replaceable) MenuAction(Res.string.prescription_replace) { draft = PrescriptionDraft.of(p, currentId) } else null,
+                    if (replaceable) MenuAction(Res.string.prescription_void, destructive = true) { voiding = p } else null,
                 ),
             )
         }
     }
 
     draft?.let { initial ->
-        PrescriptionDialog(initial, hasDiagnosis, saving, onDismiss = { draft = null }, onSave = { send(it, Res.string.prescription_issued) })
+        PrescriptionDialog(initial, document, hasDiagnosis, saving, onDismiss = { draft = null }, onSave = { send(it, Res.string.prescription_issued) })
     }
     voiding?.let { p ->
         ConfirmDialog(
@@ -197,6 +203,7 @@ private val PrescriptionError.message get() = when (this) {
     PrescriptionError.DURATION_INVALID -> Res.string.prescription_error_duration
     PrescriptionError.CONTROLLED_ONE_ITEM -> Res.string.prescription_error_one_item
     PrescriptionError.CONTROLLED_OVER_90_DAYS -> Res.string.prescription_error_90_days
+    PrescriptionError.CONTROLLED_NO_DOCUMENT -> Res.string.prescription_error_no_document
     PrescriptionError.ORIGINAL_REQUIRED -> Res.string.prescription_save_failed
 }
 
@@ -204,6 +211,7 @@ private val PrescriptionError.message get() = when (this) {
 @Composable
 private fun PrescriptionDialog(
     initial: PrescriptionDraft,
+    document: String,
     hasDiagnosis: Boolean,
     saving: Boolean,
     onDismiss: () -> Unit,
@@ -211,7 +219,7 @@ private fun PrescriptionDialog(
 ) {
     var d by remember { mutableStateOf(initial) }
     var attempted by remember { mutableStateOf(false) }
-    val errors = d.toPrescription().validate().map { it.message } +
+    val errors = d.toPrescription().validate(document).map { it.message } +
         listOfNotNull(Res.string.prescription_error_diagnosis.takeIf { d.controlled && !hasDiagnosis })
     fun setItem(index: Int, item: ItemDraft) { d = d.copy(items = d.items.toMutableList().also { it[index] = item }) }
 

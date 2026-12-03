@@ -40,7 +40,8 @@ import kotlin.time.Clock
  * R-44: the ⋮ of a consultation with diagnoses issues a rest certificate, if [clinic]'s staff type may; the limit uses
  * [specialty] (the signed-in profile's) and the typology of the branch where it took place. Certificates are listed
  * under their consultation.
- * Each consultation lists its prescriptions ([PrescriptionSection], R-43); [canPrescribe] staff may issue them.
+ * Each consultation lists its prescriptions ([PrescriptionSection], R-43); [canPrescribe] staff may issue them, and
+ * their author ([myEmail]) or the clinic's administrator void or reissue them.
  * And its informed consents ([ConsentSection], R-15), which the same professionals record and revoke;
  * [missingRepresentative] blocks them for a minor or incapable patient without a representative on record (R-06).
  */
@@ -54,6 +55,7 @@ fun ConsultationsScreen(
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
     canPrescribe: Boolean,
+    myEmail: String,
     modifier: Modifier = Modifier,
     missingRepresentative: Boolean = false,
 ) {
@@ -140,7 +142,7 @@ fun ConsultationsScreen(
                         }
                         PrescriptionSection(
                             token, clinicId, document, prescriptions, chain.map { it.id }.toSet(), current.id,
-                            current.diagnoses.isNotEmpty(), canPrescribe, snackbar, onChanged = { reload++ }, onSessionExpired,
+                            current.diagnoses.isNotEmpty(), canPrescribe, myEmail, clinic.isAdmin, snackbar, onChanged = { reload++ }, onSessionExpired,
                         )
                         ConsentSection(
                             token, clinicId, document, consents, chain.map { it.id }.toSet(), current.id,
