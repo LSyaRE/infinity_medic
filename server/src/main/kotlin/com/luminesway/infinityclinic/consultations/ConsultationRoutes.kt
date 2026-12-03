@@ -101,12 +101,13 @@ class ConsultationService(private val db: Database) {
         logAccess(by, clinicId, document, AccessAction.CREATE)
         Outcome.Created(stored.copy(id = id))
     }
-
-    private fun patientClinic(clinicIds: List<Long>, document: String): Long? =
-        Patients.selectAll()
-            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
-            .firstOrNull()?.get(Patients.clinicId)
 }
+
+/** The clinic among [clinicIds] holding live patient [document], or null. Runs in the caller's transaction. */
+internal fun patientClinic(clinicIds: List<Long>, document: String): Long? =
+    Patients.selectAll()
+        .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
+        .firstOrNull()?.get(Patients.clinicId)
 
 /**
  * [rows] of [Consultations] with their diagnoses and author's name, in the same order, each knowing which row corrects it. Every version

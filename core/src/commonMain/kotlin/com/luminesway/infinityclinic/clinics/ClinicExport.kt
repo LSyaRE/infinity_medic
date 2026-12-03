@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.clinics
 
 import com.luminesway.infinityclinic.consultations.Consultation
+import com.luminesway.infinityclinic.consultations.RestCertificate
 import com.luminesway.infinityclinic.patients.PatientSummary
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
@@ -19,7 +20,7 @@ fun exportFileName(date: LocalDate): String = "infinity-clinic-export-$date.zip"
 /**
  * R-41 (LOPDP art. 17, portability): body of `GET /clinics/{id}/patients/{document}/export`, one patient's data in the
  * shapes of the clinic export (R-33): the record with its clinical data, every replaced version (R-12) and the
- * consultations, corrections included. Issued documents will join when the app issues any.
+ * consultations, corrections included, and the documents issued from them: [restCertificates] (R-44), annulled ones too.
  */
 @Serializable
 data class ExportedPatientRecord(
@@ -28,6 +29,7 @@ data class ExportedPatientRecord(
     val clinicalVersions: List<ExportedClinicalVersion>,
     val consultations: List<Consultation>,
     val exportedAt: Long,
+    val restCertificates: List<RestCertificate> = emptyList(),
 )
 
 // R-33: entries of the clinic export's JSON files (see the server's ExportService and the LEEME.txt it writes).

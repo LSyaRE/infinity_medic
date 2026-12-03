@@ -1,0 +1,134 @@
+package com.luminesway.infinityclinic
+
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.auth.AuthResponse
+import com.luminesway.infinityclinic.auth.Credentials
+import com.luminesway.infinityclinic.auth.Profession
+import com.luminesway.infinityclinic.auth.Profile
+import com.luminesway.infinityclinic.clinics.Branch
+import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.ExportedPatientRecord
+import com.luminesway.infinityclinic.clinics.Member
+import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.clinics.StaffType
+import com.luminesway.infinityclinic.clinics.TerminateRequest
+import com.luminesway.infinityclinic.clinics.Typology
+import com.luminesway.infinityclinic.consultations.Consultation
+import com.luminesway.infinityclinic.consultations.Diagnosis
+import com.luminesway.infinityclinic.consultations.DiagnosisKind
+import com.luminesway.infinityclinic.consultations.RestCertificate
+import com.luminesway.infinityclinic.patients.PatientSummary
+import com.luminesway.infinityclinic.patients.Sex
+import io.ktor.client.*
+import io.ktor.client.call.*
+import io.ktor.client.plugins.*
+import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.*
+import io.ktor.server.testing.*
+import kotlinx.datetime.LocalDate
+import org.apache.pdfbox.Loader
+import org.apache.pdfbox.text.PDFTextStripper
+import kotlin.test.*
+
+/** R-44, R-12, R-21, R-22: rest certificates are issued within the day limit, annulled by a new one, and printed. */
+class RestCertificateTest {
+    private suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
+        val client = createClient { install(ContentNegotiation) { json() } }
+        val token = client.post("/auth/register") {
+            contentType(ContentType.Application.Json)
+            setBody(Credentials(email, "secreto123"))
+        }.body<AuthResponse>().token
+        return createClient {
+            install(ContentNegotiation) { json() }
+            defaultRequest { bearerAuth(token) }
+        }
+    }
+
+    private suspend fun HttpClient.issue(url: String, c: RestCertificate) =
+        post(url) { contentType(ContentType.Application.Json); setBody(c) }
+
+    @Test
+    fun issueWithinTheLimitAnnulByReplacingAndPrint() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        doc.put("/auth/profile") {
+            contentType(ContentType.Application.Json)
+            setBody(Profile(name = "Dra. Ana Ruiz", profession = Profession.MEDICINE, acessRegistration = "1234-5678"))
+        }
+        val clinic = doc.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1", city = "Quito", typology = Typology.HEALTH_CENTER_A))))
+        }.body<Clinic>()
+        val branchId = clinic.branches.single().id
+        for ((email, type) in listOf("recepcion@clinica.com" to StaffType.RECEPCION, "enfermera@clinica.com" to StaffType.ENFERMERIA)) {
+            doc.post("/clinics/${clinic.id}/members") {
+                contentType(ContentType.Application.Json)
+                setBody(Member(email, Role.WORKER, branchId, staffType = type))
+            }
+        }
+        doc.post("/clinics/${clinic.id}/patients") {
+            contentType(ContentType.Application.Json)
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branchId))
+        }
+        val patientUrl = "/clinics/${clinic.id}/patients/1700000001"
+        val flu = Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)
+        val consultation = doc.post("$patientUrl/consultations") {
+            contentType(ContentType.Application.Json)
+            setBody(Consultation(reason = "Tos", diagnoses = listOf(flu), branchId = branchId))
+        }.body<Consultation>()
+        val url = "$patientUrl/rest-certificates"
+        val threeDays = RestCertificate(consultation.id, LocalDate(2026, 12, 1), LocalDate(2026, 12, 3), flu, employer = "ACME")
+
+        // R-44: a general practitioner in outpatient care (1st level) gives at most 3 days.
+        val tooLong = doc.issue(url, threeDays.copy(to = LocalDate(2026, 12, 4)))
+        assertEquals(HttpStatusCode.BadRequest, tooLong.status)
+        assertEquals(listOf("TOO_MANY_DAYS"), tooLong.body<List<String>>())
+        assertEquals(HttpStatusCode.BadRequest, doc.issue(url, threeDays.copy(diagnosis = Diagnosis("K02.1", "", DiagnosisKind.DEFINITIVO))).status)
+        // R-21: reception sees no clinical data; a nurse sees it but can't issue certificates.
+        val reception = signUp("recepcion@clinica.com")
+        assertEquals(HttpStatusCode.Forbidden, reception.get(url).status)
+        assertEquals(HttpStatusCode.Forbidden, reception.issue(url, threeDays).status)
+        assertEquals(HttpStatusCode.Forbidden, signUp("enfermera@clinica.com").issue(url, threeDays).status)
+
+        val issued = doc.issue(url, threeDays.copy(authorEmail = "otro@clinica.com"))
+        assertEquals(HttpStatusCode.Created, issued.status)
+        val original = issued.body<RestCertificate>()
+        assertEquals("doc@clinica.com", original.authorEmail) // R-11: the token's account, whatever is sent
+        assertEquals(3, original.days)
+        assertTrue(original.diagnosis.description.isNotEmpty()) // the consultation's copy
+
+        // R-12: no edit nor delete; annulling is a new certificate pointing at the original, which stays.
+        assertFalse(doc.delete("$url/${original.id}").status.isSuccess())
+        val replacement = doc.issue(url, threeDays.copy(to = LocalDate(2026, 12, 2), replacesId = original.id)).body<RestCertificate>()
+        assertEquals(HttpStatusCode.Conflict, doc.issue(url, threeDays.copy(replacesId = original.id)).status)
+        assertEquals(HttpStatusCode.BadRequest, doc.issue(url, threeDays.copy(replacesId = 9999)).status)
+        val listed = doc.get(url).body<List<RestCertificate>>()
+        assertEquals(listOf(original.id, replacement.id), listed.map { it.id })
+        assertEquals(replacement.id, listed.first().replacedById)
+
+        val response = doc.get("$url/${original.id}/pdf")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val disposition = response.headers[HttpHeaders.ContentDisposition].orEmpty()
+        assertTrue(Regex("""certificado-[0-9a-z]+\.pdf""").containsMatchIn(disposition), disposition)
+        Loader.loadPDF(response.body<ByteArray>()).use { pdf ->
+            assertFalse("Torres" in pdf.documentInformation.title.orEmpty())
+            val text = PDFTextStripper().getText(pdf)
+            for (expected in listOf(
+                "CONFIDENCIAL", "Días de reposo: 3 (tres) días", "Desde: 01/12/2026", "Hasta: 03/12/2026", "J06.9",
+                "Torres Ana", "1700000001", "ACME", "Norte", "Quito", "Registro ACESS: 1234-5678", "ANULADO",
+            )) assertTrue(expected in text, "$expected not in:\n$text")
+        }
+        assertEquals(HttpStatusCode.NotFound, doc.get("$url/9999/pdf").status)
+        val printed = doc.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first()
+        assertEquals(AccessAction.PRINT, printed.action)
+
+        // R-41, R-33: in the patient's export, and gone with the clinic once exported.
+        assertEquals(2, doc.get("$patientUrl/export").body<ExportedPatientRecord>().restCertificates.size)
+        doc.get("/clinics/${clinic.id}/export")
+        val terminated = doc.post("/clinics/${clinic.id}/terminate") { contentType(ContentType.Application.Json); setBody(TerminateRequest("Norte")) }
+        assertEquals(HttpStatusCode.OK, terminated.status)
+    }
+}

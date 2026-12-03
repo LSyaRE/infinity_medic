@@ -212,6 +212,39 @@ object ConsultationDiagnoses : Table("consultation_diagnoses") {
     override val primaryKey = PrimaryKey(consultationId, position)
 }
 
+/**
+ * R-44: rest certificates, each from one consultation. R-12: insert-only like [Consultations]; annulling one is a new
+ * row whose [replacesId] points at it (unique: annulled once). Dates are ISO yyyy-mm-dd; the diagnosis is copied with
+ * its code system and version (R-13), so the certificate reads the same whatever happens to the catalog.
+ */
+object RestCertificates : Table("rest_certificates") {
+    val id = long("id").autoIncrement()
+    val consultationId = long("consultation_id").references(Consultations.id)
+    val clinicId = long("clinic_id").references(Clinics.id)
+    val document = varchar("document", 32)
+    val authorEmail = varchar("author_email", 320) // R-11: from the token
+    val createdAt = long("created_at")
+    val fromDate = varchar("from_date", 10)
+    val toDate = varchar("to_date", 10)
+    val diagnosisCode = varchar("diagnosis_code", 16)
+    val diagnosisDescription = text("diagnosis_description")
+    val diagnosisKind = varchar("diagnosis_kind", 16)
+    val diagnosisSystem = varchar("diagnosis_system", 16)
+    val diagnosisVersion = varchar("diagnosis_version", 16)
+    val hospitalizedFrom = varchar("hospitalized_from", 10).nullable()
+    val hospitalizedTo = varchar("hospitalized_to", 10).nullable()
+    val deliveredOn = varchar("delivered_on", 10).nullable()
+    val symptomatic = bool("symptomatic").nullable()
+    val employer = varchar("employer", 80).nullable()
+    val jobTitle = varchar("job_title", 80).nullable()
+    val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
+    override val primaryKey = PrimaryKey(id)
+
+    init {
+        index(false, clinicId, document)
+    }
+}
+
 /** R-25: breach notices from the operator to the clinics they affect (see core Incident). */
 object Incidents : Table("incidents") {
     val id = long("id").autoIncrement()
@@ -278,6 +311,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         val patientColumns = columnsOf("patients")
         if (patientColumns.isNotEmpty() && "clinic_id" !in patientColumns) exec("ALTER TABLE patients RENAME TO patients_before_clinics")
         SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
+        SchemaUtils.create(RestCertificates)
         val hadDocumentType = "document_type" in columnsOf("patients")
         // Patients from before branches keep an unknown (null) branch.
         addMissing(
