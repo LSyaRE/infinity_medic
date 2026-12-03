@@ -3,8 +3,10 @@ package com.luminesway.infinityclinic.consultations
 import com.luminesway.infinityclinic.clinics.MAX_CONTACT
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.Typology
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
+import kotlinx.datetime.plus
 import kotlinx.serialization.Serializable
 
 /**
@@ -53,7 +55,7 @@ data class RestCertificate(
 enum class RestCertificateError {
     NOT_ALLOWED, DATES_INVALID, TOO_MANY_DAYS, DIAGNOSIS_NOT_IN_CONSULTATION, NOT_ORAL_HEALTH, HOSPITALIZATION_INVALID,
     FIELD_TOO_LONG,
-    /** [RestCertificate.from] is before the patient was seen or after the day it is issued. */
+    /** [RestCertificate.from] is before the patient was seen, or after both the day it is issued and the day after the visit. */
     START_OUT_OF_RANGE,
 }
 
@@ -90,8 +92,10 @@ fun isOralHealth(code: String): Boolean = code.length >= 3 && code[0] == 'K' && 
  * from [RestCertificate.from].
  *
  * R-44: rest starts between [attendedOn] (the day of that consultation) and [issuedOn] (the day it is issued), both
- * included. The IESS instructions (recetas-y-certificados §2) only ask for the dates "desde y hasta"; they don't say how
- * far back rest may start, so a physician certifies only days from when they saw the patient, never before nor ahead.
+ * included, or on the day after [attendedOn] even if that is after [issuedOn]: a patient seen at night rests from the
+ * next morning (decided in C09, question 9). The IESS instructions (recetas-y-certificados §2) only ask for the dates
+ * "desde y hasta"; they don't say how far back rest may start, so a physician certifies only days from when they saw
+ * the patient, never before nor further ahead.
  * Hospitalization dates can't be after [issuedOn] either: the admission and discharge are facts already known.
  * Both days must be taken in the same zone: the app uses the device's, the server accepts either of Ecuador's
  * (mainland or Galápagos), so the two agree near midnight.
@@ -118,6 +122,6 @@ fun RestCertificate.validate(
     } else discharged >= admitted && (deliveredOn == null || deliveredOn in admitted..discharged)
     val hospitalizationPast = listOfNotNull(admitted, discharged, deliveredOn).all { it <= issuedOn }
     if (!hospitalizationOk || !hospitalizationPast) add(RestCertificateError.HOSPITALIZATION_INVALID)
-    if (from !in attendedOn..issuedOn) add(RestCertificateError.START_OUT_OF_RANGE)
+    if (from !in attendedOn..maxOf(issuedOn, attendedOn.plus(1, DateTimeUnit.DAY))) add(RestCertificateError.START_OUT_OF_RANGE)
     if (listOfNotNull(employer, jobTitle).any { it.trim().length > MAX_CONTACT }) add(RestCertificateError.FIELD_TOO_LONG)
 }

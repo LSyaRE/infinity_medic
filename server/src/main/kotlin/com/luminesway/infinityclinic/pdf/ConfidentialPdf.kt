@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.pdf
 
+import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.confidentialFileName
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -11,7 +12,9 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle
 import org.apache.pdfbox.pdmodel.font.PDFont
 import org.apache.pdfbox.pdmodel.font.PDType1Font
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts
+import org.jetbrains.exposed.v1.core.ResultRow
 import java.io.ByteArrayOutputStream
+import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -24,17 +27,26 @@ import java.time.format.DateTimeFormatter
  *
  * The clinical history uses it ([com.luminesway.infinityclinic.patients.HistoryPdfService]); another document
  * (prescription, certificate) only writes its own [body]. To sign it (PAdES), load the returned bytes.
+ *
+ * R-44: every date on it, the footer's included, is in [zone]: pass [branchZone] of the branch it is issued for, so a
+ * branch in Galápagos doesn't print the next day near midnight. In [body], write dates with [PdfWriter.date].
  */
-fun confidentialPdf(title: String, issuedAt: Long = System.currentTimeMillis(), body: PdfWriter.() -> Unit): ByteArray =
+fun confidentialPdf(
+    title: String,
+    issuedAt: Long = System.currentTimeMillis(),
+    zone: ZoneId = PDF_ZONE,
+    body: PdfWriter.() -> Unit,
+): ByteArray =
     PDDocument().use { doc ->
         doc.documentInformation.title = title
-        PdfWriter(doc).run {
+        val writer = PdfWriter(doc, zone)
+        writer.run {
             body()
             close()
         }
         val total = doc.numberOfPages
         doc.pages.forEachIndexed { i, page ->
-            PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { it.stamp(i + 1, total, issuedAt) }
+            PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { it.stamp(i + 1, total, writer.date(issuedAt)) }
         }
         ByteArrayOutputStream().also(doc::save).toByteArray()
     }
@@ -48,18 +60,32 @@ suspend fun ApplicationCall.respondPdf(pdf: ByteArray, kind: String) {
     respondBytes(pdf, ContentType.Application.Pdf)
 }
 
-/**
- * "03/12/2026 10:15" in Ecuador's time ([PDF_ZONE]), whatever the server's clock zone: dates on clinical documents
- * are local ones. With [time] false, only the date.
- */
-fun pdfDate(millis: Long, time: Boolean = true): String =
-    DateTimeFormatter.ofPattern(if (time) "dd/MM/yyyy HH:mm" else "dd/MM/yyyy").withZone(PDF_ZONE).format(Instant.ofEpochMilli(millis))
-
-// ponytail: mainland time; Galápagos is an hour behind. Take the zone from the branch if a clinic opens there.
+/** Mainland Ecuador's time (UTC-5): the default for documents, and the zone of every branch not in Galápagos. */
 val PDF_ZONE: ZoneId = ZoneId.of("America/Guayaquil")
 
+/** Galápagos' time (UTC-6), an hour behind [PDF_ZONE]. */
+val GALAPAGOS_ZONE: ZoneId = ZoneId.of("Pacific/Galapagos")
+
+/**
+ * R-44: the time zone of [branch] (any row with [Branches] columns, or null), for the dates of its documents:
+ * [GALAPAGOS_ZONE] when its city or address names the province or one of its towns, else [PDF_ZONE]. Branches have no
+ * province field, only those texts; accents and case don't matter.
+ */
+// ponytail: guessed from free text; add a province to branches if one is ever misplaced.
+fun branchZone(branch: ResultRow?): ZoneId {
+    val place = listOfNotNull(branch?.getOrNull(Branches.city), branch?.getOrNull(Branches.address)).joinToString(" ")
+    val plain = Normalizer.normalize(place, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase()
+    return if (GALAPAGOS_PLACES.any { it in plain }) GALAPAGOS_ZONE else PDF_ZONE
+}
+
+private val GALAPAGOS_PLACES = listOf("galapagos", "puerto ayora", "baquerizo", "villamil", "floreana", "velasco ibarra")
+
 /** Writes text down the pages of a [confidentialPdf], wrapping lines and starting a new page when one fills up. */
-class PdfWriter internal constructor(private val doc: PDDocument) {
+class PdfWriter internal constructor(
+    private val doc: PDDocument,
+    /** Where every date of the document is taken (R-44): see [confidentialPdf]. */
+    val zone: ZoneId,
+) {
     private var stream: PDPageContentStream? = null
     private var y = 0f
 
@@ -76,6 +102,13 @@ class PdfWriter internal constructor(private val doc: PDDocument) {
     fun field(label: String, value: String?) {
         if (!value.isNullOrBlank()) write("$label: ${value.trim()}", REGULAR, 10f)
     }
+
+    /**
+     * "03/12/2026 10:15" in [zone], whatever the server's clock zone: dates on clinical documents are local ones
+     * (R-44). With [time] false, only the date.
+     */
+    fun date(millis: Long, time: Boolean = true): String =
+        DateTimeFormatter.ofPattern(if (time) "dd/MM/yyyy HH:mm" else "dd/MM/yyyy").withZone(zone).format(Instant.ofEpochMilli(millis))
 
     /** Plain text; line breaks in it are kept. */
     fun text(text: String) = write(text, REGULAR, 10f)
@@ -129,7 +162,7 @@ private fun safe(font: PDFont, text: String): String = text.replace('\t', ' ').m
     if (runCatching { font.encode(c.toString()) }.isSuccess) c else '?'
 }.joinToString("")
 
-private fun PDPageContentStream.stamp(page: Int, total: Int, issuedAt: Long) {
+private fun PDPageContentStream.stamp(page: Int, total: Int, issuedAt: String) {
     val width = PDRectangle.A4.width
     val label = "CONFIDENCIAL"
     val labelWidth = BOLD.getStringWidth(label) / 1000 * 12f
@@ -137,7 +170,7 @@ private fun PDPageContentStream.stamp(page: Int, total: Int, issuedAt: Long) {
     centered(label, BOLD, 12f, labelY, labelWidth)
     addRect((width - labelWidth) / 2 - 8f, labelY - 5f, labelWidth + 16f, 20f)
     stroke()
-    val footer = "Página $page de $total · Emitido el ${pdfDate(issuedAt)}"
+    val footer = "Página $page de $total · Emitido el $issuedAt"
     centered(footer, REGULAR, 8f, 28f, REGULAR.getStringWidth(footer) / 1000 * 8f)
 }
 

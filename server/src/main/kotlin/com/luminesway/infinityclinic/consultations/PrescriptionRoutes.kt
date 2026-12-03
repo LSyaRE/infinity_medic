@@ -15,9 +15,8 @@ import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.establishment
 import com.luminesway.infinityclinic.patients.seesClinical
-import com.luminesway.infinityclinic.pdf.PDF_ZONE
+import com.luminesway.infinityclinic.pdf.branchZone
 import com.luminesway.infinityclinic.pdf.confidentialPdf
-import com.luminesway.infinityclinic.pdf.pdfDate
 import com.luminesway.infinityclinic.pdf.respondPdf
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -132,13 +131,13 @@ class PrescriptionService(private val db: Database) {
         val clinic = Clinics.selectAll().where { Clinics.id eq patient.clinicId }.single()
         val issuer = rows.single { it[Prescriptions.id] == id }.issuer(Prescriptions.issuer, p.authorEmail)
         logAccess(by, patient.clinicId, document, AccessAction.PRINT, now)
-        confidentialPdf("Receta", now) {
+        confidentialPdf("Receta", now, branchZone(row)) {
             title(if (p.controlled) "Receta (psicotrópico o estupefaciente)" else "Receta")
-            text("Receta n.º ${p.id} · emitida el ${pdfDate(p.issuedAt)}")
+            text("Receta n.º ${p.id} · emitida el ${date(p.issuedAt)}")
             p.replacedById?.let { newer -> all.single { it.id == newer } }?.let {
                 text(
-                    if (it.status == PrescriptionStatus.ANULADA) "ANULADA el ${pdfDate(it.issuedAt)}: no es válida."
-                    else "REEMPLAZADA el ${pdfDate(it.issuedAt)} por la receta n.º ${it.id}: no es válida.",
+                    if (it.status == PrescriptionStatus.ANULADA) "ANULADA el ${date(it.issuedAt)}: no es válida."
+                    else "REEMPLAZADA el ${date(it.issuedAt)} por la receta n.º ${it.id}: no es válida.",
                 )
             }
             p.replacesId?.let { text("Reemplaza a la receta n.º $it.") }
@@ -147,7 +146,7 @@ class PrescriptionService(private val db: Database) {
             field("Nombre", patient.displayLabel) // R-08: the document for a catastrophic disease
             field(if (patient.documentType == DocumentType.CEDULA) "Cédula" else "Documento", patient.document)
             field("Historia clínica n.º", patient.document) // R-03: the document is the record number
-            val today = Instant.ofEpochMilli(now).atZone(PDF_ZONE).toLocalDate().toKotlinLocalDate()
+            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toKotlinLocalDate()
             field("Edad", "${patient.ageOn(today)} años")
             if (p.controlled) {
                 // ACESS‑2022‑0046: recorded with the CIE‑10 diagnosis. Not the official ACESS form (its number and QR).

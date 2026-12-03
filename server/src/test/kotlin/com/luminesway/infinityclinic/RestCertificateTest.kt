@@ -31,7 +31,11 @@ import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
+import com.luminesway.infinityclinic.pdf.GALAPAGOS_ZONE
 import com.luminesway.infinityclinic.pdf.PDF_ZONE
+import com.luminesway.infinityclinic.pdf.branchZone
+import com.luminesway.infinityclinic.pdf.confidentialPdf
+import org.jetbrains.exposed.v1.core.ResultRow
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -173,8 +177,25 @@ class RestCertificateTest {
         // The app there offers the 3rd (its today, the day of the visit): the server agrees.
         assertEquals(emptySet(), check(LocalDate(2026, 12, 3)))
         assertEquals(emptySet(), check(LocalDate(2026, 12, 4))) // the mainland's today
-        // Never before the visit nor after the day of issue in any Ecuador time.
+        assertEquals(emptySet(), check(LocalDate(2026, 12, 5))) // the day after the mainland's visit day (C25)
+        // Never before the visit nor after the day of issue (or the day after the visit) in any Ecuador time.
         assertEquals(setOf(RestCertificateError.START_OUT_OF_RANGE), check(LocalDate(2026, 12, 2)))
-        assertEquals(setOf(RestCertificateError.START_OUT_OF_RANGE), check(LocalDate(2026, 12, 5)))
+        assertEquals(setOf(RestCertificateError.START_OUT_OF_RANGE), check(LocalDate(2026, 12, 6)))
+    }
+
+    @Test
+    fun aGalapagosBranchPrintsItsOwnDayNearMidnight() {
+        // R-44: 23:30 of the 3rd in Galápagos is already the 4th on the mainland.
+        val issuedAt = Instant.parse("2026-12-04T05:30:00Z").toEpochMilli()
+        fun zoneOf(city: String?, address: String) =
+            branchZone(ResultRow.createAndFillValues(mapOf(Branches.city to city, Branches.address to address)))
+        assertEquals(GALAPAGOS_ZONE, zoneOf("Puerto Ayora", "Av. Charles Darwin"))
+        assertEquals(GALAPAGOS_ZONE, zoneOf(null, "Malecón, San Cristóbal, GALÁPAGOS"))
+        assertEquals(PDF_ZONE, zoneOf("Quito", "Av. 1"))
+        assertEquals(PDF_ZONE, branchZone(null))
+        val pdf = confidentialPdf("Certificado", issuedAt, zoneOf("Puerto Ayora", "")) { field("Lugar y fecha", date(issuedAt, time = false)) }
+        val text = Loader.loadPDF(pdf).use { PDFTextStripper().getText(it) }
+        assertTrue("Lugar y fecha: 03/12/2026" in text, text)
+        assertTrue("Emitido el 03/12/2026 23:30" in text, text) // the footer too
     }
 }

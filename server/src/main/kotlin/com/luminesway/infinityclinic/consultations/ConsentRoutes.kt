@@ -19,8 +19,8 @@ import com.luminesway.infinityclinic.patients.establishment
 import com.luminesway.infinityclinic.patients.needsRepresentative
 import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.patients.today
+import com.luminesway.infinityclinic.pdf.branchZone
 import com.luminesway.infinityclinic.pdf.confidentialPdf
-import com.luminesway.infinityclinic.pdf.pdfDate
 import com.luminesway.infinityclinic.pdf.respondPdf
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -193,10 +193,10 @@ class ConsentService(private val db: Database) {
         val issuer = consentRow(clinicId, document, id)!!.issuer(Consents.issuer, consent.authorEmail)
         logAccess(by, clinicId, document, AccessAction.PRINT, now)
         // R-40: «Consentimiento» only in the metadata, nothing identifying.
-        confidentialPdf("Consentimiento", now) {
+        confidentialPdf("Consentimiento", now, branchZone(branch)) {
             title("Consentimiento informado")
             consent.replacedById?.let { r ->
-                text("REVOCADO el ${pdfDate(all.single { it.id == r }.createdAt)} (registro n.º $r).")
+                text("REVOCADO el ${date(all.single { it.id == r }.createdAt)} (registro n.º $r).")
             }
             field("Registro n.º", consent.id.toString())
 
@@ -204,7 +204,7 @@ class ConsentService(private val db: Database) {
             field("Procedimiento", procedure?.title)
             establishment(clinic, branch)
             field("Servicio", procedure?.service)
-            field("Fecha y hora", pdfDate(consent.createdAt))
+            field("Fecha y hora", date(consent.createdAt))
             field("Apellidos y nombres del paciente", patient.displayLabel) // R-08: the document for a catastrophic disease
             field(patient.documentType?.let(::documentLabel) ?: "Documento", patient.document)
             field("Historia clínica n.º", patient.document) // R-03: the document is the record number
@@ -241,8 +241,8 @@ class ConsentService(private val db: Database) {
                 ConsentStatus.REVOCADO -> {
                     heading("I. Revocatoria del consentimiento informado")
                     text("\"$CONSENT_REVOCATION_TEXT\".")
-                    field("Fecha del consentimiento revocado", original?.let { pdfDate(it.createdAt) })
-                    field("Fecha de la revocatoria", pdfDate(consent.createdAt))
+                    field("Fecha del consentimiento revocado", original?.let { date(it.createdAt) })
+                    field("Fecha de la revocatoria", date(consent.createdAt))
                 }
             }
 
