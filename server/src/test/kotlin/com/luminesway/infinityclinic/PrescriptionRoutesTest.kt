@@ -19,6 +19,7 @@ import com.luminesway.infinityclinic.consultations.DiagnosisKind
 import com.luminesway.infinityclinic.consultations.Prescription
 import com.luminesway.infinityclinic.consultations.PrescriptionItem
 import com.luminesway.infinityclinic.consultations.PrescriptionStatus
+import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
@@ -145,5 +146,49 @@ class PrescriptionRoutesTest {
         assertEquals(list.map { it.id }, record.prescriptions.map { it.id })
         doc.get("/clinics/${clinic.id}/export")
         assertEquals(HttpStatusCode.OK, doc.json("/clinics/${clinic.id}/terminate", TerminateRequest("Norte")).status)
+    }
+
+    @Test
+    fun onlyTheAuthorOrTheAdminVoidsAndControlledNeedsADocument() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.json("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1")))).body<Clinic>()
+        val branch = clinic.branches.single().id
+        admin.json("/clinics/${clinic.id}/members", Member("medico@clinica.com", Role.WORKER, branch, staffType = StaffType.MEDICINA))
+        val colleague = signUp("medico@clinica.com")
+        val dx = listOf(Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO))
+        fun patient(document: String, type: DocumentType?) = PatientSummary(
+            firstSurname = "Torres", firstName = "Luis", document = document, documentType = type,
+            birthDate = LocalDate(1990, 1, 1), sex = Sex.MALE, branchId = branch,
+        )
+        val url = "/clinics/${clinic.id}/patients/1700000001/prescriptions"
+        admin.json("/clinics/${clinic.id}/patients", patient("1700000001", null))
+        val consultation = admin.json("/clinics/${clinic.id}/patients/1700000001/consultations", Consultation(reason = "Ansiedad", diagnoses = dx)).body<Consultation>()
+        suspend fun HttpClient.issue() = json(url, Prescription(consultation.id, listOf(item))).body<Prescription>()
+        fun voiding(p: Prescription) = Prescription(0, status = PrescriptionStatus.ANULADA, replacesId = p.id)
+
+        // R-43 (C09, decision 4): another prescriber can neither void nor reissue someone else's prescription.
+        val byAdmin = admin.issue()
+        assertEquals(HttpStatusCode.Forbidden, colleague.json(url, voiding(byAdmin)).status)
+        assertEquals(HttpStatusCode.Forbidden, colleague.json(url, Prescription(consultation.id, listOf(item), replacesId = byAdmin.id)).status)
+        // Its author can, and so can the clinic's administrator; the voiding stays in the access log (R-22).
+        assertEquals(HttpStatusCode.Created, colleague.json(url, voiding(colleague.issue())).status)
+        assertEquals(HttpStatusCode.Created, admin.json(url, voiding(colleague.issue())).status)
+        val logged = admin.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first()
+        assertEquals(AccessAction.CREATE to "admin@clinica.com", logged.action to logged.email)
+
+        // R-43 (C09, decision 5): a controlled prescription with a passport is fine; without a document, refused.
+        val controlled = Prescription(0, listOf(item.copy(genericName = "Clonazepam", brandName = null)), controlled = true)
+        for ((document, type, status) in listOf(
+            Triple("AB123456", DocumentType.PASAPORTE, HttpStatusCode.Created),
+            Triple("12345678901234567", null, HttpStatusCode.BadRequest),
+        )) {
+            admin.json("/clinics/${clinic.id}/patients", patient(document, type))
+            val base = "/clinics/${clinic.id}/patients/$document"
+            val c = admin.json("$base/consultations", Consultation(reason = "Ansiedad", diagnoses = dx)).body<Consultation>()
+            val response = admin.json("$base/prescriptions", controlled.copy(consultationId = c.id))
+            assertEquals(status, response.status, document)
+            if (status == HttpStatusCode.BadRequest) assertEquals(listOf("CONTROLLED_NO_DOCUMENT"), response.body<List<String>>())
+        }
     }
 }

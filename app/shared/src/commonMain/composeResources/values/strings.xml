@@ -635,6 +635,7 @@
     <string name="prescription_error_one_item">Una receta de psicotrópicos o estupefacientes lleva un solo medicamento</string>
     <string name="prescription_error_90_days">Una receta de psicotrópicos o estupefacientes cubre como máximo 90 días</string>
     <string name="prescription_error_diagnosis">Para un psicotrópico o estupefaciente, la consulta debe tener un diagnóstico CIE‑10</string>
+    <string name="prescription_error_no_document">Un psicotrópico o estupefaciente no se puede recetar a un paciente sin documento (código temporal): necesita cédula, pasaporte o carné de refugiado</string>
     <string name="diagnosis_kind_presumptive">Presuntivo</string>
     <string name="diagnosis_kind_definitive">Definitivo</string>
     <string name="vital_systolic">Presión sistólica (mmHg)</string>

@@ -56,6 +56,8 @@ class PrescriptionService(private val db: Database) {
         data object NoOriginal : Outcome
         /** The original was already voided or reissued. */
         data object AlreadyReplaced : Outcome
+        /** R-43: [Prescription.replacesId] is someone else's and the account isn't the clinic's administrator. */
+        data object NotAllowed : Outcome
     }
 
     /** Every prescription of a live patient among [clinicIds], voided ones included. Logs a READ (R-22). Null: no patient. */
@@ -69,14 +71,18 @@ class PrescriptionService(private val db: Database) {
      * Stores [p] (validated and cleaned) for a live patient among [clinicIds], issued by [by] now (R-11), and logs a
      * CREATE (R-22). An ANULADA record keeps no items and hangs from the original's consultation. [syncedAt]: the
      * original time of [by]'s own prescription brought by a desktop sync ([syncedCreatedAt]), kept with its
-     * [Prescription.issuer] copy instead of now and the profile now.
+     * [Prescription.issuer] copy instead of now and the profile now. R-43: voiding or reissuing is for the original's
+     * author or, with [isClinicAdmin], the clinic's administrator ([mayBeReplacedBy]).
      */
-    fun create(clinicIds: List<Long>, document: String, p: Prescription, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
+    fun create(
+        clinicIds: List<Long>, document: String, p: Prescription, by: String, syncedAt: Long? = null, isClinicAdmin: Boolean = false,
+    ): Outcome = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
         val original = p.replacesId?.let { id ->
             val row = rowsOf(clinicId, document).singleOrNull { it[Prescriptions.id] == id }
             if (row == null || row[Prescriptions.status] != PrescriptionStatus.EMITIDA.name) return@transaction Outcome.NoOriginal
             if (!Prescriptions.selectAll().where { Prescriptions.replacesId eq id }.empty()) return@transaction Outcome.AlreadyReplaced
+            if (!Prescription(0, authorEmail = row[Prescriptions.authorEmail]).mayBeReplacedBy(by, isClinicAdmin)) return@transaction Outcome.NotAllowed
             row
         }
         val voiding = p.status == PrescriptionStatus.ANULADA
@@ -198,8 +204,10 @@ internal fun toPrescriptions(rows: List<ResultRow>): List<Prescription> {
 
 /**
  * `GET|POST /clinics/{id}/patients/{document}/prescriptions` and `GET …/prescriptions/{pid}/pdf` (R-43). R-12: no
- * update or delete. R-21: reading and printing need clinical access; issuing or voiding needs a prescribing staff type
- * (LOS art. 168, [prescribes]), else 403. A clinic the account isn't in, or a patient it doesn't see, 404.
+ * update or delete. R-21: reading and printing need clinical access; issuing or reissuing needs a prescribing staff type
+ * (LOS art. 168, [prescribes]), else 403. R-43: voiding or reissuing is for the original's author or the clinic's
+ * administrator (who still needs clinical access to void), others get 403; a controlled prescription for a patient
+ * without a document is a 400 CONTROLLED_NO_DOCUMENT. A clinic the account isn't in, or a patient it doesn't see, 404.
  * R-46: nothing here sends the prescription to the patient.
  */
 fun Route.prescriptionRoutes(service: PrescriptionService, clinics: ClinicService) {
@@ -217,18 +225,21 @@ fun Route.prescriptionRoutes(service: PrescriptionService, clinics: ClinicServic
             }
             post {
                 val clinic = clinicOf(call) ?: return@post call.respond(HttpStatusCode.NotFound)
-                if (!clinic.myStaffType.prescribes) return@post call.respond(HttpStatusCode.Forbidden)
                 val sent = call.receive<Prescription>().cleaned()
+                val voiding = sent.status == PrescriptionStatus.ANULADA
+                if (!clinic.seesClinical || (!voiding && !clinic.myStaffType.prescribes)) return@post call.respond(HttpStatusCode.Forbidden)
                 val syncedAt = call.syncedCreatedAt(sent.authorEmail)
-                val errors = sent.validate()
+                val document = call.parameters["document"].orEmpty()
+                val errors = sent.validate(document)
                 if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-                when (val outcome = service.create(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), sent, call.owner, syncedAt)) {
+                when (val outcome = service.create(clinics.visibleIds(clinic), document, sent, call.owner, syncedAt, clinic.isAdmin)) {
                     is PrescriptionService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.prescription)
                     PrescriptionService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
                     PrescriptionService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
                     PrescriptionService.Outcome.NoDiagnosis -> call.respond(HttpStatusCode.BadRequest, listOf("DIAGNOSIS_REQUIRED"))
                     PrescriptionService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
                     PrescriptionService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
+                    PrescriptionService.Outcome.NotAllowed -> call.respond(HttpStatusCode.Forbidden)
                 }
             }
             get("/{pid}/pdf") {
