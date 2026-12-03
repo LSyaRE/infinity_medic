@@ -195,9 +195,9 @@ class PatientService(private val db: Database) {
 
 /**
  * R-21: the one gate for clinical data. Patient routes answer through [shown] and receive through [receivePatient],
- * so staff outside the health chain ([StaffType.seesClinical] false) neither get nor write clinical fields.
+ * so staff outside the health chain ([StaffType.seesClinical] false) neither get nor write clinical fields. Consultation routes check it too.
  */
-private val Clinic.seesClinical: Boolean get() = myStaffType.seesClinical
+internal val Clinic.seesClinical: Boolean get() = myStaffType.seesClinical
 
 private fun Clinic.shown(p: PatientSummary): PatientSummary = if (seesClinical) p else p.withoutClinical()
 

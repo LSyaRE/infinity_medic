@@ -7,6 +7,7 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.owner
+import com.luminesway.infinityclinic.patients.seesClinical
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
@@ -141,16 +142,19 @@ class ConsultationService(private val db: Database) {
 /**
  * Mounted under /clinics/{id}, inside the authenticated routes; [scope] works as for the patient routes.
  * R-12: GET and POST only. A correction is a POST with [Consultation.replacesId].
+ * R-21: consultations are clinical data, so staff who don't see it get 403 on both.
  */
 fun Route.consultationRoutes(service: ConsultationService, scope: (ApplicationCall) -> Pair<Clinic, List<Long>>?) {
     route("/patients/{document}/consultations") {
         get {
-            val (_, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
             val document = call.parameters["document"].orEmpty()
             call.respond(service.list(visible, document, call.owner) ?: return@get call.respond(HttpStatusCode.NotFound))
         }
         post {
             val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            if (!clinic.seesClinical) return@post call.respond(HttpStatusCode.Forbidden)
             val document = call.parameters["document"].orEmpty()
             val sent = call.receive<Consultation>().cleaned()
             val errors = sent.validate(System.currentTimeMillis())

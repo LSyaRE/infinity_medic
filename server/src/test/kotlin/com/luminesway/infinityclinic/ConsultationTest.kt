@@ -4,7 +4,11 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.Credentials
+import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.Member
+import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.consultations.Consultation
 import com.luminesway.infinityclinic.consultations.Diagnosis
 import com.luminesway.infinityclinic.consultations.DiagnosisKind
@@ -112,5 +116,36 @@ class ConsultationTest {
         assertEquals(HttpStatusCode.NotFound, signUp("otro@clinica.com").post(url, Consultation(reason = "Tos")).status)
         assertEquals(HttpStatusCode.NotFound, signUp("otra@clinica.com").get(url).status)
         assertEquals(emptyList(), doc.get(url).body<List<Consultation>>())
+    }
+
+    @Test
+    fun receptionGetsForbiddenWhileMedicineListsAndCreates() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        val centro = clinic.branches.single()
+        for ((email, type) in listOf("recepcion@clinica.com" to StaffType.RECEPCION, "medico@clinica.com" to StaffType.MEDICINA)) {
+            admin.post("/clinics/${clinic.id}/members") {
+                contentType(ContentType.Application.Json)
+                setBody(Member(email, Role.WORKER, centro.id, staffType = type))
+            }
+        }
+        admin.post("/clinics/${clinic.id}/patients") {
+            contentType(ContentType.Application.Json)
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = centro.id))
+        }
+        val url = "/clinics/${clinic.id}/patients/1700000001/consultations"
+
+        // R-21: consultations are clinical data; reception sees only identification.
+        val reception = signUp("recepcion@clinica.com")
+        assertEquals(HttpStatusCode.Forbidden, reception.get(url).status)
+        assertEquals(HttpStatusCode.Forbidden, reception.post(url, Consultation(reason = "Tos")).status)
+
+        val doctor = signUp("medico@clinica.com")
+        assertEquals(HttpStatusCode.Created, doctor.post(url, Consultation(reason = "Tos")).status)
+        assertEquals(listOf("Tos"), doctor.get(url).body<List<Consultation>>().map { it.reason })
     }
 }
