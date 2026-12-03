@@ -165,6 +165,13 @@ fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 /** "  ana   torres " -> "ana torres": trimmed, single spaces. */
 fun cleanName(name: String): String = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
+/**
+ * R-06: the header a desktop sync sends (value "1") when it copies a patient that already exists on the other side.
+ * Such a copy isn't a new patient: one from before R-06 may lack its legal representative and still syncs. A new
+ * patient, sent without it, can't (C24).
+ */
+const val SYNC_COPY_HEADER = "X-Sync-Copy"
+
 enum class PatientError {
     FIRST_SURNAME_REQUIRED, FIRST_NAME_REQUIRED, NAME_TOO_LONG, DOCUMENT_REQUIRED, DOCUMENT_INVALID, DOCUMENT_TAKEN, BIRTH_DATE_REQUIRED, BIRTH_DATE_FUTURE,
     SEX_REQUIRED, EMAIL_INVALID, BLOOD_TYPE_INVALID, BRANCH_REQUIRED, REPRESENTATIVE_REQUIRED, REPRESENTATIVE_DOCUMENT_INVALID,
@@ -176,9 +183,10 @@ enum class PatientError {
  * name still [needs review][PatientSummary.nameNeedsReview] only needs [firstName], so it stays editable and syncable.
  * R-02: a [DocumentType.CEDULA] must pass [isValidCedula]. A null [documentType] (from before R-02) isn't checked,
  * for the same reason; the form always sends one.
- * R-06: when [needsRepresentative], the representative's four fields are required; with [representativeRequired]
- * false (edits of records from before R-06) a missing one isn't an error. A representative's document, when given,
- * must pass [isValidCedula].
+ * R-06: when [needsRepresentative], the representative's four fields are required, also when editing in the app
+ * (C24). [representativeRequired] false is only for records from before R-06, which stay valid until someone edits
+ * them in the app: a sync copy ([SYNC_COPY_HEADER]) or a server update of a record that already lacked one.
+ * A representative's document, when given, must pass [isValidCedula].
  */
 fun validateNewPatient(
     firstSurname: String,

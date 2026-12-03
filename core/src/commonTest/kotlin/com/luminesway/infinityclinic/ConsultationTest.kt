@@ -29,7 +29,7 @@ class ConsultationTest {
             attendedAt = now + 3_600_000,
             vitals = Vitals(oxygenSaturation = 150),
         )
-        assertEquals(ConsultationError.entries.toSet(), bad.validate(now))
+        assertEquals(ConsultationError.entries.toSet() - ConsultationError.ATTENDED_TIME_INVALID, bad.validate(now)) // that one is the app's (C26)
         val cie11 = Consultation(reason = "Tos", diagnoses = listOf(Diagnosis("J06.9", "x", DiagnosisKind.DEFINITIVO, system = "CIE-11")))
         assertEquals(setOf(ConsultationError.DIAGNOSIS_UNKNOWN), cie11.validate(now))
         assertEquals(emptySet(), Consultation(reason = "Tos", attendedAt = now + 60_000).validate(now)) // clock skew

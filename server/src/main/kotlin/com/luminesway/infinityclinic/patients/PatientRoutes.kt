@@ -143,6 +143,14 @@ class PatientService(private val db: Database) {
         (identification + clinical).sortedWith(compareByDescending<PatientVersion> { it.replacedAt }.thenByDescending { it.version })
     }
 
+    /**
+     * R-06: whether the live patient of [clinicId] is stored without the legal representative it needs today (a record
+     * from before R-06); null if there is no such patient. Not logged (R-22): nothing of the record is shown.
+     */
+    fun lacksRepresentative(clinicId: Long, document: String): Boolean? = transaction(db) {
+        find(clinicId, document, deleted = false)?.missingRepresentative(today())
+    }
+
     private fun live(clinicIds: List<Long>, document: String): PatientSummary? = patientRows.selectAll()
         .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
         .firstOrNull()?.let(::toPatient)
@@ -455,7 +463,10 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
                 branchName = clinic.branches.firstOrNull { it.id == received.branchId }?.name,
             )
             // Duplicates (here or in a sharing clinic, R-03) are left to create, so only shape problems are checked here.
-            val errors = received.validate(existingDocuments = emptySet(), today = today(), branchIds = branchIds)
+            // R-06 (C24): a new minor needs a representative; a sync copy of an existing record from before R-06 doesn't.
+            // ponytail: the header is the client's word, like X-Sync-Created-At; the app's form always asks for one.
+            val syncCopy = call.request.headers[SYNC_COPY_HEADER] == "1"
+            val errors = received.validate(existingDocuments = emptySet(), today = today(), branchIds = branchIds, representativeRequired = !syncCopy)
             when {
                 errors.isNotEmpty() -> call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
                 !service.create(clinic.id, patient, call.owner, sharedWith = visible) ->
@@ -468,9 +479,11 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             val (clinic, _) = scope(call) ?: return@put call.respond(HttpStatusCode.NotFound)
             val document = call.parameters["document"].orEmpty()
             val sent = (call.receivePatient(clinic) ?: return@put).copy(document = document)
-            // R-06: a record from before the representative existed stays editable (and syncable) without one; the
-            // record shows it as missing. A new patient can't skip it (POST above).
-            val errors = sent.validate(existingDocuments = emptySet(), today = today(), representativeRequired = false)
+            // R-06 (C24): an update can't leave a minor or incapable patient without a representative, unless the stored
+            // record already lacked one (from before R-06): that one stays saveable, so sync and other changes (say the
+            // catastrophic mark) keep working, until someone fills it in from the app's form, which asks for it.
+            val required = service.lacksRepresentative(clinic.id, document) != true
+            val errors = sent.validate(existingDocuments = emptySet(), today = today(), representativeRequired = required)
             if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
             val stored = service.update(clinic.id, document, sent, call.owner, keepClinical = !clinic.seesClinical)
             call.respond(clinic.shown(stored ?: return@put call.respond(HttpStatusCode.NotFound)))

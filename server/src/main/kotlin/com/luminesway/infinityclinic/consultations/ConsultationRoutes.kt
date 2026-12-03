@@ -75,7 +75,9 @@ class ConsultationService(private val db: Database) {
         // R-11: a correction left without a visit time keeps the original's; only the record changes.
         val attended = c.attendedAt ?: original?.get(Consultations.attendedAt) ?: created
         val transcribed = c.transcribedFromPaper || (c.attendedAt == null && original?.get(Consultations.transcribedFromPaper) == true)
-        val stored = c.copy(transcribedFromPaper = transcribed, clinicId = clinicId, document = document, branchId = branchId, authorEmail = by, createdAt = created, attendedAt = attended)
+        // R-11 (C26): only a sent day can lack its time; the server's clock always has one.
+        val dayOnly = if (c.attendedAt != null) c.attendedDayOnly else original?.get(Consultations.attendedDayOnly) == true
+        val stored = c.copy(transcribedFromPaper = transcribed, attendedDayOnly = dayOnly, clinicId = clinicId, document = document, branchId = branchId, authorEmail = by, createdAt = created, attendedAt = attended)
         val id = Consultations.insert {
             it[Consultations.clinicId] = clinicId
             it[Consultations.document] = document
@@ -85,6 +87,7 @@ class ConsultationService(private val db: Database) {
             if (syncedAt != null) it[receivedAt] = System.currentTimeMillis()
             it[attendedAt] = attended
             it[transcribedFromPaper] = transcribed
+            it[attendedDayOnly] = dayOnly
             it[reason] = c.reason
             it[history] = c.history
             it[currentIllness] = c.currentIllness
@@ -152,7 +155,8 @@ private fun toConsultation(r: ResultRow, diagnoses: List<Diagnosis>, replacedByI
     replacesId = r[Consultations.replacesId],
     attendedAt = r[Consultations.attendedAt],
     transcribedFromPaper = r[Consultations.transcribedFromPaper],
-    id = r[Consultations.id],
+    attendedDayOnly = r[Consultations.attendedDayOnly],
+    id =r[Consultations.id],
     clinicId = r[Consultations.clinicId],
     document = r[Consultations.document],
     branchId = r[Consultations.branchId],

@@ -25,9 +25,11 @@ class PatientApi(
         client.get("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}") { bearerAuth(token) }
     }
 
-    suspend fun create(token: String, clinicId: Long, patient: PatientSummary): ApiResult<PatientSummary> = apiCall {
+    /** With [syncCopy], a copy of a patient that exists on another server ([SYNC_COPY_HEADER], R-06). */
+    suspend fun create(token: String, clinicId: Long, patient: PatientSummary, syncCopy: Boolean = false): ApiResult<PatientSummary> = apiCall {
         client.post("$baseUrl/clinics/$clinicId/patients") {
             bearerAuth(token)
+            if (syncCopy) header(SYNC_COPY_HEADER, "1")
             contentType(ContentType.Application.Json)
             setBody(patient)
         }

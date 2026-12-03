@@ -5,7 +5,9 @@ import com.luminesway.infinityclinic.consultations.*
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.atTime
 import kotlinx.datetime.minus
+import kotlinx.datetime.toInstant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -74,5 +76,22 @@ class ConsultationDraftTest {
         val fix = Consultation(reason = "Tos", id = 7, attendedAt = now - 86_400_000).toDraft()
         assertEquals(now, fix.withAttendedOn(today, now, zone).attendedAt) // a correction moved to today says so
         assertEquals(setOf(ConsultationError.ATTENDED_IN_FUTURE), past.copy(attendedAt = now + 86_400_000).errors(now))
+    }
+
+    @Test
+    fun aPastVisitsTimeIsOptional() {
+        // R-11 (C26): without a time the day alone is sent, flagged, so nothing shows 00:00; with one, it is that time.
+        val zone = TimeZone.of("America/Guayaquil")
+        val yesterday = localDay(now, zone).minus(1, DateTimeUnit.DAY)
+        val past = ConsultationDraft(reason = "Tos").withAttendedOn(yesterday, now, zone)
+        assertTrue(past.toConsultation(zone).attendedDayOnly)
+        val timed = past.copy(attendedTime = "9:30").toConsultation(zone)
+        assertEquals(yesterday.atTime(9, 30).toInstant(zone).toEpochMilliseconds() to false, timed.attendedAt to timed.attendedDayOnly)
+        assertEquals(setOf(ConsultationError.ATTENDED_TIME_INVALID), past.copy(attendedTime = "25:00").errors(now))
+        // Back to today: now again, with a time of its own.
+        val today = past.copy(attendedTime = "9:30").withAttendedOn(localDay(now, zone), now, zone).toConsultation(zone)
+        assertEquals(null to false, today.attendedAt to today.attendedDayOnly)
+        // A correction keeps the original's day-only mark (R-12: the same visit).
+        assertTrue(Consultation(reason = "Tos", id = 7, attendedAt = past.attendedAt, attendedDayOnly = true).toDraft().toConsultation(zone).attendedDayOnly)
     }
 }

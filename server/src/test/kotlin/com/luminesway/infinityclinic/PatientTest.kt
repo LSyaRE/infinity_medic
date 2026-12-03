@@ -13,6 +13,7 @@ import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.PatientSummary
+import com.luminesway.infinityclinic.patients.SYNC_COPY_HEADER
 import com.luminesway.infinityclinic.patients.Sex
 import com.luminesway.infinityclinic.patients.today
 import kotlinx.datetime.DateTimeUnit
@@ -538,6 +539,23 @@ class PatientTest {
         assertEquals("Luis Torres", stored.representativeName)
         assertEquals("1710034065", stored.representativeDocument)
         assertFalse(stored.missingRepresentative(today()))
+
+        // C24: an update can't take the representative away, nor make an adult incapable without one.
+        val path = "/clinics/${norte.id}/patients/${stored.document}"
+        assertEquals(listOf("REPRESENTATIVE_REQUIRED"), doc.send(HttpMethod.Put, path, stored.copy(representativePhone = null)).body<List<String>>())
+        val adult = doc.newPatient(norte.id, ana.copy(document = "1700000002")).body<PatientSummary>()
+        val incapable = doc.send(HttpMethod.Put, "/clinics/${norte.id}/patients/${adult.document}", adult.copy(legallyIncapable = true))
+        assertEquals(HttpStatusCode.BadRequest, incapable.status)
+
+        // A record from before R-06 is not new: a sync copy of it goes in, and it stays saveable without one.
+        val legacy = minor.copy(document = "1700000003")
+        val copy = doc.client.post("/clinics/${norte.id}/patients") {
+            bearerAuth(doc.token!!); header(SYNC_COPY_HEADER, "1"); contentType(ContentType.Application.Json); setBody(legacy)
+        }
+        assertEquals(HttpStatusCode.Created, copy.status)
+        val saved = doc.send(HttpMethod.Put, "/clinics/${norte.id}/patients/1700000003", legacy.copy(phone = "0990000000"))
+        assertEquals(HttpStatusCode.OK, saved.status)
+        assertTrue(saved.body<PatientSummary>().missingRepresentative(today())) // still shown as missing
     }
 
     @Test
