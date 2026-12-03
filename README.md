@@ -209,6 +209,12 @@ Use the run configurations in your IDE or these commands:
       random 256-bit key made on first start and kept by the OS: DPAPI-protected `clinic.key` on Windows, the
       keychain on macOS, Secret Service (`secret-tool`) on Linux. Without a key store the app shows an error and
       doesn't start. A plain `clinic.db` from an older version is encrypted on the first start.
+    - **Backups** (R-23): once a day on start, and from *Settings › Server › Backups*, the app copies `clinic.db` to
+      `backups/clinic-<date>_<time>.db.enc` next to it, encrypted with the same key, and tests each copy (integrity
+      check and patient count on a temporary restore); a failure shows a notice. The newest 30 are kept.
+      *Restore* applies on the next start and first keeps the current database as `backups/before-restore-*.db.enc`.
+      By hand, with the app closed: copy `clinic.db` aside, then copy the backup over `clinic.db`. It only opens on
+      the same computer and account, with the key from the OS store. Code: `server/.../LocalBackups.kt`.
     - *Settings › Server* sets the **sync server**: the app keeps working on this computer and uploads the data
       there (profile, owned clinics with branches and team, patients) on *Sync now* and every 5 minutes. The first
       time it asks for the account's password on that server (creating the account if it doesn't exist).

@@ -1,0 +1,62 @@
+package com.luminesway.infinityclinic
+
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.io.File
+import kotlin.io.path.createTempDirectory
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** R-23: backups are encrypted, verified, restorable elsewhere with the same data, and only the newest 30 stay. */
+class LocalBackupsTest {
+    private val key = "33".repeat(32)
+    private val root = createTempDirectory("backups-test").toFile().apply { deleteOnExit() }
+    private val dir = File(root, "backups")
+
+    private fun addPatient(path: String, document: String) = transaction(connectDatabase(path, key)) {
+        val clinic = Clinics.insert { it[ownerEmail] = "a@b.c"; it[name] = "C"; it[createdAt] = 0 }[Clinics.id]
+        Patients.insert {
+            it[clinicId] = clinic; it[Patients.document] = document; it[firstSurname] = "Pérez"; it[firstName] = "Ana"
+            it[birthDate] = "1990-01-01"; it[createdAt] = 0
+        }
+    }
+
+    private fun documents(path: String) = transaction(connectDatabase(path, key)) { Patients.selectAll().map { it[Patients.document] } }
+
+    @Test
+    fun backupRestoresInAnotherPathWithTheSameData() {
+        val source = File(root, "clinic.db").path
+        addPatient(source, "0102030405")
+        val status = LocalBackups(source, key, dir).backUp()
+        assertTrue(status.ok, status.error)
+        val backup = File(dir, status.file!!)
+        assertTrue(isEncryptedDatabase(backup))
+        assertFalse(backup.readBytes().decodeToString().contains("0102030405"))
+        assertNull(LocalBackups(source, key, dir).backUpIfDue()) // today's is done
+
+        val other = File(root, "other.db").path
+        addPatient(other, "9999999999")
+        val restorer = LocalBackups(other, key, dir)
+        restorer.restoreOnNextStart(backup.name)
+        restorer.applyPendingRestore()
+        assertEquals(listOf("0102030405"), documents(other))
+        assertTrue(restorer.names().any { it.startsWith("before-restore-") }) // what was there is kept
+    }
+
+    @Test
+    fun keepsTheNewest30() {
+        val source = File(root, "clinic.db").path
+        connectDatabase(source, key)
+        dir.mkdirs()
+        repeat(31) { File(dir, "clinic-2000-01-${(it + 1).toString().padStart(2, '0')}_000000.db.enc").writeText("old") }
+        assertTrue(LocalBackups(source, key, dir).backUp().ok)
+        val left = dir.listFiles { f -> f.name.startsWith("clinic-") }!!.map { it.name }
+        assertEquals(30, left.size)
+        assertFalse("clinic-2000-01-01_000000.db.enc" in left)
+        assertFalse("clinic-2000-01-02_000000.db.enc" in left)
+    }
+}

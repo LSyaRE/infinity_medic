@@ -125,6 +125,7 @@ private fun ServerSettings() {
         }
     }
     if (desktop) SyncSection()
+    platform.backups?.let { BackupSection(it) }
 }
 
 @Composable

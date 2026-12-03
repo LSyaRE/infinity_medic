@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import com.luminesway.infinityclinic.backup.Backups
 import com.luminesway.infinityclinic.sync.SyncStorage
 
 interface Platform {
@@ -20,6 +21,9 @@ interface Platform {
 
     /** Where sync keeps its state; null where there is nothing local to sync (every platform but desktop). */
     val syncStorage: SyncStorage? get() = null
+
+    /** Backups of the local database (R-23); null where there is no local database (every platform but desktop). */
+    val backups: Backups? get() = null
 
     /**
      * The command key as shortcut hints show it: "⌘" on Apple keyboards, "Ctrl " elsewhere, null where there is

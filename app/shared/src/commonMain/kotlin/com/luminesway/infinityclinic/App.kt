@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.sync.SyncHost
 import com.luminesway.infinityclinic.settings.rememberSettingsStore
 import com.luminesway.infinityclinic.settings.ProvideAppSettings
 import com.luminesway.infinityclinic.settings.AppSettings
+import com.luminesway.infinityclinic.settings.BackupWatcher
 import com.luminesway.infinityclinic.ui.trackInputMode
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ fun App(onTitleChange: (String) -> Unit = {}) {
     ClinicTheme(settings.style, settings.customColor, settings.customDark) {
         val snackbar = remember { SnackbarHostState() }
         ServerStatusWatcher(snackbar)
+        BackupWatcher(snackbar)
         // ponytail: session lives in memory, so it ends when the app closes. Persist the token when needed.
         var session by remember { mutableStateOf<AuthResponse?>(null) }
         // App-level scope: the screen that noticed the expiry leaves composition, which would cancel its own notice.
