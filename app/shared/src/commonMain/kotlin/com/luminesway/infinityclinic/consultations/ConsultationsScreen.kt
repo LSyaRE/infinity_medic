@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.confidentialFileName
-import com.luminesway.infinityclinic.rememberFileSaver
+import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DiagnosisPicker
@@ -86,7 +86,7 @@ fun ConsultationsScreen(
         snackbar.showSnackbar(getString(text), withDismissAction = true)
     }
     // R-40: saved under a random name, never the patient's.
-    val savePdf = rememberFileSaver { saved -> if (saved) scope.launch { notify(Res.string.rest_certificate_pdf_saved) } }
+    val savePdf = rememberPdfSaver { saved -> if (saved) scope.launch { notify(Res.string.rest_certificate_pdf_saved) } }
     fun downloadPdf(cert: RestCertificate) = scope.launch {
         when (val result = certificateApi.pdf(token, clinicId, document, cert.id)) {
             is ApiResult.Ok -> savePdf(result.value, confidentialFileName("certificado"))

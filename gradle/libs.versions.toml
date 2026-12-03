@@ -21,6 +21,7 @@ jna = "5.19.1"
 filekit = "0.17.1"
 material3 = "1.13.0"
 pdfbox = "3.0.8"
+bouncycastle = "1.85"
 
 [libraries]
 androidx-lifecycle-viewmodelCompose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
@@ -58,6 +59,8 @@ exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "e
 sqlite-jdbc = { module = "io.github.willena:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 # Apache-2.0 (with its fontbox, pdfbox-io and commons-logging): writes the history PDF (R-40).
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+# MIT (Bouncy Castle licence), with bcprov and bcutil: builds the CMS of the PAdES signature on the desktop (R-45).
+bouncycastle-pkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 filekit-dialogs-compose = { module = "io.github.vinceglb:filekit-dialogs-compose", version.ref = "filekit" }
 wrappers-browser = { module = "org.jetbrains.kotlin-wrappers:kotlin-browser", version.ref = "kotlin-wrappers" }

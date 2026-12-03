@@ -12,7 +12,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.confidentialFileName
-import com.luminesway.infinityclinic.rememberFileSaver
+import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.LoadingButton
@@ -61,7 +61,7 @@ internal fun PrescriptionSection(
         snackbar.currentSnackbarData?.dismiss()
         snackbar.showSnackbar(getString(text), withDismissAction = true)
     }
-    val savePdf = rememberFileSaver { saved -> if (saved) scope.launch { notify(Res.string.prescription_pdf_saved) } }
+    val savePdf = rememberPdfSaver { saved -> if (saved) scope.launch { notify(Res.string.prescription_pdf_saved) } }
     fun send(p: Prescription, done: StringResource) {
         saving = true
         scope.launch {

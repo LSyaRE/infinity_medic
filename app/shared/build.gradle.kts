@@ -64,6 +64,8 @@ kotlin {
         jvmMain.dependencies {
             implementation(libs.ktor.clientOkhttp)
             implementation(libs.jna.platform) // Windows DPAPI, which protects the local database key (R-23)
+            implementation(libs.pdfbox) // signs the server's PDFs on this computer (R-45)
+            implementation(libs.bouncycastle.pkix)
         }
         webMain.dependencies {
             implementation(libs.ktor.clientJs)

@@ -601,4 +601,13 @@
     <string name="vital_pressure_short">BP %1$s/%2$s mmHg</string>
     <string name="vital_heart_rate_short">HR %1$d bpm</string>
     <string name="vital_respiratory_rate_short">RR %1$d /min</string>
+    <!-- R-45: signing a PDF on the desktop with the professional's own certificate -->
+    <string name="pdf_sign_title">Sign the PDF?</string>
+    <string name="pdf_sign_body">Sign it with your electronic signature certificate (.p12). The certificate and its password never leave this computer.</string>
+    <string name="pdf_sign_no_certificate">No certificate chosen</string>
+    <string name="pdf_sign_choose_certificate">Choose certificate</string>
+    <string name="pdf_sign_password">Certificate password</string>
+    <string name="pdf_sign_failed">Couldn't sign. Check the certificate and the password.</string>
+    <string name="pdf_sign_confirm">Sign and save</string>
+    <string name="pdf_save_unsigned">Save unsigned</string>
 </resources>

@@ -223,6 +223,16 @@ Use the run configurations in your IDE or these commands:
       State per server and account: `sync-*.json` next to `clinic.db`. Code: `app/shared/.../sync/`.
       While the sync server doesn't answer, the header shows *Sin servidor central*. What to do when the system
       is down: [`docs/operacion/contingencia.md`](./docs/operacion/contingencia.md) (R-26).
+    - **Electronic signature** (R-45): saving a PDF (history, prescription, rest certificate) first asks
+      *¿Firmar el PDF?*. *Firmar y guardar* signs it on this computer with the professional's `.p12` and its
+      password, as PAdES-B-B (`ETSI.CAdES.detached`, incremental, so the server's bytes are untouched); *Guardar sin
+      firmar* saves it as it is. The certificate and password never go to the server; only the `.p12`'s path is
+      remembered (Java user preferences). Code: `app/shared/src/jvmMain/.../PdfSigner.kt`, test `PdfSignerTest`.
+      **Checking it in FirmaEC** (manual): install FirmaEC from <https://www.firmadigital.gob.ec>, open
+      *Validar documento*, choose the signed PDF and run it. It must list one signature with the professional's
+      name, *Firma válida* and the document *sin modificaciones*. A self-signed test certificate shows the
+      signature as intact but the certificate as untrusted; use a certificate from an accredited entity (Banco
+      Central, Security Data, etc.) for the real check. Adobe Reader's signature panel gives the same check.
     - On the other platforms *Settings › Server* is the server the app talks to.
 - Server: `./gradlew :server:run`
 - Web:

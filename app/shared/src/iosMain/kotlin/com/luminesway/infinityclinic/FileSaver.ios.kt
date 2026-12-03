@@ -32,3 +32,7 @@ internal actual fun rememberFileSaver(onDone: (saved: Boolean) -> Unit): (bytes:
         launcher.launch(fileName.substringBeforeLast('.'), fileName.substringAfterLast('.', "").ifEmpty { null })
     }
 }
+
+// Signing needs the certificate on this computer's disk: desktop only (R-45).
+@Composable
+internal actual fun rememberPdfSaver(onDone: (saved: Boolean) -> Unit) = rememberFileSaver(onDone)
