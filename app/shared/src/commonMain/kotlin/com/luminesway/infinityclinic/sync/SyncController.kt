@@ -20,6 +20,10 @@ class SyncController(
     val email: String,
     private val localToken: String,
 ) {
+    private val lock = Mutex()
+    // Before [state]: load() reads it.
+    private val fileName = "sync-" + "$remoteUrl-$email".replace(Regex("[^A-Za-z0-9]"), "_") + ".json"
+
     var remoteToken by mutableStateOf<String?>(null)
         private set
     var running by mutableStateOf(false)
@@ -31,9 +35,11 @@ class SyncController(
         private set
     var state by mutableStateOf(load())
         private set
-
-    private val lock = Mutex()
-    private val fileName = "sync-" + "$remoteUrl-$email".replace(Regex("[^A-Za-z0-9]"), "_") + ".json"
+    /**
+     * The central server didn't answer the last attempt: the app keeps working on this computer's database and the
+     * header says so (R-26, see docs/operacion/contingencia.md).
+     */
+    val offline: Boolean get() = error == SyncError.NETWORK
 
     private fun load(): SyncState =
         storage.read(fileName)?.let { runCatching { json.decodeFromString<SyncState>(it) }.getOrNull() } ?: SyncState()

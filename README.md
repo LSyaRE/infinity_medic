@@ -204,6 +204,8 @@ Use the run configurations in your IDE or these commands:
       time it asks for the account's password on that server (creating the account if it doesn't exist).
       A record changed on both sides becomes a conflict: a notice, then a dialog to pick each field's value.
       State per server and account: `sync-*.json` next to `clinic.db`. Code: `app/shared/.../sync/`.
+      While the sync server doesn't answer, the header shows *Sin servidor central*. What to do when the system
+      is down: [`docs/operacion/contingencia.md`](./docs/operacion/contingencia.md) (R-26).
     - On the other platforms *Settings › Server* is the server the app talks to.
 - Server: `./gradlew :server:run`
 - Web:

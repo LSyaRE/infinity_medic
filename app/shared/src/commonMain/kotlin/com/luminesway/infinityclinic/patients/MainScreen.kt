@@ -49,6 +49,8 @@ import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.RoleTag
 import androidx.compose.ui.text.style.TextOverflow
 import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.sync.LocalSync
+import org.jetbrains.compose.resources.StringResource
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
@@ -557,7 +559,10 @@ private fun SharedTransitionScope.ClinicTopBar(
                     SearchIconTrigger(searchOpen, onSearchClick)
                 }
                 if (serverUp == false) {
-                    OfflineBadge(showLabel = wide)
+                    OfflineBadge(Res.string.server_offline_badge, Res.string.server_disconnected, showLabel = wide)
+                    Spacer(Modifier.width(8.dp))
+                } else if (LocalSync.current?.offline == true) {
+                    OfflineBadge(Res.string.sync_offline_badge, Res.string.sync_offline_hint, showLabel = wide)
                     Spacer(Modifier.width(8.dp))
                 }
                 AccountAction(profile, clinic.role, onOpenProfile, onShowShortcuts, onLogout)
@@ -610,11 +615,14 @@ private fun AccountAction(profile: Profile, role: Role, onOpenProfile: () -> Uni
     }
 }
 
-/** Shown while the server can't be reached; the snackbar has the retry, this keeps the state in sight. */
+/**
+ * Shown while a server can't be reached, to keep the state in sight: the app's own server (the snackbar has the
+ * retry) or, on desktop, the central sync server while the app keeps working locally (R-26).
+ */
 @Composable
-private fun OfflineBadge(showLabel: Boolean) {
-    val text = stringResource(Res.string.server_offline_badge)
-    WithTooltip(stringResource(Res.string.server_disconnected)) {
+private fun OfflineBadge(label: StringResource, tooltip: StringResource, showLabel: Boolean) {
+    val text = stringResource(label)
+    WithTooltip(stringResource(tooltip)) {
         Row(
             Modifier.background(MaterialTheme.colorScheme.errorContainer, CircleShape)
                 .semantics(mergeDescendants = true) { contentDescription = text }

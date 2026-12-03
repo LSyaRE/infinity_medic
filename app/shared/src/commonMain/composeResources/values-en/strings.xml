@@ -260,6 +260,8 @@
     <string name="sync_running">Syncing… %1$d of %2$d</string>
     <string name="sync_never">Not synced yet.</string>
     <string name="sync_last">Last sync: %1$s</string>
+    <string name="sync_offline_badge">No central server</string>
+    <string name="sync_offline_hint">Working without the central server. What you save stays on this computer and syncs when it’s back.</string>
     <string name="sync_error_network">Couldn’t reach the server. It will retry.</string>
     <string name="sync_error_local">Your session on this computer ended. Sign in again.</string>
     <string name="sync_error_remote">The session on the server ended. Connect again.</string>

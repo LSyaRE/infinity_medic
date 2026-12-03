@@ -21,8 +21,11 @@ diagnósticos llevan código, sistema y versión.
   - **No hay PUT ni DELETE.** Una corrección es un POST con `replacesId`: la original se conserva y se marca como
     reemplazada (R-12).
 - Valida el código CIE‑10 contra el catálogo (T20) cuando exista.
-- Si T07 está hecha, solo crea consultas quien `seesClinical`. Si T13 está hecha, añade `attendedAt` y
-  `transcribedFromPaper`.
+- Si T07 está hecha, solo crea consultas quien `seesClinical`.
+- **Pendiente de T13 (R-26):** `attendedAt` opcional (fecha real de la atención, la pone el cliente; si falta, es
+  `createdAt`; no puede ser futura) y `transcribedFromPaper: Boolean = false`. `createdAt` la sigue poniendo el
+  servidor, para no falsear la cronología (AM 115 art. 5). El orden cronológico del `GET` usa `attendedAt`. Ver
+  [`docs/operacion/contingencia.md`](../operacion/contingencia.md) §3.
 - El contenido detallado del 002 en `historia-clinica §3` es ⚠️: usa solo los campos de R-10 y deja el resto para
   cuando se verifique.
 
