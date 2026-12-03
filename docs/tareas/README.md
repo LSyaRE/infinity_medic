@@ -60,8 +60,8 @@ archivos.
 | 1 | T01, T02, T08, T09, T10, T12, T13, T18, T20, T26, S04 |
 | 2 | T03, T07, T11, T19 |
 | 3 | T06, T21, T15, S01 |
-| 4 | T16, T17, T23, S02 |
-| 5 | T04, T24, T25, S05 |
+| 4 | T16, T17, S02 |
+| 5 | T04, T23, T24, T25, S05 |
 | 6 | T05, T22 |
 | 7 | T14, S03 |
 
@@ -84,19 +84,19 @@ archivos.
 | [T13](T13-contingencia-manual.md) | Procedimiento para cuando el sistema se cae | R-26 | P1 | — | ✅ |
 | [T14](T14-eliminacion-contacto.md) | Solicitud de eliminación: contacto sí, historia no | R-32 | P1 | T05 | ⬜ |
 | [T15](T15-exportar-clinica.md) | Exportar todo a la clínica al terminar el contrato | R-33 | P1 | T19 | ✅ |
-| [T16](T16-exportar-paciente.md) | Exportar los datos de un paciente (portabilidad) | R-41 | P2 | T15 | ⬜ |
-| [T17](T17-pdf-historia.md) | PDF de la historia con «CONFIDENCIAL» | R-40 | P1 | T19 | ⬜ |
+| [T16](T16-exportar-paciente.md) | Exportar los datos de un paciente (portabilidad) | R-41 | P2 | T15 | ✅ |
+| [T17](T17-pdf-historia.md) | PDF de la historia con «CONFIDENCIAL» | R-40 | P1 | T19 | ✅ |
 | [T18](T18-perfil-profesional.md) | Perfil profesional: cédula, profesión, especialidad, ACESS | R-42 | P1 | — | ✅ |
 | [T19](T19-consulta-servidor.md) | Consulta inmutable con autor y CIE‑10 (servidor) | R-10 a R-13 | P0 | T20 | ✅ |
 | [T20](T20-catalogo-cie10.md) | Catálogo CIE‑10 2018 | R-13 | P1 | — | ✅ |
 | [T21](T21-consulta-ui.md) | Pantalla de consultas | R-10 a R-12 | P0 | T19, T07 | ✅ |
 | [T22](T22-consentimientos.md) | Consentimiento informado (formulario 024) | R-15 | P2 | T04, T21 | ⬜ |
-| [T23](T23-receta.md) | Receta (solo las partes verificadas) | R-43 | P2 | T21, T07, T18 | ⬜ |
+| [T23](T23-receta.md) | Receta (solo las partes verificadas) | R-43 | P2 | T21, T07, T18, T17 | ⬜ |
 | [T24](T24-certificado-reposo.md) | Certificado de reposo para el IESS | R-44 | P2 | T21, T17, T26 | ⬜ |
 | [T25](T25-firma-electronica.md) | Firma electrónica de PDF (PAdES) | R-45 | P2 | T17 | ⬜ |
 | [T26](T26-datos-sucursal.md) | Tipología, RUES y permiso ACESS de cada sucursal | R-50 | P2 | — | ✅ |
 | [S01](S01-sync-bajar-datos.md) | Sincronización: bajar lo creado en el servidor | — | — | — | ✅ |
-| [S02](S02-sync-clinicas-miembro.md) | Sincronización: clínicas donde la cuenta es miembro | — | — | S01 | ⬜ |
+| [S02](S02-sync-clinicas-miembro.md) | Sincronización: clínicas donde la cuenta es miembro | — | — | S01 | ✅ |
 | [S03](S03-historial-versiones.md) | Ver el historial de versiones de un paciente | R-12 | P1 | T14 | ⬜ |
 | [S04](S04-puerto-configurable.md) | Puerto del servidor configurable | — | — | — | ✅ |
 | [S05](S05-sync-registros-clinicos.md) | Sincronizar consultas y documentos clínicos | R-12 | — | T19, S02 | ⬜ |
