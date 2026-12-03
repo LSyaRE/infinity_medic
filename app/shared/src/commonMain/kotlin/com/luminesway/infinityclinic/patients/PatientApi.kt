@@ -20,6 +20,11 @@ class PatientApi(
         client.get("$baseUrl/clinics/$clinicId/patients") { bearerAuth(token) }
     }
 
+    /** Opens one patient's record; the server logs it as a READ (R-22). Call it when the record is shown, not for lists. */
+    suspend fun get(token: String, clinicId: Long, document: String): ApiResult<PatientSummary> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}") { bearerAuth(token) }
+    }
+
     suspend fun create(token: String, clinicId: Long, patient: PatientSummary): ApiResult<PatientSummary> = apiCall {
         client.post("$baseUrl/clinics/$clinicId/patients") {
             bearerAuth(token)

@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic.clinics
 
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.apiCall
+import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.defaultHttpClient
 import com.luminesway.infinityclinic.currentServerUrl
 import com.luminesway.infinityclinic.incidents.Incident
@@ -62,6 +63,11 @@ class ClinicApi(
     /** Records «Entendido» for [incidentId]; answers the notices still pending. */
     suspend fun acknowledgeIncident(token: String, clinicId: Long, incidentId: Long): ApiResult<List<Incident>> = apiCall {
         client.post("$baseUrl/clinics/$clinicId/incidents/$incidentId/ack") { bearerAuth(token) }
+    }
+
+    /** Who opened or changed which patient, newest first (R-22). Administrator only; anyone else gets a failure. */
+    suspend fun accessLog(token: String, clinicId: Long): ApiResult<AccessLog> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/access-log") { bearerAuth(token) }
     }
 
     suspend fun removeMember(token: String, clinicId: Long, email: String): ApiResult<Member> = apiCall {
