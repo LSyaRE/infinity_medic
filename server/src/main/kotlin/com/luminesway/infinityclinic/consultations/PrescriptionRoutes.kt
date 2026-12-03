@@ -9,13 +9,11 @@ import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
-import com.luminesway.infinityclinic.auth.Profession
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.owner
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.establishment
-import com.luminesway.infinityclinic.patients.professionLabel
 import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.pdf.PDF_ZONE
 import com.luminesway.infinityclinic.pdf.confidentialPdf
@@ -102,6 +100,7 @@ class PrescriptionService(private val db: Database) {
             it[controlled] = stored.controlled
             it[items] = Json.encodeToString(stored.items)
             it[replacesId] = stored.replacesId
+            Prescriptions.issuer.write(it, issuerOf(by))
         }[Prescriptions.id]
         logAccess(by, clinicId, document, AccessAction.CREATE)
         Outcome.Created(stored.copy(id = id))
@@ -117,10 +116,11 @@ class PrescriptionService(private val db: Database) {
             .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
             .firstOrNull() ?: return@transaction null
         val patient = patients.toPatient(row)
-        val all = toPrescriptions(rowsOf(patient.clinicId, document))
+        val rows = rowsOf(patient.clinicId, document)
+        val all = toPrescriptions(rows)
         val p = all.singleOrNull { it.id == id && it.status == PrescriptionStatus.EMITIDA } ?: return@transaction null
         val clinic = Clinics.selectAll().where { Clinics.id eq patient.clinicId }.single()
-        val author = Users.selectAll().where { Users.email eq p.authorEmail }.singleOrNull()
+        val issuer = rows.single { it[Prescriptions.id] == id }.issuer(Prescriptions.issuer, p.authorEmail)
         logAccess(by, patient.clinicId, document, AccessAction.PRINT, now)
         confidentialPdf("Receta", now) {
             title(if (p.controlled) "Receta (psicotrópico o estupefaciente)" else "Receta")
@@ -154,25 +154,14 @@ class PrescriptionService(private val db: Database) {
                 field("Cantidad", item.quantity)
                 field("Indicaciones", "${item.dose}, ${item.frequency}, vía ${item.route}, durante ${item.durationDays} días")
             }
-            // R-42: who prescribes, as their profile says.
-            heading("Profesional")
-            field("Nombre", p.authorName ?: p.authorEmail)
-            field("Profesión", author?.get(Users.profession)?.let { professionLabel(Profession.valueOf(it)) })
-            field("Especialidad", author?.get(Users.specialty))
-            field("Cédula", author?.get(Users.cedula))
-            field("Registro ACESS", author?.get(Users.acessRegistration))
-            field("Teléfono", author?.get(Users.phone))
+            // R-42: who prescribes, as their profile said when issuing (R-11).
+            issuerSection(issuer, p.authorEmail)
         }
     }
 
     private fun rowsOf(clinicId: Long, document: String) = Prescriptions.selectAll()
         .where { (Prescriptions.clinicId eq clinicId) and (Prescriptions.document eq document) }
         .orderBy(Prescriptions.id).toList()
-
-    private fun patientClinic(clinicIds: List<Long>, document: String): Long? =
-        Patients.selectAll()
-            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
-            .firstOrNull()?.get(Patients.clinicId)
 }
 
 /**
@@ -195,7 +184,7 @@ internal fun toPrescriptions(rows: List<ResultRow>): List<Prescription> {
             clinicId = it[Prescriptions.clinicId],
             document = it[Prescriptions.document],
             authorEmail = it[Prescriptions.authorEmail],
-            authorName = names[it[Prescriptions.authorEmail]],
+            authorName = it[Prescriptions.issuer.name] ?: names[it[Prescriptions.authorEmail]],
             issuedAt = it[Prescriptions.issuedAt],
             replacedById = replacedBy[it[Prescriptions.id]],
         )

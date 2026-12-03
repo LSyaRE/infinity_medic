@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
  *
  * R-12: never edited nor deleted. To annul one, issue a new one whose [replacesId] points at it; the server fills in
  * the original's [replacedById] and its PDF then says it was annulled.
- * R-11: [authorEmail] and [createdAt] are set by the server, whatever is sent; [authorName] is the profile's name.
+ * R-11: [authorEmail] and [createdAt] are set by the server, whatever is sent; [authorName] is the profile's name when it was issued.
  */
 @Serializable
 data class RestCertificate(

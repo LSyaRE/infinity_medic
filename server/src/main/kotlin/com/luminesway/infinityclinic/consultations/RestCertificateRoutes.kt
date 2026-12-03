@@ -9,7 +9,6 @@ import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
-import com.luminesway.infinityclinic.auth.Profession
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.Typology
@@ -18,7 +17,6 @@ import com.luminesway.infinityclinic.numberToSpanishWords
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.documentLabel
 import com.luminesway.infinityclinic.patients.establishment
-import com.luminesway.infinityclinic.patients.professionLabel
 import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.pdf.confidentialPdf
 import com.luminesway.infinityclinic.pdf.pdfDate
@@ -81,8 +79,9 @@ class RestCertificateService(private val db: Database) {
         ).singleOrNull() ?: return@transaction Outcome.NoConsultation
         val typology = consultation.branchId?.let { id -> Branches.selectAll().where { Branches.id eq id }.singleOrNull() }
             ?.get(Branches.typology)?.let { Typology.valueOf(it) }
-        val specialty = Users.selectAll().where { Users.email eq by }.singleOrNull()?.get(Users.specialty)
-        val errors = c.validate(clinic.myStaffType, specialty, typology, consultation.diagnoses)
+        // R-11: the limit uses the specialty in the copy stored with the certificate.
+        val issuer = issuerOf(by)
+        val errors = c.validate(clinic.myStaffType, issuer.specialty, typology, consultation.diagnoses)
         if (errors.isNotEmpty()) return@transaction Outcome.Invalid(errors)
         c.replacesId?.let { original ->
             RestCertificates.selectAll()
@@ -113,6 +112,7 @@ class RestCertificateService(private val db: Database) {
             it[employer] = c.employer
             it[jobTitle] = c.jobTitle
             it[replacesId] = c.replacesId
+            RestCertificates.issuer.write(it, issuer)
         }[RestCertificates.id]
         logAccess(by, clinicId, document, AccessAction.CREATE)
         Outcome.Created(certificatesOf(clinicId, document).single { it.id == id })
@@ -131,7 +131,7 @@ class RestCertificateService(private val db: Database) {
         val clinic = Clinics.selectAll().where { Clinics.id eq clinicId }.single()
         val branchId = Consultations.selectAll().where { Consultations.id eq cert.consultationId }.single()[Consultations.branchId]
         val branch = branchId?.let { b -> Branches.selectAll().where { Branches.id eq b }.singleOrNull() }
-        val author = Users.selectAll().where { Users.email eq cert.authorEmail }.singleOrNull()
+        val issuer = RestCertificates.selectAll().where { RestCertificates.id eq id }.single().issuer(RestCertificates.issuer, cert.authorEmail)
         logAccess(by, clinicId, document, AccessAction.PRINT, now)
         // R-40: «Certificado» only in the metadata, nothing identifying.
         confidentialPdf("Certificado", now) {
@@ -164,13 +164,7 @@ class RestCertificateService(private val db: Database) {
             field("Fecha de alta", cert.hospitalizedTo?.let(::day))
             field("Presenta síntomas", cert.symptomatic?.let { if (it) "Sí" else "No" })
 
-            heading("Profesional")
-            field("Nombre", cert.authorName ?: cert.authorEmail)
-            field("Cédula", author?.get(Users.cedula))
-            field("Profesión", author?.get(Users.profession)?.let { professionLabel(Profession.valueOf(it)) })
-            field("Especialidad", author?.get(Users.specialty))
-            field("Registro ACESS", author?.get(Users.acessRegistration))
-            field("Teléfono", author?.get(Users.phone))
+            issuerSection(issuer, cert.authorEmail) // R-42, as when issued (R-11)
             text("\n\n\nFirma y sello: ______________________________")
         }
     }
@@ -213,7 +207,7 @@ internal fun toRestCertificates(rows: List<ResultRow>): List<RestCertificate> {
             clinicId = r[RestCertificates.clinicId],
             document = r[RestCertificates.document],
             authorEmail = r[RestCertificates.authorEmail],
-            authorName = names[r[RestCertificates.authorEmail]],
+            authorName = r[RestCertificates.issuer.name] ?: names[r[RestCertificates.authorEmail]],
             createdAt = r[RestCertificates.createdAt],
             replacedById = replacedBy[r[RestCertificates.id]],
         )

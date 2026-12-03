@@ -111,6 +111,13 @@ class PrescriptionRoutesTest {
         assertEquals(original.items, kept.items)
         assertEquals(void.id, kept.replacedById)
 
+        // R-11, R-42: the profile is copied when issuing; editing it later doesn't change the issued prescription.
+        doc.put("/auth/profile") {
+            contentType(ContentType.Application.Json)
+            setBody(Profile(name = "Dr. Pedro Mora", cedula = "0102030400", profession = Profession.DENTISTRY, specialty = "Endodoncia", acessRegistration = "9999-2024-999"))
+        }
+        assertEquals("Dra. Ana Ruiz", doc.get(url).body<List<Prescription>>().single { it.id == original.id }.authorName)
+
         // R-40, R-42: confidential PDF with the prescriber's details, generic first; anonymous file name; logged.
         assertEquals(HttpStatusCode.NotFound, doc.get("$url/${void.id}/pdf").status)
         assertEquals(HttpStatusCode.Forbidden, reception.get("$url/${original.id}/pdf").status)
@@ -124,6 +131,7 @@ class PrescriptionRoutesTest {
             assertTrue("CONFIDENCIAL" in text)
             assertTrue("Amoxicilina (Amoxil) 500 mg" in text, text)
             for (expected in listOf("Dra. Ana Ruiz", "Medicina", "0102030400", "1005-2019-123", "ANULADA")) assertTrue(expected in text, expected)
+            for (later in listOf("Pedro Mora", "Odontología", "Endodoncia", "9999-2024-999")) assertFalse(later in text, later)
             assertFalse("Torres" in pdf.documentInformation.title.orEmpty())
         }
         val printed = doc.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first()

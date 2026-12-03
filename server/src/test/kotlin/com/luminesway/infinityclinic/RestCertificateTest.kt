@@ -109,6 +109,11 @@ class RestCertificateTest {
         assertEquals(listOf(original.id, replacement.id), listed.map { it.id })
         assertEquals(replacement.id, listed.first().replacedById)
 
+        // R-11, R-42: a later profile edit doesn't reach the issued certificate.
+        doc.put("/auth/profile") {
+            contentType(ContentType.Application.Json)
+            setBody(Profile(name = "Dr. Pedro Mora", profession = Profession.MEDICINE, acessRegistration = "9999-0000"))
+        }
         val response = doc.get("$url/${original.id}/pdf")
         assertEquals(HttpStatusCode.OK, response.status)
         val disposition = response.headers[HttpHeaders.ContentDisposition].orEmpty()
@@ -119,7 +124,9 @@ class RestCertificateTest {
             for (expected in listOf(
                 "CONFIDENCIAL", "Días de reposo: 3 (tres) días", "Desde: 01/12/2026", "Hasta: 03/12/2026", "J06.9",
                 "Torres Ana", "1700000001", "ACME", "Norte", "Quito", "Registro ACESS: 1234-5678", "ANULADO",
+                "Dra. Ana Ruiz",
             )) assertTrue(expected in text, "$expected not in:\n$text")
+            assertFalse("Pedro Mora" in text || "9999-0000" in text, text)
         }
         assertEquals(HttpStatusCode.NotFound, doc.get("$url/9999/pdf").status)
         val printed = doc.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first()

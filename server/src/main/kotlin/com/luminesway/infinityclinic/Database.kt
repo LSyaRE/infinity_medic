@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.consultations.IssuerColumns
 import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
 import com.luminesway.infinityclinic.patients.DocumentType
 import org.jetbrains.exposed.v1.core.DatabaseConfig
@@ -243,6 +244,7 @@ object RestCertificates : Table("rest_certificates") {
     val symptomatic = bool("symptomatic").nullable()
     val employer = varchar("employer", 80).nullable()
     val jobTitle = varchar("job_title", 80).nullable()
+    internal val issuer = IssuerColumns(this) // R-11, R-42: the author's profile when issued
     val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
     override val primaryKey = PrimaryKey(id)
 
@@ -265,6 +267,7 @@ object Prescriptions : Table("prescriptions") {
     val status = varchar("status", 16) // PrescriptionStatus name
     val controlled = bool("controlled")
     val items = text("items") // List<PrescriptionItem> JSON
+    internal val issuer = IssuerColumns(this) // R-11, R-42: the author's profile when issued
     val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
     override val primaryKey = PrimaryKey(id)
 
@@ -388,6 +391,12 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         addMissing("users", "deleted_at" to "BIGINT NULL")
         addMissing("users", "cedula" to "VARCHAR(10) NULL", "profession" to "VARCHAR(16) NULL", "specialty" to "VARCHAR(80) NULL")
         addMissing("branches", "address" to "VARCHAR(200) NOT NULL DEFAULT ''", "city" to "VARCHAR(80) NULL", "phone" to "VARCHAR(80) NULL")
+        val issuerColumns = arrayOf(
+            "issuer_name" to "VARCHAR(80) NULL", "issuer_profession" to "VARCHAR(16) NULL", "issuer_specialty" to "VARCHAR(80) NULL",
+            "issuer_cedula" to "VARCHAR(10) NULL", "issuer_acess_registration" to "VARCHAR(80) NULL", "issuer_phone" to "VARCHAR(80) NULL",
+        )
+        addMissing("prescriptions", *issuerColumns)
+        addMissing("rest_certificates", *issuerColumns)
         addMissing("branches", "typology" to "VARCHAR(32) NULL", "rues_code" to "VARCHAR(80) NULL", "permit_expires_on" to "VARCHAR(10) NULL")
     }
     return db
