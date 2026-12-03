@@ -218,6 +218,41 @@ class SyncTest {
         assertEquals("0993333333", patients.get(token, clinic.id, ana.document).value().phone)
     }
 
+    /** R-06 (C24): minors from before R-06, without a legal representative, still sync both ways and merge edits. */
+    @Test
+    fun minorsFromBeforeTheRepresentativeStillSync() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val email = "doc@clinica.com"
+        val token = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
+        val patients = PatientApi(server = { here })
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        val minor = PatientSummary(
+            firstSurname = "Torres", firstName = "Ana", document = "1700000001", sex = Sex.FEMALE,
+            birthDate = Clock.System.todayIn(TimeZone.currentSystemDefault()).minus(10, DateTimeUnit.YEAR),
+        )
+        assertEquals(ApiResult.Rejected, patients.create(token, clinic.id, minor)) // a new one needs it...
+        patients.create(token, clinic.id, minor, syncCopy = true).value() // ...one already on record (pre-R-06) doesn't
+        val remoteToken = connectRemote(there, email, "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        var state = sync(SyncState())
+        val rPatients = PatientApi(server = { there })
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+        assertTrue(rPatients.get(remoteToken, rClinic.id, minor.document).value().missingRepresentative(Clock.System.todayIn(TimeZone.currentSystemDefault())))
+
+        // Edited on each side without filling it in: both edits merge, and one made on the server comes down.
+        patients.update(token, clinic.id, minor.copy(phone = "0991111111")).value()
+        rPatients.update(remoteToken, rClinic.id, minor.copy(address = "Av. 1")).value()
+        rPatients.create(remoteToken, rClinic.id, minor.copy(document = "1700000002"), syncCopy = true).value()
+        state = sync(state)
+        assertTrue(state.conflicts.isEmpty())
+        for ((api, t, id) in listOf(Triple(patients, token, clinic.id), Triple(rPatients, remoteToken, rClinic.id))) {
+            val p = api.get(t, id, minor.document).value()
+            assertEquals("0991111111" to "Av. 1", p.phone to p.address)
+        }
+        assertEquals(setOf("1700000001", "1700000002"), patients.list(token, clinic.id).value().map { it.document }.toSet())
+    }
+
     /**
      * R-12, R-11 (S05): a consultation and its correction, a prescription, a rest certificate and a consent with its scan
      * go up with their links, original author, time and issuer copy; one made on the server comes down; a second sync
@@ -247,7 +282,7 @@ class SyncTest {
         val flu = Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)
         // R-26: typed in from paper; the correction (no visit time sent) keeps the mark, and so does the copy.
         val paperVisit = System.currentTimeMillis() - 86_400_000
-        val first = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos", branchId = branch, attendedAt = paperVisit, transcribedFromPaper = true)).value()
+        val first = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos", branchId = branch, attendedAt = paperVisit, transcribedFromPaper = true, attendedDayOnly = true)).value()
         val fixed = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos y fiebre", diagnoses = listOf(flu), replacesId = first.id, branchId = branch)).value()
         val item = PrescriptionItem("Paracetamol", null, "500 mg", "tableta", "oral", "10 tabletas", "1 tableta", "cada 8 horas", 3)
         PrescriptionApi(server = { here }).create(token, clinic.id, doc, Prescription(fixed.id, listOf(item))).value()
@@ -284,7 +319,7 @@ class SyncTest {
             val p = PrescriptionApi(server = { url }).list(t, clinicId, doc).value()
             val r = RestCertificateApi(server = { url }).list(t, clinicId, doc).value()
             val k = ConsentApi(server = { url }).list(t, clinicId, doc).value()
-            return c.map { listOf(it.reason, it.authorEmail, it.createdAt, it.attendedAt, it.transcribedFromPaper, pos(it.replacesId), it.diagnoses) } +
+            return c.map { listOf(it.reason, it.authorEmail, it.createdAt, it.attendedAt, it.transcribedFromPaper, it.attendedDayOnly, pos(it.replacesId), it.diagnoses) } +
                 p.map { listOf(it.authorEmail, it.issuedAt, pos(it.consultationId), it.items, it.issuer) } +
                 r.map { listOf(it.authorEmail, it.createdAt, pos(it.consultationId), it.from, it.to, it.hospitalizedFrom, it.hospitalizedTo, it.issuer) } +
                 k.map {

@@ -117,7 +117,8 @@ private fun PdfWriter.identification(p: PatientSummary, now: Long) {
 }
 
 private fun PdfWriter.consultation(c: Consultation, author: ResultRow?) {
-    subheading("Consulta n.º ${c.id} · ${pdfDate(c.attendedAt ?: c.createdAt)}")
+    // R-11 (C26): a visit recorded with its day only prints the day, not a made-up 00:00.
+    subheading("Consulta n.º ${c.id} · ${pdfDate(c.attendedAt ?: c.createdAt, time = !c.attendedDayOnly)}")
     // R-12: corrections are new versions; both stay, each saying which is which.
     c.replacesId?.let { text("Corrección de la consulta n.º $it.") }
     c.replacedById?.let { text("CORREGIDA: la versión vigente es la consulta n.º $it.") }

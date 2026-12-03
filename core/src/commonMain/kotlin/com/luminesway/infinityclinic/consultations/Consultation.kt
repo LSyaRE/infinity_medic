@@ -44,6 +44,8 @@ data class Vitals(
  * [authorName] is the author's profile name when listed (null if they have none).
  * R-26: [attendedAt] is when the patient was really seen (a paper record typed in later sets it and
  * [transcribedFromPaper]); null means [createdAt]. Times are epoch millis.
+ * R-11 (C26): a past visit may be recorded with its day only; then [attendedDayOnly] is set, [attendedAt] is that
+ * day's start, and screens and PDFs show the day without a time (never a made-up 00:00).
  */
 @Serializable
 data class Consultation(
@@ -57,6 +59,7 @@ data class Consultation(
     val replacesId: Long? = null,
     val attendedAt: Long? = null,
     val transcribedFromPaper: Boolean = false,
+    val attendedDayOnly: Boolean = false,
     // Filled in by the server:
     val id: Long = 0,
     val clinicId: Long = 0,
@@ -81,7 +84,8 @@ data class Consultation(
     }
 }
 
-enum class ConsultationError { REASON_REQUIRED, DIAGNOSIS_UNKNOWN, ATTENDED_IN_FUTURE, VITALS_INVALID }
+/** [ATTENDED_TIME_INVALID] is the app's only (a time typed that isn't one); the server gets the time already parsed. */
+enum class ConsultationError { REASON_REQUIRED, DIAGNOSIS_UNKNOWN, ATTENDED_IN_FUTURE, VITALS_INVALID, ATTENDED_TIME_INVALID }
 
 /** How far ahead of [now] [Consultation.attendedAt] may be, for a device clock slightly off. */
 val ATTENDED_AT_CLOCK_SKEW = 5.minutes

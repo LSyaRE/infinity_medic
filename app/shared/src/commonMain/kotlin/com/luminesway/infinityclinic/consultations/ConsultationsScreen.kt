@@ -237,12 +237,12 @@ private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() 
         Row(Modifier.padding(16.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(c.reason, style = typography.titleMedium)
-                // R-11: who wrote it and when the patient was seen; a past visit (only its day is asked) also says
-                // when it was recorded, the time audit goes by.
+                // R-11: who wrote it and when the patient was seen (its day only if no time was given, C26); a past
+                // visit also says when it was recorded, the time audit goes by.
                 val attended = c.attendedAt ?: c.createdAt
                 val late = localDay(attended) != localDay(c.createdAt)
                 Text(
-                    stringResource(Res.string.consultation_meta, c.authorName ?: c.authorEmail, if (late) localDay(attended).display() else displayTime(attended)),
+                    stringResource(Res.string.consultation_meta, c.authorName ?: c.authorEmail, if (c.attendedDayOnly) localDay(attended).display() else displayTime(attended)),
                     style = typography.bodySmall, color = colors.onSurfaceVariant,
                 )
                 if (c.transcribedFromPaper || late) {
@@ -314,7 +314,7 @@ private enum class ConsultationStep(val title: StringResource, val hint: StringR
 }
 
 private val ConsultationError.step get() = when (this) {
-    ConsultationError.REASON_REQUIRED, ConsultationError.ATTENDED_IN_FUTURE -> ConsultationStep.REASON
+    ConsultationError.REASON_REQUIRED, ConsultationError.ATTENDED_IN_FUTURE, ConsultationError.ATTENDED_TIME_INVALID -> ConsultationStep.REASON
     ConsultationError.VITALS_INVALID -> ConsultationStep.VITALS
     ConsultationError.DIAGNOSIS_UNKNOWN -> ConsultationStep.DIAGNOSES
 }
@@ -324,6 +324,7 @@ private val ConsultationError.message get() = when (this) {
     ConsultationError.VITALS_INVALID -> Res.string.consultation_vitals_invalid
     ConsultationError.DIAGNOSIS_UNKNOWN -> Res.string.consultation_diagnosis_unknown
     ConsultationError.ATTENDED_IN_FUTURE -> Res.string.consultation_attended_future
+    ConsultationError.ATTENDED_TIME_INVALID -> Res.string.consultation_attended_time_invalid
 }
 
 /** New consultation or correction ([ConsultationDraft.replaces]); [onSave] gets it cleaned and valid. */
@@ -384,6 +385,13 @@ private fun ConsultationDialog(
                     supporting = stringResource(Res.string.consultation_attended_hint),
                     max = localDay(now),
                 )
+                // R-11 (C26): a past visit's time is optional; without it the day alone is kept and shown.
+                if (d.attendedDayOnly) {
+                    Field(
+                        d.attendedTime, { d = d.copy(attendedTime = it) }, Res.string.consultation_attended_time,
+                        errorOf(ConsultationError.ATTENDED_TIME_INVALID),
+                    )
+                }
                 // R-26: a visit written on paper while the system was down; the card then says when it was typed in.
                 CheckboxRow(d.transcribedFromPaper, { d = d.copy(transcribedFromPaper = it) }, stringResource(Res.string.consultation_transcribed))
                 Field(d.currentIllness, { d = d.copy(currentIllness = it) }, Res.string.consultation_current_illness, multiline = true)

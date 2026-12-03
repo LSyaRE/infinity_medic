@@ -331,7 +331,8 @@ class SyncEngine(
                 }
                 target.key !in base -> {
                     val sent = p.copy(branchId = p.branchId?.let(branchMap::get), branchName = null, clinicId = 0)
-                    when (val result = remote.patients.create(remoteToken, rid, sent)) {
+                    // R-06: a copy, not a new patient: one from before R-06 without representative still goes up.
+                    when (val result = remote.patients.create(remoteToken, rid, sent, syncCopy = true)) {
                         is ApiResult.Ok, ApiResult.Conflict -> {} // Conflict: deleted on the server, its document stays taken
                         else -> result.ok(true)
                     }
@@ -347,7 +348,7 @@ class SyncEngine(
             val target = SyncTarget(SyncKind.PATIENT, lid, document = r.document)
             if (target.key in base || mine.any { it.document == r.document }) continue
             val branch = r.branchId?.let { id -> branchMap.entries.firstOrNull { it.value == id }?.key }
-            when (val result = local.patients.create(localToken, lid, r.copy(branchId = branch, branchName = null, clinicId = 0))) {
+            when (val result = local.patients.create(localToken, lid, r.copy(branchId = branch, branchName = null, clinicId = 0), syncCopy = true)) {
                 is ApiResult.Ok -> {
                     mine += result.value
                     base[target.key] = encode(PatientSummary.serializer(), result.value)

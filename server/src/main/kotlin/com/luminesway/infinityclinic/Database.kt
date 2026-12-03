@@ -216,6 +216,7 @@ object Consultations : Table("consultations") {
     val receivedAt = long("received_at").nullable() // S05, R-11: when a desktop sync brought it; null if made here
     val attendedAt = long("attended_at") // R-26: when the patient was seen; createdAt unless typed in from paper
     val transcribedFromPaper = bool("transcribed_from_paper").default(false)
+    val attendedDayOnly = bool("attended_day_only").default(false) // R-11 (C26): attendedAt is a day's start, no time given
     val reason = text("reason")
     val history = text("history").nullable()
     val currentIllness = text("current_illness").nullable()
@@ -487,6 +488,12 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         addMissing("patient_clinical_versions", "catastrophic" to "BOOLEAN NOT NULL DEFAULT 0")
         addMissing("branches", "typology" to "VARCHAR(32) NULL", "rues_code" to "VARCHAR(80) NULL", "permit_expires_on" to "VARCHAR(10) NULL")
         for (t in listOf("consultations", "rest_certificates", "prescriptions", "consents", "consent_attachments")) addMissing(t, "received_at" to "BIGINT NULL")
+        // R-11 (C26): past visits saved before were day-only, stored at a day's start: on the hour (Ecuador zones are whole
+        // hours), unlike the server's clock. Those get the flag, so they don't print 00:00.
+        if ("attended_day_only" !in columnsOf("consultations")) {
+            addMissing("consultations", "attended_day_only" to "BOOLEAN NOT NULL DEFAULT 0")
+            exec("UPDATE consultations SET attended_day_only = 1 WHERE attended_at <> created_at AND attended_at % 3600000 = 0")
+        }
     }
     return db
 }

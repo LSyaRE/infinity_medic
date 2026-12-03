@@ -102,4 +102,28 @@ class HistoryPdfTest {
         assertEquals("admin@clinica.com", printed.email)
         assertEquals("1700000001", printed.document)
     }
+
+    @Test
+    fun aPastVisitWithoutTimePrintsItsDayOnly() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        doc.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+        val url = "/clinics/${clinic.id}/patients/1700000001"
+        suspend fun create(c: Consultation) = doc.post("$url/consultations") { contentType(ContentType.Application.Json); setBody(c) }.body<Consultation>()
+        // R-11 (C26): 2026-03-10 given without a time (its start in Ecuador), and 2026-03-11 at 09:30.
+        val dayOnly = create(Consultation(reason = "Tos", attendedAt = 1_773_118_800_000, attendedDayOnly = true))
+        val timed = create(Consultation(reason = "Fiebre", attendedAt = 1_773_239_400_000))
+        assertTrue(dayOnly.attendedDayOnly)
+        assertFalse(timed.attendedDayOnly)
+        // A correction sent without a visit time is the same visit: still day only.
+        val fix = create(Consultation(reason = "Tos seca", replacesId = dayOnly.id))
+        assertTrue(doc.get("$url/consultations").body<List<Consultation>>().single { it.id == fix.id }.attendedDayOnly)
+
+        val all = Loader.loadPDF(doc.get("$url/pdf").body<ByteArray>()).use { PDFTextStripper().getText(it) }
+        assertTrue("Consulta n.º ${dayOnly.id} · 10/03/2026\n" in all.replace("\r", ""), all)
+        assertFalse("10/03/2026 00:00" in all, all)
+        assertTrue("Consulta n.º ${timed.id} · 11/03/2026 09:30" in all, all)
+    }
 }
