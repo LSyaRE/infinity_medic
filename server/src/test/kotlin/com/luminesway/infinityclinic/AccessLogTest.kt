@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.audit.MemberChange
 import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.audit.carryOverAccessLog
 import com.luminesway.infinityclinic.audit.eraseAccessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.verifyAccessLog
@@ -25,6 +26,7 @@ import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.*
 
@@ -164,5 +166,30 @@ class AccessLogTest {
         assertEquals(listOf("b3", "b2", "b1"), accessLogOf(clean, 2).entries.map { it.document })
         assertEquals(emptyList(), accessLogOf(clean, 1).entries)
         assertFalse(verifyAccessLog(logWith(tamper = true)))
+    }
+
+    /**
+     * C28 (R-22, R-33): a termination after the backup relinks the lines it keeps, so their hashes change; carrying the
+     * log over matches them by content and doesn't append them twice, nor logs a RESTORE for the terminated clinic.
+     */
+    @Test
+    fun carryingOverRelinkedLinesDoesNotDuplicateThem() {
+        val backup = testDatabase()
+        val current = testDatabase()
+        for (db in listOf(backup, current)) transaction(db) {
+            logAccess("doc@clinica.com", 1, "a1", AccessAction.CREATE, 1)
+            logAccess("doc@clinica.com", 2, "b1", AccessAction.CREATE, 2)
+        }
+        transaction(current) {
+            logAccess("doc@clinica.com", 2, "b1", AccessAction.READ, 3)
+            eraseAccessLogOf(1)
+            logAccess("doc@clinica.com", 1, "", AccessAction.DELETE, 4)
+        }
+        carryOverAccessLog(backup, transaction(current) { AccessLogTable.selectAll().toList() }, "admin@clinica.com", at = 5)
+        val lines = transaction(backup) {
+            AccessLogTable.selectAll().orderBy(AccessLogTable.id).map { it[AccessLogTable.clinicId] to it[AccessLogTable.action] }
+        }
+        assertEquals(listOf(1L to "CREATE", 2L to "CREATE", 2L to "READ", 1L to "DELETE", 2L to "RESTORE"), lines)
+        assertTrue(verifyAccessLog(backup))
     }
 }

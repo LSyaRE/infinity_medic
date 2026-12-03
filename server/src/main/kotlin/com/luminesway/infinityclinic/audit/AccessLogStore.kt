@@ -51,9 +51,14 @@ fun logAccess(
  * READs, UPDATEs, the ERASE_CONTACT of a request [com.luminesway.infinityclinic.patients.reapplyErasures] answers
  * again) nor goes unseen.
  *
- * A line counts as present when its hash is in [db]. The backup's log is normally a prefix of the current one, so the
- * carried lines link to it and get back the very hashes they had; otherwise (a backup from another history) they are
- * chained again after [db]'s own lines, keeping their time. Either way [verifyAccessLog] passes.
+ * A line counts as present when its hash is in [db], or a line of [db] has the same content (time, who, clinic,
+ * document, action, member), each line of [db] matching one line of [current] only. The hash alone isn't enough: a
+ * termination after the backup relinks every later line (see [eraseAccessLogOf]), so their hashes no longer match the
+ * backup's and they would be appended twice (C28); the content is what a relink keeps. The hash still counts, so a
+ * line tampered with after the backup isn't carried as a new one (the LOG_BROKEN line below records the tamper).
+ * The backup's log is normally a prefix of the current one, so the carried lines link to it and get back the very
+ * hashes they had; otherwise (a backup from another history, or one relinked since) they are chained again after
+ * [db]'s own lines, keeping their time. Either way [verifyAccessLog] passes.
  *
  * A [current] log that was already tampered with would come out re-chained clean, so the caller passes [brokenCopy]
  * (what tells apart the copy that keeps the database it replaced; it must fit [AccessLogTable.document]) when
@@ -63,16 +68,38 @@ fun logAccess(
 fun carryOverAccessLog(
     db: Database, current: List<ResultRow>, by: String, brokenCopy: String? = null, at: Long = System.currentTimeMillis(),
 ) = transaction(db) {
-    val known = AccessLogTable.selectAll().map { it[AccessLogTable.hash] }.toSet()
-    val carried = current.sortedBy { it[AccessLogTable.id] }.filter { it[AccessLogTable.hash] !in known }.map(::toEntry)
+    val restored = AccessLogTable.selectAll().toList()
+    val hashes = restored.map { it[AccessLogTable.hash] }.toSet()
+    val contents = restored.groupingBy(::toEntry).eachCount().toMutableMap()
+    val carried = current.sortedBy { it[AccessLogTable.id] }.filter { r ->
+        val entry = toEntry(r)
+        val left = contents[entry] ?: 0
+        if (left > 0) contents[entry] = left - 1
+        left == 0 && r[AccessLogTable.hash] !in hashes
+    }.map(::toEntry)
     for (e in carried) logAccess(e.email, e.clinicId, e.document, e.action, e.at, e.member, e.change)
-    // Clinics of the restored copy plus those only the replaced database had, whose data the restore took away.
-    val clinics = (Clinics.selectAll().map { it[Clinics.id] } + carried.map { it.clinicId }).distinct()
+    // Clinics of the restored copy plus those only the replaced database had, whose data the restore took away;
+    // not one terminated since (R-33): its DELETE line is all that may stay of it.
+    val clinics = (Clinics.selectAll().map { it[Clinics.id] } + carried.map { it.clinicId }).distinct() -
+        carried.filter { it.endsClinic }.map { it.clinicId }.toSet()
     for (clinicId in clinics) {
         if (brokenCopy != null) logAccess(by, clinicId, brokenCopy, AccessAction.LOG_BROKEN, at)
         logAccess(by, clinicId, "", AccessAction.RESTORE, at)
     }
 }
+
+/**
+ * R-33 (C28): the clinics [current] (rows of [AccessLogTable] from the database a restore replaces) logs as terminated
+ * whose termination line the log of the caller's transaction lacks: they ended after the backup was taken, so the
+ * restore erases them again. Runs in the caller's transaction.
+ */
+fun terminatedSince(current: List<ResultRow>): List<Long> {
+    val known = AccessLogTable.selectAll().map(::toEntry).toSet()
+    return current.map(::toEntry).filter { it.endsClinic && it !in known }.map { it.clinicId }.distinct()
+}
+
+/** The line [com.luminesway.infinityclinic.clinics.ExportService.terminate] logs last: a clinic-wide DELETE (R-33). */
+private val AccessEntry.endsClinic get() = action == AccessAction.DELETE && document.isEmpty()
 
 /** Whether every row still matches its hash and links to the one before it (R-22). */
 fun verifyAccessLog(db: Database): Boolean = transaction(db) {

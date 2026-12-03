@@ -1,6 +1,8 @@
 package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.carryOverAccessLog
+import com.luminesway.infinityclinic.audit.terminatedSince
+import com.luminesway.infinityclinic.clinics.eraseClinic
 import com.luminesway.infinityclinic.audit.verifyAccessLog
 import com.luminesway.infinityclinic.backup.BackupStatus
 import com.luminesway.infinityclinic.backup.Backups
@@ -76,6 +78,10 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
      * and so does a `before-restore-*` copy taken before a request, until it is dropped after [BEFORE_RESTORE_DAYS].
      * Those are dropped here, on every start, after the restore (so an old copy asked for still restores).
      *
+     * R-33 (C28): likewise, a clinic terminated after the backup was taken (its DELETE line is in the current log but
+     * not in the backup's, see [terminatedSince]) is erased again from the restored copy with [eraseClinic], data and
+     * access-log lines alike, so the restore doesn't bring it back; its DELETE line is then carried over.
+     *
      * R-22: the access log isn't rolled back either. Lines the backup lacks are carried over from the current database
      * and the restore itself is logged, by who asked for it in [restoreOnNextStart] ([RESTORED_BY] for a request
      * written before it was recorded). If the current log doesn't verify, the restore goes on, but the copy is named
@@ -111,6 +117,7 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
             backup.copyTo(restored)
             val restoredDb = connectDatabase(restored.path, key)
             reapplyErasures(restoredDb, erasures)
+            transaction(restoredDb) { terminatedSince(log).forEach(::eraseClinic) }
             carryOverAccessLog(restoredDb, log, by, brokenCopy = current.name.removePrefix(BEFORE_RESTORE).removeSuffix(SUFFIX).takeUnless { intact })
             open(restored.path).use { it.patients() }
             Files.move(restored.toPath(), db.toPath(), StandardCopyOption.REPLACE_EXISTING)
