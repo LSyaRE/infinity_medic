@@ -39,6 +39,7 @@ import com.luminesway.infinityclinic.auth.Profile
 import com.luminesway.infinityclinic.auth.ProfileAvatar
 import com.luminesway.infinityclinic.auth.ProfileScreen
 import com.luminesway.infinityclinic.clinics.TeamScreen
+import com.luminesway.infinityclinic.consultations.ConsultationsScreen
 import com.luminesway.infinityclinic.destinationsFor
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicApi
@@ -114,6 +115,8 @@ fun MainScreen(
     var destination by remember { mutableStateOf(Destination.DASHBOARD) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     var selectedPatient by remember { mutableStateOf<PatientSummary?>(null) }
+    // The selected patient's consultations replace their overview; another patient starts on the overview.
+    var consultationsOpen by remember(selectedPatient?.document) { mutableStateOf(false) }
     val rootFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val createPatient: (String?) -> Unit = { name ->
@@ -413,11 +416,18 @@ fun MainScreen(
                     }
                 } else if (patient == null) {
                     CenteredState { NoPatientSelected() }
+                } else if (consultationsOpen && clinic.myStaffType.seesClinical) {
+                    ConsultationsScreen(
+                        session.token, clinic.id, patient.document, snackbar,
+                        onBack = { consultationsOpen = false }, onSessionExpired = ::sessionExpired,
+                    )
                 } else {
                     PatientOverview(
                         patient,
                         onSectionClick = { section ->
-                            scope.launch {
+                            // R-10: the clinical history opens the consultations; the other sections don't exist yet.
+                            if (section == PatientSection.HISTORY) consultationsOpen = true
+                            else scope.launch {
                                 snackbar.currentSnackbarData?.dismiss()
                                 snackbar.showSnackbar(
                                     getString(Res.string.option_soon, getString(section.title)),

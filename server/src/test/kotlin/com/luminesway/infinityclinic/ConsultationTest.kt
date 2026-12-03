@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.Credentials
+import com.luminesway.infinityclinic.auth.Profile
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
@@ -75,8 +76,11 @@ class ConsultationTest {
         assertEquals(HttpStatusCode.Conflict, doc.post(url, Consultation(reason = "Otra", replacesId = original.id)).status)
         assertEquals(HttpStatusCode.BadRequest, doc.post(url, Consultation(reason = "Otra", replacesId = 9999)).status)
 
+        // R-11: the list names the author by their profile.
+        doc.put("/auth/profile") { contentType(ContentType.Application.Json); setBody(Profile(name = "Dra. Ana Ruiz")) }
         val list = doc.get(url).body<List<Consultation>>()
         assertEquals(listOf(paper.id, original.id, fix.id), list.map { it.id })
+        assertEquals("Dra. Ana Ruiz", list[1].authorName)
         assertEquals("Tos", list[1].reason)
         assertEquals(fix.id, list[1].replacedById)
         assertEquals(original.id, list[2].replacesId)
