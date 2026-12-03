@@ -20,3 +20,6 @@ node_modules/
 
 # Local SQLite database: holds patient health data, never commit it
 *.db
+
+# Backlog de tareas: solo local, no se versiona
+docs/tareas/
