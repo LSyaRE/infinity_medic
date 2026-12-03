@@ -107,7 +107,7 @@ with shared models and validation in [`core/.../auth`](./core/src/commonMain/kot
 | `POST /auth/login`    | `{email, password}` → `200` with `{token, email}`; `401` if wrong. |
 | `GET /auth/me`        | Requires `Authorization: Bearer <token>`.                          |
 | `POST /auth/logout`   | Invalidates the token.                                             |
-| `GET /auth/profile` / `PUT /auth/profile` | The signed-in person's profile `{email, name, phone, title, license, photo}` (all but e-mail optional; photo Base64 PNG/JPEG ≤ 1 MB). `PUT` → `200` with what was stored, `400` if invalid; the e-mail can't change. |
+| `GET /auth/profile` / `PUT /auth/profile` | The signed-in person's profile `{email, name, phone, title, acessRegistration, photo, cedula, profession, specialty}` (all but e-mail optional; photo Base64 PNG/JPEG ≤ 1 MB; cédula checked with modulo 10; profession one of `MEDICINE`, `DENTISTRY`, `OBSTETRICS`, `NURSING`, `PSYCHOLOGY`, `OTHER`). `PUT` → `200` with what was stored, `400` if invalid; the e-mail can't change. |
 | `POST /auth/password` | `{current, new}` → `200` and the account's other sessions end; `403` wrong current password, `400` new one too short. |
 | `POST /auth/delete-account` | `{password}` → `200`: closes the account and ends its sessions; `403` if the password is wrong. |
 

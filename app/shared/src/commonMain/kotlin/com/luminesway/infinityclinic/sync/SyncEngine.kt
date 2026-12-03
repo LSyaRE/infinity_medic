@@ -56,7 +56,7 @@ class SyncFailure(val error: SyncError) : Exception(error.name)
 
 private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
-internal val PROFILE_FIELDS = listOf("name", "phone", "title", "license", "photo")
+internal val PROFILE_FIELDS = listOf("name", "phone", "title", "acessRegistration", "photo", "cedula", "profession", "specialty")
 internal val CLINIC_FIELDS = listOf("name", "logo", "sharePatients", "taxId", "phone", "email")
 internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone")
 internal val PATIENT_FIELDS = listOf(
