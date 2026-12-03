@@ -3,7 +3,10 @@ package com.luminesway.infinityclinic
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.verifyAccessLog
+import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.ExportService
 import com.luminesway.infinityclinic.patients.PatientService
+import org.jetbrains.exposed.v1.core.statements.api.ExposedBlob
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -92,6 +95,38 @@ class LocalBackupsTest {
         assertEquals(written, rows.take(written.size).map { it[AccessLogTable.hash] }) // same lines, same hashes
         assertEquals(listOf("CREATE", "READ", "MEMBER_UPDATE", "ERASE_CONTACT", "RESTORE"), rows.map { it[AccessLogTable.action] })
         assertEquals("admin@b.c", rows.last()[AccessLogTable.email]) // C27: who asked, not "system"
+        assertTrue(verifyAccessLog(restored))
+    }
+
+    @Test
+    fun restoringABackupOlderThanATerminationKeepsTheClinicErased() { // C28, R-33, R-22
+        val source = File(root, "terminated.db").path
+        addPatient(source, "0102030405")
+        addPatient(source, "0999999999") // in a second clinic
+        val db = connectDatabase(source, key)
+        val (ended, kept) = transaction(db) { Clinics.selectAll().orderBy(Clinics.id).map { it[Clinics.id] } }
+        transaction(db) {
+            logAccess("a@b.c", ended, "0102030405", AccessAction.CREATE, 1)
+            logAccess("a@b.c", kept, "0999999999", AccessAction.CREATE, 2)
+            ClinicExports.insert { it[clinicId] = ended; it[createdAt] = 0; it[zip] = ExposedBlob(byteArrayOf(1)) }
+        }
+        val backups = LocalBackups(source, key, dir)
+        val before = backups.backUp().file!!
+        transaction(db) { logAccess("a@b.c", kept, "0999999999", AccessAction.READ, 3) }
+        val clinic = Clinic(id = ended, name = "C")
+        ExportService(db).export(clinic, "a@b.c")
+        assertEquals(ExportService.Termination.Done, ExportService(db).terminate(clinic, "C", "a@b.c"))
+
+        backups.restoreOnNextStart(before, "admin@b.c")
+        backups.applyPendingRestore()
+        val restored = connectDatabase(source, key)
+        transaction(restored) {
+            assertEquals(listOf(kept), Clinics.selectAll().map { it[Clinics.id] })
+            assertEquals(listOf("0999999999"), Patients.selectAll().map { it[Patients.document] })
+            assertEquals(0L, ClinicExports.selectAll().count())
+            val lines = AccessLogTable.selectAll().orderBy(AccessLogTable.id).map { it[AccessLogTable.clinicId] to it[AccessLogTable.action] }
+            assertEquals(listOf(kept to "CREATE", kept to "READ", ended to "DELETE", kept to "RESTORE"), lines)
+        }
         assertTrue(verifyAccessLog(restored))
     }
 

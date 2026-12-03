@@ -108,33 +108,7 @@ class ExportService(private val db: Database) {
         if (typedName.trim() != clinic.name) return@transaction Termination.NameMismatch
         val exportedAt = Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.exportedAt]
         if (exportedAt == null || exportedAt < lastChange(id)) return@transaction Termination.NotExported
-        // R-44: certificates hang from consultations; annulments first, as they point at what they annul.
-        val certificateIds = RestCertificates.selectAll().where { RestCertificates.clinicId eq id }.map { it[RestCertificates.id] }
-        for (cid in certificateIds.sortedDescending()) RestCertificates.deleteWhere { RestCertificates.id eq cid }
-        // Prescriptions point at consultations and at each other: newest first, before the consultations.
-        val prescriptionIds = Prescriptions.selectAll().where { Prescriptions.clinicId eq id }.map { it[Prescriptions.id] }
-        for (pid in prescriptionIds.sortedDescending()) Prescriptions.deleteWhere { Prescriptions.id eq pid }
-        // R-15: consents too; scans first, then revocations before what they revoke.
-        val consentIds = Consents.selectAll().where { Consents.clinicId eq id }.map { it[Consents.id] }
-        ConsentAttachments.deleteWhere { ConsentAttachments.consentId inList consentIds }
-        for (cid in consentIds.sortedDescending()) Consents.deleteWhere { Consents.id eq cid }
-        val consultationIds = Consultations.selectAll().where { Consultations.clinicId eq id }.map { it[Consultations.id] }
-        ConsultationDiagnoses.deleteWhere { ConsultationDiagnoses.consultationId inList consultationIds }
-        // Newest first: a correction always comes after what it corrects and still points at it.
-        for (cid in consultationIds.sortedDescending()) Consultations.deleteWhere { Consultations.id eq cid }
-        PatientVersions.deleteWhere { PatientVersions.clinicId eq id }
-        // R-14: clinical data lives apart from Patients (same key, no foreign key); versions first, then the live rows.
-        PatientClinicalVersions.deleteWhere { PatientClinicalVersions.clinicId eq id }
-        PatientClinical.deleteWhere { PatientClinical.clinicId eq id }
-        Patients.deleteWhere { Patients.clinicId eq id }
-        Members.deleteWhere { Members.clinicId eq id }
-        // ponytail: if a sharing clinic stored a consultation with one of these branches, the foreign key fails here
-        // and the whole transaction rolls back (nothing lost, a 500). That record is another clinic's (R-12) and isn't
-        // rewritten; answer a clear conflict if clinics that share patients ever need to terminate one by one.
-        Branches.deleteWhere { Branches.clinicId eq id }
-        Clinics.deleteWhere { Clinics.id eq id }
-        ClinicExports.deleteWhere { ClinicExports.clinicId eq id } // R-33: the copy kept by the account purge, if any
-        eraseAccessLogOf(id)
+        eraseClinic(id)
         logAccess(by, id, "", AccessAction.DELETE)
         Termination.Done
     }
@@ -283,6 +257,43 @@ class ExportService(private val db: Database) {
                                       si la cadena de verificación estaba íntegra al exportar.
         """.trimIndent() + "\n"
     }
+}
+
+/**
+ * R-33: physically erases clinic [id] and every copy the server keeps of it: its records, team, branches, the export
+ * kept by the account purge and its access-log lines (relinking the chain, see [eraseAccessLogOf]). Runs in the
+ * caller's transaction, which logs the termination right after. [ExportService.terminate] calls it, and so does a
+ * restore of a backup older than the termination (C28), so the backup doesn't bring the clinic back.
+ */
+internal fun eraseClinic(id: Long) {
+    // R-44: certificates hang from consultations; annulments first, as they point at what they annul.
+    val certificateIds = RestCertificates.selectAll().where { RestCertificates.clinicId eq id }.map { it[RestCertificates.id] }
+    for (cid in certificateIds.sortedDescending()) RestCertificates.deleteWhere { RestCertificates.id eq cid }
+    // Prescriptions point at consultations and at each other: newest first, before the consultations.
+    val prescriptionIds = Prescriptions.selectAll().where { Prescriptions.clinicId eq id }.map { it[Prescriptions.id] }
+    for (pid in prescriptionIds.sortedDescending()) Prescriptions.deleteWhere { Prescriptions.id eq pid }
+    // R-15: consents too; scans first, then revocations before what they revoke.
+    val consentIds = Consents.selectAll().where { Consents.clinicId eq id }.map { it[Consents.id] }
+    ConsentAttachments.deleteWhere { ConsentAttachments.consentId inList consentIds }
+    for (cid in consentIds.sortedDescending()) Consents.deleteWhere { Consents.id eq cid }
+    val consultationIds = Consultations.selectAll().where { Consultations.clinicId eq id }.map { it[Consultations.id] }
+    ConsultationDiagnoses.deleteWhere { ConsultationDiagnoses.consultationId inList consultationIds }
+    // Newest first: a correction always comes after what it corrects and still points at it.
+    for (cid in consultationIds.sortedDescending()) Consultations.deleteWhere { Consultations.id eq cid }
+    PatientVersions.deleteWhere { PatientVersions.clinicId eq id }
+    // R-14: clinical data lives apart from Patients (same key, no foreign key); versions first, then the live rows.
+    PatientClinicalVersions.deleteWhere { PatientClinicalVersions.clinicId eq id }
+    PatientClinical.deleteWhere { PatientClinical.clinicId eq id }
+    Patients.deleteWhere { Patients.clinicId eq id }
+    Members.deleteWhere { Members.clinicId eq id }
+    // ponytail: if a sharing clinic stored a consultation with one of these branches, the foreign key fails here
+    // and the whole transaction rolls back (nothing lost, a 500; on restore, the restore fails and the database stays).
+    // That record is another clinic's (R-12) and isn't rewritten; answer a clear conflict if clinics that share
+    // patients ever need to terminate one by one.
+    Branches.deleteWhere { Branches.clinicId eq id }
+    Clinics.deleteWhere { Clinics.id eq id }
+    ClinicExports.deleteWhere { ClinicExports.clinicId eq id } // R-33: the copy kept by the account purge, if any
+    eraseAccessLogOf(id)
 }
 
 /**
