@@ -82,7 +82,7 @@ archivos.
 | [T11](T11-respaldos-cifrados.md) | Respaldos cifrados y probados | R-23 | P0 | T09 | ✅ |
 | [T12](T12-aviso-brechas.md) | Aviso de brechas a las clínicas en 2 días | R-25 | P0 | — | ✅ |
 | [T13](T13-contingencia-manual.md) | Procedimiento para cuando el sistema se cae | R-26 | P1 | — | ✅ |
-| [T14](T14-eliminacion-contacto.md) | Solicitud de eliminación: contacto sí, historia no | R-32 | P1 | T05 | ⬜ |
+| [T14](T14-eliminacion-contacto.md) | Solicitud de eliminación: contacto sí, historia no | R-32 | P1 | T05 | ✅ |
 | [T15](T15-exportar-clinica.md) | Exportar todo a la clínica al terminar el contrato | R-33 | P1 | T19 | ✅ |
 | [T16](T16-exportar-paciente.md) | Exportar los datos de un paciente (portabilidad) | R-41 | P2 | T15 | ✅ |
 | [T17](T17-pdf-historia.md) | PDF de la historia con «CONFIDENCIAL» | R-40 | P1 | T19 | ✅ |
@@ -97,6 +97,6 @@ archivos.
 | [T26](T26-datos-sucursal.md) | Tipología, RUES y permiso ACESS de cada sucursal | R-50 | P2 | — | ✅ |
 | [S01](S01-sync-bajar-datos.md) | Sincronización: bajar lo creado en el servidor | — | — | — | ✅ |
 | [S02](S02-sync-clinicas-miembro.md) | Sincronización: clínicas donde la cuenta es miembro | — | — | S01 | ✅ |
-| [S03](S03-historial-versiones.md) | Ver el historial de versiones de un paciente | R-12 | P1 | T14 | ⬜ |
+| [S03](S03-historial-versiones.md) | Ver el historial de versiones de un paciente | R-12 | P1 | T14 | ✅ |
 | [S04](S04-puerto-configurable.md) | Puerto del servidor configurable | — | — | — | ✅ |
-| [S05](S05-sync-registros-clinicos.md) | Sincronizar consultas y documentos clínicos | R-12 | — | T19, S02, T22, T23, T24 | ⬜ |
+| [S05](S05-sync-registros-clinicos.md) | Sincronizar consultas y documentos clínicos | R-12 | — | T19, S02, T22, T23, T24 | ✅ |
