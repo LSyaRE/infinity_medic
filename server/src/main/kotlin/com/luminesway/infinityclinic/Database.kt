@@ -132,7 +132,23 @@ object Patients : Table("patients") {
     val deletedAt = long("deleted_at").nullable()
     /** Starts at 1 and goes up on every edit; earlier versions are kept in [PatientVersions] (R-12). */
     val version = integer("version").default(1)
+    /** R-32: the latest [ErasureRequests] row's time, so lists carry it without a join. */
+    val contactErasedAt = long("contact_erased_at").nullable()
     override val primaryKey = PrimaryKey(clinicId, document)
+}
+
+/**
+ * R-32 (LOPDP art. 15): every data erasure request answered, who answered it ([requestedBy], the account that ran it)
+ * and when. Proof that it was handled; it holds no personal data beyond the document. No foreign keys, like the access
+ * log, so it survives a clinic's purge.
+ */
+object ErasureRequests : Table("erasure_requests") {
+    val id = long("id").autoIncrement()
+    val clinicId = long("clinic_id").index()
+    val document = varchar("document", 32)
+    val requestedBy = varchar("requested_by", 320)
+    val at = long("at")
+    override val primaryKey = PrimaryKey(id)
 }
 
 /**
@@ -386,6 +402,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
         SchemaUtils.create(RestCertificates, Prescriptions)
         SchemaUtils.create(Consents, ConsentAttachments)
+        SchemaUtils.create(ErasureRequests)
         val hadDocumentType = "document_type" in columnsOf("patients")
         // Patients from before branches keep an unknown (null) branch.
         addMissing(
@@ -396,7 +413,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
             "name_needs_review" to "BOOLEAN NOT NULL DEFAULT 0", "document_type" to "VARCHAR(16) NULL",
             "legally_incapable" to "BOOLEAN NOT NULL DEFAULT 0", "representative_name" to "VARCHAR(200) NULL",
             "representative_document" to "VARCHAR(32) NULL", "representative_relation" to "VARCHAR(80) NULL",
-            "representative_phone" to "VARCHAR(40) NULL",
+            "representative_phone" to "VARCHAR(40) NULL", "contact_erased_at" to "BIGINT NULL",
         )
         // R-02: a document from before types existed is a cédula if it passes the check; otherwise it stays null, to complete.
         if (!hadDocumentType) {

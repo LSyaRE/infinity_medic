@@ -35,14 +35,15 @@ enum class PatientSection(val title: StringResource, val description: StringReso
 /**
  * Selected patient: identity header plus one button per record section.
  * Without [showClinical] (R-21: reception and administration) the clinical sections aren't offered.
- * [onDownloadPdf] (R-40), [onExport] (R-41), [onToggleCatastrophic] and [onDelete] go in the ⋮ menu; null leaves the
- * option out.
+ * [onDownloadPdf] (R-40), [onExport] (R-41), [onToggleCatastrophic], [onEraseContact] and [onDelete] go in the ⋮
+ * menu; null leaves the option out.
  *
  * R-08: a catastrophic patient is headed by document ([PatientSummary.displayLabel]); the name only shows once
  * [nameShown], after the caller logged [onShowName] (R-22).
  *
  * @param onShowName called from the «Show name» button, offered while a catastrophic patient's name is hidden.
  * @param onToggleCatastrophic marks or unmarks the catastrophic disease; null for staff outside the health chain (R-21).
+ * @param onEraseContact the «Data erasure request» option (R-32), called before any confirmation; null for all but the administrator.
  */
 @Composable
 fun PatientOverview(
@@ -56,10 +57,11 @@ fun PatientOverview(
     nameShown: Boolean = false,
     onShowName: (() -> Unit)? = null,
     onToggleCatastrophic: (() -> Unit)? = null,
+    onEraseContact: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        PatientHeader(patient, onClose, onDelete, onExport, onDownloadPdf, nameShown, onShowName, onToggleCatastrophic)
+        PatientHeader(patient, onClose, onDelete, onExport, onDownloadPdf, nameShown, onShowName, onToggleCatastrophic, onEraseContact)
         Spacer(Modifier.height(24.dp))
         BoxWithConstraints {
             val columns = when {
@@ -91,6 +93,7 @@ private fun PatientHeader(
     nameShown: Boolean,
     onShowName: (() -> Unit)?,
     onToggleCatastrophic: (() -> Unit)?,
+    onEraseContact: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -150,6 +153,7 @@ private fun PatientHeader(
                 onToggleCatastrophic?.let {
                     MenuAction(if (patient.catastrophic) Res.string.patient_unmark_catastrophic else Res.string.patient_mark_catastrophic, onClick = it)
                 },
+                onEraseContact?.let { MenuAction(Res.string.patient_erase_contact, destructive = true, onClick = it) },
                 onDelete?.let { MenuAction(Res.string.patient_delete, destructive = true, onClick = it) },
             ),
         )

@@ -290,6 +290,7 @@
     <string name="access_action_export">Exported</string>
     <string name="access_action_print">Printed</string>
     <string name="access_action_reveal_name">Saw the name</string>
+    <string name="access_action_erase_contact">Erased the contact</string>
     <string name="action_more">More options</string>
     <string name="patient_export">Export patient data</string>
     <string name="patient_delete">Delete patient</string>
@@ -306,6 +307,12 @@
     <string name="patient_delete_body">They’ll no longer show in the lists or search of any branch. You can undo it right after.</string>
     <string name="patient_deleted">%1$s was deleted.</string>
     <string name="patient_delete_failed">The patient couldn’t be deleted. Check the connection and try again.</string>
+    <string name="patient_erase_contact">Data erasure request</string>
+    <string name="patient_erase_contact_title">Erase %1$s’s contact details?</string>
+    <string name="patient_erase_contact_body">Their phone, email, address and emergency contact are erased, from earlier versions too. This can’t be undone.\n\nTheir identification, legal representative and clinical history stay: the law requires keeping them (LOPDP art. 18), so the request doesn’t reach them.\n\nThe request is recorded in the access log.</string>
+    <string name="patient_erase_contact_confirm">Erase contact</string>
+    <string name="patient_contact_erased">%1$s’s contact details were erased.</string>
+    <string name="patient_erase_contact_failed">The contact couldn’t be erased. Check the connection and try again.</string>
     <string name="patient_restore_failed">The patient couldn’t be restored. Check the connection and try again.</string>
     <string name="clinic_manage">Manage clinics</string>
     <string name="account_menu_of">My account: %1$s</string>

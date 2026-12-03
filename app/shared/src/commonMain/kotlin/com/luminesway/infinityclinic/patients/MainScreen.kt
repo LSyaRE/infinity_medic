@@ -99,6 +99,7 @@ fun MainScreen(
     // Waiting for their delete confirmation.
     var clinicToDelete by remember { mutableStateOf<Clinic?>(null) }
     var patientToDelete by remember { mutableStateOf<PatientSummary?>(null) }
+    var patientToErase by remember { mutableStateOf<PatientSummary?>(null) }
     val clinicApi = remember { ClinicApi() }
     // null = the Clínicas list; id 0 = new clinic page, otherwise editing that clinic.
     var clinicDraft by remember { mutableStateOf<Clinic?>(null) }
@@ -234,6 +235,19 @@ fun MainScreen(
             }
             ApiResult.SessionExpired -> sessionExpired()
             else -> notify(getString(Res.string.patient_catastrophic_failed))
+        }
+    }
+
+    // R-32: a data erasure request; the server erases the contact everywhere and logs it (R-22).
+    fun eraseContact(p: PatientSummary) = scope.launch {
+        when (val result = api.eraseContact(session.token, p.clinicId, p.document)) {
+            is ApiResult.Ok -> {
+                patients = patients.map { if (it.clinicId == p.clinicId && it.document == p.document) result.value else it }
+                if (selectedPatient?.document == p.document) selectedPatient = result.value
+                notify(getString(Res.string.patient_contact_erased, p.displayLabel))
+            }
+            ApiResult.SessionExpired -> sessionExpired()
+            else -> notify(getString(Res.string.patient_erase_contact_failed))
         }
     }
 
@@ -502,6 +516,7 @@ fun MainScreen(
                         nameShown = nameShownFor == patient.document,
                         onShowName = { revealName(patient) },
                         onToggleCatastrophic = if (clinic.myStaffType.seesClinical) ({ toggleCatastrophic(patient) }) else null,
+                        onEraseContact = if (clinic.isAdmin && patient.clinicId == clinic.id) ({ patientToErase = patient }) else null,
                     )
                 }
             }
@@ -532,6 +547,15 @@ fun MainScreen(
                 confirmLabel = stringResource(Res.string.action_delete),
                 onDismiss = { patientToDelete = null },
                 onConfirm = { patientToDelete = null; deletePatient(target) },
+            )
+        }
+        patientToErase?.let { target ->
+            ConfirmDialog(
+                title = stringResource(Res.string.patient_erase_contact_title, target.displayLabel),
+                body = stringResource(Res.string.patient_erase_contact_body),
+                confirmLabel = stringResource(Res.string.patient_erase_contact_confirm),
+                onDismiss = { patientToErase = null },
+                onConfirm = { patientToErase = null; eraseContact(target) },
             )
         }
         if (closingAccount) {

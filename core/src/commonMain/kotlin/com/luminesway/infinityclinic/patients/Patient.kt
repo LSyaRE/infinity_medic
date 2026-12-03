@@ -36,6 +36,8 @@ const val MAX_NAME_PART = 60
  * who signs for them (AM 5316). Identification data, not clinical: it stays in [withoutClinical].
  *
  * R-08: a [catastrophic] (or rare) disease patient is shown by [document] instead of name: see [displayLabel].
+ *
+ * R-32: [contactErasedAt] is when the patient last had their contact erased on request (see [CONTACT_FIELDS]).
  */
 @Serializable
 data class PatientSummary(
@@ -73,6 +75,12 @@ data class PatientSummary(
      * hide the name too. The document they see in its place already tells as much.
      */
     val catastrophic: Boolean = false,
+    /**
+     * R-32: when (epoch millis) the patient's latest erasure request removed their contact, by this server's clock;
+     * null if never. Filled in by the server, never stored from what an app sends. Sync uses it so a copy made before
+     * the request doesn't bring the contact back.
+     */
+    val contactErasedAt: Long? = null,
 ) {
     /** "Torres Pérez Ana María": the cédula's order. What lists show and search looks in. */
     val fullName: String
@@ -97,6 +105,10 @@ data class PatientSummary(
 
     /** R-21: without blood type, allergies, conditions and medications: what staff outside the health chain gets. Keeps [catastrophic] (R-08). */
     fun withoutClinical(): PatientSummary = copy(bloodType = null, allergies = null, conditions = null, medications = null)
+
+    /** R-32: without the [CONTACT_FIELDS], what an erasure request leaves. */
+    fun withoutContact(): PatientSummary =
+        copy(phone = null, email = null, address = null, emergencyName = null, emergencyRelation = null, emergencyPhone = null)
 
     /** Whether any clinical field (see [withoutClinical]) is filled in. */
     val hasClinical: Boolean get() = this != withoutClinical()
@@ -126,6 +138,13 @@ data class PatientSummary(
         )
     }
 }
+
+/**
+ * R-32 (LOPDP arts. 15 and 18): the JSON names of the patient's contact data, what a data erasure request removes.
+ * Identification, the legal representative (R-06: who signs for a minor) and clinical data stay: the law requires
+ * them. There is no marketing data to remove.
+ */
+val CONTACT_FIELDS = listOf("phone", "email", "address", "emergencyName", "emergencyRelation", "emergencyPhone")
 
 /** Completed years from [birth] to [date]: one less if that year's birthday hasn't arrived yet. */
 fun completedYears(birth: LocalDate, date: LocalDate): Int {

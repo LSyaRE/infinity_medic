@@ -62,6 +62,14 @@ class PatientApi(
         client.post("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/reveal-name") { bearerAuth(token) }
     }
 
+    /**
+     * R-32: answers the patient's data erasure request: the server erases their contact, also from old versions, keeps
+     * identification and clinical data, and logs it (R-22). Administrator only (otherwise [ApiResult.Rejected]); not undoable.
+     */
+    suspend fun eraseContact(token: String, clinicId: Long, document: String): ApiResult<PatientSummary> = apiCall {
+        client.post("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/erase-contact") { bearerAuth(token) }
+    }
+
     suspend fun restore(token: String, clinicId: Long, document: String): ApiResult<PatientSummary> = apiCall {
         client.post("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/restore") { bearerAuth(token) }
     }
