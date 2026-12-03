@@ -11,6 +11,7 @@ import com.luminesway.infinityclinic.PatientClinicalVersions
 import com.luminesway.infinityclinic.PatientVersions
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.RestCertificates
+import com.luminesway.infinityclinic.Prescriptions
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.audit.accessLogOf
@@ -18,6 +19,7 @@ import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.consultations.toConsultations
 import com.luminesway.infinityclinic.consultations.toRestCertificates
+import com.luminesway.infinityclinic.consultations.toPrescriptions
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.patients.today
@@ -82,6 +84,7 @@ class ExportService(private val db: Database) {
             "versiones-clinicas.json" to json.encodeToString(clinicalVersions),
             "consultas.json" to json.encodeToString(consultations),
             "certificados-reposo.json" to json.encodeToString(exportedRestCertificates(id)),
+            "recetas.json" to json.encodeToString(exportedPrescriptions(id)),
             "bitacora.json" to json.encodeToString(accessLogOf(db, id)),
         )
     }
@@ -99,6 +102,9 @@ class ExportService(private val db: Database) {
         // R-44: certificates hang from consultations; annulments first, as they point at what they annul.
         val certificateIds = RestCertificates.selectAll().where { RestCertificates.clinicId eq id }.map { it[RestCertificates.id] }
         for (cid in certificateIds.sortedDescending()) RestCertificates.deleteWhere { RestCertificates.id eq cid }
+        // Prescriptions point at consultations and at each other: newest first, before the consultations.
+        val prescriptionIds = Prescriptions.selectAll().where { Prescriptions.clinicId eq id }.map { it[Prescriptions.id] }
+        for (pid in prescriptionIds.sortedDescending()) Prescriptions.deleteWhere { Prescriptions.id eq pid }
         val consultationIds = Consultations.selectAll().where { Consultations.clinicId eq id }.map { it[Consultations.id] }
         ConsultationDiagnoses.deleteWhere { ConsultationDiagnoses.consultationId inList consultationIds }
         // Newest first: a correction always comes after what it corrects and still points at it.
@@ -144,6 +150,7 @@ class ExportService(private val db: Database) {
                 exportedPatients(id, document).single(), exportedVersions(id, document),
                 exportedClinicalVersions(id, document), exportedConsultations(id, document), now,
                 exportedRestCertificates(id, document),
+                exportedPrescriptions(id, document),
             )
         }
 
@@ -189,6 +196,12 @@ class ExportService(private val db: Database) {
             .orderBy(RestCertificates.id, SortOrder.ASC).toList(),
     )
 
+    private fun exportedPrescriptions(clinicId: Long, document: String? = null) = toPrescriptions(
+        Prescriptions.selectAll().where { Prescriptions.clinicId eq clinicId }
+            .apply { document?.let { d -> andWhere { Prescriptions.document eq d } } }
+            .orderBy(Prescriptions.id, SortOrder.ASC).toList(),
+    )
+
     private fun zip(vararg files: Pair<String, String>): ByteArray = ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use { zip ->
             for ((name, text) in files) {
@@ -227,6 +240,9 @@ class ExportService(private val db: Database) {
             certificados-reposo.json  Certificados de reposo emitidos, con su consulta (consultationId) y diagnóstico
                                       CIE-10. Anular uno es emitir otro cuyo replacesId apunta al anulado, que sigue
                                       aquí con replacedById.
+            recetas.json              Recetas de cada consulta (consultationId), con sus medicamentos (items). Una
+                                      anulación (status ANULADA) o una receta que reemplaza a otra apunta a ella con
+                                      replacesId; la original sigue aquí y su replacedById apunta a esa.
             bitacora.json             Bitácora de accesos: quién abrió o cambió qué historia y cuándo. "intact" indica
                                       si la cadena de verificación estaba íntegra al exportar.
         """.trimIndent() + "\n"

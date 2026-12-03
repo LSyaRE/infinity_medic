@@ -37,6 +37,7 @@ import kotlin.time.Clock
  * R-44: the ⋮ of a consultation with diagnoses issues a rest certificate, if [clinic]'s staff type may; the limit uses
  * [specialty] (the signed-in profile's) and the typology of the branch where it took place. Certificates are listed
  * under their consultation.
+ * Each consultation lists its prescriptions ([PrescriptionSection], R-43); [canPrescribe] staff may issue them.
  */
 @Composable
 fun ConsultationsScreen(
@@ -47,6 +48,7 @@ fun ConsultationsScreen(
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
+    canPrescribe: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val clinicId = clinic.id
@@ -57,6 +59,8 @@ fun ConsultationsScreen(
     var certifying by remember { mutableStateOf<Pair<Consultation, RestCertificate?>?>(null) }
     fun typologyOf(c: Consultation) = clinic.branches.firstOrNull { it.id == c.branchId }?.typology
     fun limitFor(c: Consultation) = maxRestDays(clinic.myStaffType, specialty, typologyOf(c))
+    val prescriptionApi = remember { PrescriptionApi() }
+    var prescriptions by remember { mutableStateOf(emptyList<Prescription>()) }
     val scope = rememberCoroutineScope()
     var consultations by remember { mutableStateOf<List<Consultation>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -68,7 +72,10 @@ fun ConsultationsScreen(
     LaunchedEffect(clinicId, document, reload) {
         failed = false
         when (val result = api.list(token, clinicId, document)) {
-            is ApiResult.Ok -> consultations = result.value
+            is ApiResult.Ok -> {
+                consultations = result.value
+                (prescriptionApi.list(token, clinicId, document) as? ApiResult.Ok)?.let { prescriptions = it.value }
+            }
             ApiResult.SessionExpired -> onSessionExpired()
             else -> failed = true
         }
@@ -122,6 +129,10 @@ fun ConsultationsScreen(
                                 onReplace = if (cert.replacedById == null) ({ certifying = chain.first { it.id == cert.consultationId } to cert }) else null,
                             )
                         }
+                        PrescriptionSection(
+                            token, clinicId, document, prescriptions, chain.map { it.id }.toSet(), current.id,
+                            current.diagnoses.isNotEmpty(), canPrescribe, snackbar, onChanged = { reload++ }, onSessionExpired,
+                        )
                     }
                 }
             }
@@ -400,7 +411,7 @@ private fun DiagnosisRow(dx: Diagnosis, onKindChange: (DiagnosisKind) -> Unit, o
 }
 
 @Composable
-private fun Field(
+internal fun Field(
     value: String,
     onValueChange: (String) -> Unit,
     label: StringResource,

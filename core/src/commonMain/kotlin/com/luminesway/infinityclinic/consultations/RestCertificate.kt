@@ -64,7 +64,7 @@ enum class RestCertificateError {
  * - [hospitalized] in a day hospital (surgery): 15. In a hospital: 30. Both renewable with a new certificate.
  */
 fun maxRestDays(staffType: StaffType, specialty: String?, typology: Typology?, hospitalized: Boolean = false): Int? = when {
-    staffType !in ISSUERS -> null
+    !staffType.prescribes -> null // the same professions that prescribe (LOS art. 168)
     staffType == StaffType.OBSTETRICIA -> 3
     hospitalized && typology in HOSPITALS -> 30
     hospitalized && typology == Typology.DAY_HOSPITAL -> 15
@@ -72,7 +72,6 @@ fun maxRestDays(staffType: StaffType, specialty: String?, typology: Typology?, h
     else -> 3
 }
 
-private val ISSUERS = setOf(StaffType.MEDICINA, StaffType.ODONTOLOGIA, StaffType.OBSTETRICIA)
 private val HOSPITALS = setOf(Typology.BASIC_HOSPITAL, Typology.GENERAL_HOSPITAL, Typology.SPECIALIZED_HOSPITAL, Typology.SPECIALTIES_HOSPITAL)
 
 /**

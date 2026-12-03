@@ -1,0 +1,267 @@
+package com.luminesway.infinityclinic.consultations
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.confidentialFileName
+import com.luminesway.infinityclinic.rememberFileSaver
+import com.luminesway.infinityclinic.sync.displayTime
+import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.LoadingButton
+import com.luminesway.infinityclinic.ui.MenuAction
+import com.luminesway.infinityclinic.ui.OverflowMenu
+import demo1.app.shared.generated.resources.*
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * The prescriptions (R-43) written in one consultation, below its card. Anyone who sees clinical data sees them and
+ * downloads their PDF; only [canPrescribe] staff (LOS art. 168) issue, reissue or void them. R-12: nothing is edited;
+ * a voided or replaced prescription stays, marked. R-46: nothing here sends it to the patient.
+ *
+ * @param prescriptions every prescription of the patient; the section keeps those of [consultationIds].
+ * @param consultationIds the versions of the consultation; new prescriptions hang from [currentId].
+ * @param hasDiagnosis whether [currentId] has a CIE‑10 diagnosis, which a controlled prescription needs.
+ * @param onChanged runs after one is issued or voided, to reload the list.
+ */
+@Composable
+internal fun PrescriptionSection(
+    token: String,
+    clinicId: Long,
+    document: String,
+    prescriptions: List<Prescription>,
+    consultationIds: Set<Long>,
+    currentId: Long,
+    hasDiagnosis: Boolean,
+    canPrescribe: Boolean,
+    snackbar: SnackbarHostState,
+    onChanged: () -> Unit,
+    onSessionExpired: () -> Unit,
+) {
+    val api = remember { PrescriptionApi() }
+    val scope = rememberCoroutineScope()
+    var draft by remember { mutableStateOf<PrescriptionDraft?>(null) }
+    var voiding by remember { mutableStateOf<Prescription?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val shown = prescriptions.filter { it.status == PrescriptionStatus.EMITIDA && it.consultationId in consultationIds }
+    if (shown.isEmpty() && !canPrescribe) return
+
+    suspend fun notify(text: StringResource) {
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar(getString(text), withDismissAction = true)
+    }
+    val savePdf = rememberFileSaver { saved -> if (saved) scope.launch { notify(Res.string.prescription_pdf_saved) } }
+    fun send(p: Prescription, done: StringResource) {
+        saving = true
+        scope.launch {
+            val result = api.create(token, clinicId, document, p)
+            saving = false
+            when (result) {
+                is ApiResult.Ok -> { draft = null; voiding = null; onChanged(); notify(done) }
+                ApiResult.Conflict -> { draft = null; voiding = null; onChanged(); notify(Res.string.prescription_already_replaced) }
+                ApiResult.SessionExpired -> { draft = null; voiding = null; onSessionExpired() }
+                ApiResult.Rejected, ApiResult.Failed -> notify(Res.string.prescription_save_failed)
+            }
+        }
+    }
+
+    Column(Modifier.padding(start = 24.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(Res.string.prescriptions_title), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            if (canPrescribe) TextButton(onClick = { draft = PrescriptionDraft(currentId) }) { Text(stringResource(Res.string.prescription_new)) }
+        }
+        shown.forEach { p ->
+            val newer = prescriptions.firstOrNull { it.id == p.replacedById }
+            PrescriptionCard(
+                p, newer,
+                actions = listOfNotNull(
+                    MenuAction(Res.string.prescription_download_pdf) {
+                        scope.launch {
+                            when (val result = api.pdf(token, clinicId, document, p.id)) {
+                                is ApiResult.Ok -> savePdf(result.value, confidentialFileName("receta"))
+                                ApiResult.SessionExpired -> onSessionExpired()
+                                else -> notify(Res.string.prescription_pdf_failed)
+                            }
+                        }
+                    },
+                    if (canPrescribe && newer == null) MenuAction(Res.string.prescription_replace) { draft = PrescriptionDraft.of(p, currentId) } else null,
+                    if (canPrescribe && newer == null) MenuAction(Res.string.prescription_void, destructive = true) { voiding = p } else null,
+                ),
+            )
+        }
+    }
+
+    draft?.let { initial ->
+        PrescriptionDialog(initial, hasDiagnosis, saving, onDismiss = { draft = null }, onSave = { send(it, Res.string.prescription_issued) })
+    }
+    voiding?.let { p ->
+        ConfirmDialog(
+            title = stringResource(Res.string.prescription_void_title),
+            body = stringResource(Res.string.prescription_void_body),
+            confirmLabel = stringResource(Res.string.prescription_void),
+            onDismiss = { voiding = null },
+            onConfirm = { send(Prescription(p.consultationId, status = PrescriptionStatus.ANULADA, replacesId = p.id), Res.string.prescription_voided_done) },
+        )
+    }
+}
+
+/** One issued prescription; [newer] is the record that voided or replaced it, if any (R-12). */
+@Composable
+private fun PrescriptionCard(p: Prescription, newer: Prescription?, actions: List<MenuAction>) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = if (newer == null) colors.surfaceContainerLowest else colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(Res.string.prescription_meta, p.id, p.authorName ?: p.authorEmail, displayTime(p.issuedAt)), style = typography.bodySmall, color = colors.onSurfaceVariant)
+                if (p.controlled) Text(stringResource(Res.string.prescription_controlled), style = typography.labelMedium, color = colors.tertiary)
+                newer?.let {
+                    Text(
+                        if (it.status == PrescriptionStatus.ANULADA) stringResource(Res.string.prescription_voided, displayTime(it.issuedAt))
+                        else stringResource(Res.string.prescription_replaced, displayTime(it.issuedAt), it.id),
+                        style = typography.labelMedium, color = colors.error,
+                    )
+                }
+                // LOS art. 7 g: the generic name first.
+                p.items.forEach { i ->
+                    Text(
+                        stringResource(
+                            Res.string.prescription_item_line,
+                            listOfNotNull(i.genericName, i.brandName?.let { "($it)" }, i.concentration, i.form).joinToString(" "),
+                            i.dose, i.frequency, i.route, i.durationDays, i.quantity,
+                        ),
+                        style = typography.bodyMedium,
+                    )
+                }
+            }
+            OverflowMenu(actions)
+        }
+    }
+}
+
+/** The form's texts, kept as typed; [toPrescription] turns them into what is sent. */
+internal data class ItemDraft(
+    val generic: String = "", val brand: String = "", val concentration: String = "", val form: String = "",
+    val route: String = "", val quantity: String = "", val dose: String = "", val frequency: String = "", val days: String = "",
+)
+
+/** A new prescription, or the reissue of [replaces] in consultation [consultationId]. */
+internal data class PrescriptionDraft(
+    val consultationId: Long,
+    val controlled: Boolean = false,
+    val items: List<ItemDraft> = listOf(ItemDraft()),
+    val replaces: Long? = null,
+) {
+    /** Cleaned; days that aren't a number become 0, which [validate] rejects. */
+    fun toPrescription() = Prescription(
+        consultationId,
+        items.map {
+            PrescriptionItem(
+                it.generic, it.brand, it.concentration, it.form, it.route, it.quantity, it.dose, it.frequency,
+                it.days.trim().toIntOrNull() ?: 0,
+            )
+        },
+        controlled, replacesId = replaces,
+    ).cleaned()
+
+    companion object {
+        fun of(p: Prescription, consultationId: Long) = PrescriptionDraft(
+            consultationId, p.controlled, replaces = p.id,
+            items = p.items.map {
+                ItemDraft(it.genericName, it.brandName.orEmpty(), it.concentration, it.form, it.route, it.quantity, it.dose, it.frequency, it.durationDays.toString())
+            },
+        )
+    }
+}
+
+private val PrescriptionError.message get() = when (this) {
+    PrescriptionError.NO_ITEMS -> Res.string.prescription_error_no_items
+    PrescriptionError.ITEM_INCOMPLETE -> Res.string.prescription_error_incomplete
+    PrescriptionError.DURATION_INVALID -> Res.string.prescription_error_duration
+    PrescriptionError.CONTROLLED_ONE_ITEM -> Res.string.prescription_error_one_item
+    PrescriptionError.CONTROLLED_OVER_90_DAYS -> Res.string.prescription_error_90_days
+    PrescriptionError.ORIGINAL_REQUIRED -> Res.string.prescription_save_failed
+}
+
+/** Issue or reissue form; [onSave] gets it cleaned and valid. Errors show after the first try. */
+@Composable
+private fun PrescriptionDialog(
+    initial: PrescriptionDraft,
+    hasDiagnosis: Boolean,
+    saving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (Prescription) -> Unit,
+) {
+    var d by remember { mutableStateOf(initial) }
+    var attempted by remember { mutableStateOf(false) }
+    val errors = d.toPrescription().validate().map { it.message } +
+        listOfNotNull(Res.string.prescription_error_diagnosis.takeIf { d.controlled && !hasDiagnosis })
+    fun setItem(index: Int, item: ItemDraft) { d = d.copy(items = d.items.toMutableList().also { it[index] = item }) }
+
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(if (initial.replaces == null) Res.string.prescription_new else Res.string.prescription_replace_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (initial.replaces != null) {
+                    Text(stringResource(Res.string.prescription_replace_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(d.controlled, { d = d.copy(controlled = it) })
+                    Text(stringResource(Res.string.prescription_controlled))
+                }
+                if (d.controlled) {
+                    Text(stringResource(Res.string.prescription_controlled_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                d.items.forEachIndexed { index, item ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                        Text(stringResource(Res.string.prescription_item, index + 1), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        if (d.items.size > 1) {
+                            IconButton(onClick = { d = d.copy(items = d.items.filterIndexed { i, _ -> i != index }) }) {
+                                Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.prescription_remove_item))
+                            }
+                        }
+                    }
+                    Field(item.generic, { setItem(index, item.copy(generic = it)) }, Res.string.prescription_generic)
+                    Field(item.brand, { setItem(index, item.copy(brand = it)) }, Res.string.prescription_brand)
+                    Field(item.concentration, { setItem(index, item.copy(concentration = it)) }, Res.string.prescription_concentration)
+                    Field(item.form, { setItem(index, item.copy(form = it)) }, Res.string.prescription_form)
+                    Field(item.route, { setItem(index, item.copy(route = it)) }, Res.string.prescription_route)
+                    Field(item.dose, { setItem(index, item.copy(dose = it)) }, Res.string.prescription_dose)
+                    Field(item.frequency, { setItem(index, item.copy(frequency = it)) }, Res.string.prescription_frequency)
+                    Field(item.days, { setItem(index, item.copy(days = it)) }, Res.string.prescription_days, keyboardType = KeyboardType.Number)
+                    Field(item.quantity, { setItem(index, item.copy(quantity = it)) }, Res.string.prescription_quantity)
+                }
+                if (!d.controlled) {
+                    TextButton(onClick = { d = d.copy(items = d.items + ItemDraft()) }) { Text(stringResource(Res.string.prescription_add_item)) }
+                }
+                if (attempted) errors.distinct().forEach {
+                    Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            LoadingButton(stringResource(Res.string.prescription_issue), loading = saving, onClick = {
+                attempted = true
+                if (errors.isEmpty()) onSave(d.toPrescription())
+            })
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
+    )
+}

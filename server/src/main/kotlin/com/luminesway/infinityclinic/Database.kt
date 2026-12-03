@@ -251,6 +251,28 @@ object RestCertificates : Table("rest_certificates") {
     }
 }
 
+/**
+ * R-43: prescriptions, each tied to the consultation it was written in. R-12: insert-only, like [Consultations]; voiding
+ * or reissuing is a new row whose [replacesId] points at the original (unique: a prescription is replaced once).
+ */
+object Prescriptions : Table("prescriptions") {
+    val id = long("id").autoIncrement()
+    val clinicId = long("clinic_id").references(Clinics.id)
+    val document = varchar("document", 32)
+    val consultationId = long("consultation_id").references(Consultations.id)
+    val authorEmail = varchar("author_email", 320) // R-11: from the token
+    val issuedAt = long("issued_at") // server clock
+    val status = varchar("status", 16) // PrescriptionStatus name
+    val controlled = bool("controlled")
+    val items = text("items") // List<PrescriptionItem> JSON
+    val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
+    override val primaryKey = PrimaryKey(id)
+
+    init {
+        index(false, clinicId, document)
+    }
+}
+
 /** R-25: breach notices from the operator to the clinics they affect (see core Incident). */
 object Incidents : Table("incidents") {
     val id = long("id").autoIncrement()
@@ -317,7 +339,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         val patientColumns = columnsOf("patients")
         if (patientColumns.isNotEmpty() && "clinic_id" !in patientColumns) exec("ALTER TABLE patients RENAME TO patients_before_clinics")
         SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
-        SchemaUtils.create(RestCertificates)
+        SchemaUtils.create(RestCertificates, Prescriptions)
         val hadDocumentType = "document_type" in columnsOf("patients")
         // Patients from before branches keep an unknown (null) branch.
         addMissing(
