@@ -348,4 +348,6 @@
     <string name="password_show">Mostrar contraseña</string>
     <string name="password_hide">Ocultar contraseña</string>
     <string name="discard_profile_body">Lo que cambiaste en tu perfil no se guardará.</string>
+    <string name="incident_label">Aviso de seguridad de Infinity Clinic</string>
+    <string name="incident_ack">Entendido</string>
 </resources>
