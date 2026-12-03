@@ -39,6 +39,49 @@ import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
+/**
+ * R-32: the contact part of [PatientService.eraseContact]: clears [document]'s contact ([CONTACT_FIELDS]) in
+ * [clinicId] from the live row and from every [PatientVersions] row, and marks it erased at [at]. Idempotent, and does
+ * nothing if there is no such patient. Call it inside a transaction.
+ */
+internal fun clearContact(clinicId: Long, document: String, at: Long) {
+    Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) {
+        for (column in listOf(phone, email, address, emergencyName, emergencyRelation, emergencyPhone)) it[column] = null
+        it[contactErasedAt] = at
+    }
+    val versions = { (PatientVersions.clinicId eq clinicId) and (PatientVersions.document eq document) }
+    for (row in PatientVersions.selectAll().where(versions).toList()) {
+        val data = JsonObject(Json.parseToJsonElement(row[PatientVersions.data]).jsonObject - CONTACT_FIELDS.toSet())
+        PatientVersions.update({ versions() and (PatientVersions.version eq row[PatientVersions.version]) }) {
+            it[PatientVersions.data] = data.toString()
+        }
+    }
+}
+
+/**
+ * R-32, R-23: after a backup is restored, answers again every erasure request in [requests] (rows of
+ * [ErasureRequests] read from the database being replaced), so a backup taken before a request doesn't bring the
+ * contact back. Requests missing from [db] are copied into it, so the next restore carries them too. Nothing is added
+ * to the access log: the copied request is the proof (R-22).
+ */
+internal fun reapplyErasures(db: Database, requests: List<ResultRow>) = transaction(db) {
+    for (r in requests.sortedBy { it[ErasureRequests.at] }) {
+        val clinicId = r[ErasureRequests.clinicId]
+        val document = r[ErasureRequests.document]
+        val at = r[ErasureRequests.at]
+        val known = ErasureRequests.selectAll().where {
+            (ErasureRequests.clinicId eq clinicId) and (ErasureRequests.document eq document) and (ErasureRequests.at eq at)
+        }.any()
+        if (!known) ErasureRequests.insert {
+            it[ErasureRequests.clinicId] = clinicId
+            it[ErasureRequests.document] = document
+            it[requestedBy] = r[ErasureRequests.requestedBy]
+            it[ErasureRequests.at] = at
+        }
+        clearContact(clinicId, document, at)
+    }
+}
+
 class PatientService(private val db: Database) {
 
     /**
@@ -192,17 +235,7 @@ class PatientService(private val db: Database) {
     fun eraseContact(clinicId: Long, document: String, by: String): PatientSummary? = transaction(db) {
         live(listOf(clinicId), document) ?: return@transaction null
         val now = System.currentTimeMillis()
-        Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) {
-            for (column in listOf(phone, email, address, emergencyName, emergencyRelation, emergencyPhone)) it[column] = null
-            it[contactErasedAt] = now
-        }
-        val versions = { (PatientVersions.clinicId eq clinicId) and (PatientVersions.document eq document) }
-        for (row in PatientVersions.selectAll().where(versions).toList()) {
-            val data = JsonObject(Json.parseToJsonElement(row[PatientVersions.data]).jsonObject - CONTACT_FIELDS.toSet())
-            PatientVersions.update({ versions() and (PatientVersions.version eq row[PatientVersions.version]) }) {
-                it[PatientVersions.data] = data.toString()
-            }
-        }
+        clearContact(clinicId, document, now)
         ErasureRequests.insert {
             it[ErasureRequests.clinicId] = clinicId
             it[ErasureRequests.document] = document

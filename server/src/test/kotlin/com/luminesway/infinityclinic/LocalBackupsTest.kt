@@ -1,6 +1,8 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.patients.PatientService
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.io.File
@@ -45,6 +47,25 @@ class LocalBackupsTest {
         restorer.applyPendingRestore()
         assertEquals(listOf("0102030405"), documents(other))
         assertTrue(restorer.names().any { it.startsWith("before-restore-") }) // what was there is kept
+    }
+
+    @Test
+    fun restoringAnOlderBackupKeepsTheContactErased() { // R-32
+        val source = File(root, "erased.db").path
+        addPatient(source, "0102030405")
+        val db = connectDatabase(source, key)
+        transaction(db) { Patients.update { it[phone] = "0991234567"; it[email] = "ana@correo.ec" } }
+        val backups = LocalBackups(source, key, dir)
+        val before = backups.backUp().file!!
+        val clinic = transaction(db) { Patients.selectAll().single()[Patients.clinicId] }
+        assertTrue(PatientService(db).eraseContact(clinic, "0102030405", "a@b.c") != null)
+
+        backups.restoreOnNextStart(before)
+        backups.applyPendingRestore()
+        val row = transaction(connectDatabase(source, key)) { Patients.selectAll().single() }
+        assertEquals(null to null, row[Patients.phone] to row[Patients.email])
+        assertTrue(row[Patients.contactErasedAt] != null)
+        assertEquals(1L, transaction(connectDatabase(source, key)) { ErasureRequests.selectAll().count() }) // carried over
     }
 
     @Test

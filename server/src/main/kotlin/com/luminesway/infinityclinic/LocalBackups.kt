@@ -2,6 +2,9 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.backup.BackupStatus
 import com.luminesway.infinityclinic.backup.Backups
+import com.luminesway.infinityclinic.patients.reapplyErasures
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -18,7 +21,7 @@ import java.time.format.DateTimeFormatter
  * before it counts: a temporary copy is opened with the key, must pass `PRAGMA integrity_check` and hold as many
  * patients as the database. Only the newest [KEEP] are kept; they are copies of the same database, not records,
  * so dropping old ones doesn't touch R-30. The current database, kept before a restore, is `before-restore-*.db.enc`
- * and is never dropped.
+ * and is never dropped. A restore doesn't undo an erasure request (R-32): see [applyPendingRestore].
  */
 class LocalBackups(private val dbPath: String, private val key: String, private val dir: File) : Backups {
     private val statusFile = File(dir, "last.txt")
@@ -55,7 +58,13 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
 
     /**
      * Applies the restore asked for with [restoreOnNextStart], if any. Call it on start, before the database opens.
-     * The current database is copied aside first; if the restored copy doesn't open with the key, it is put back.
+     * The current database is copied aside first. The backup is restored into a temporary file, and only once it
+     * opens with the key does it replace the database, so a failure leaves the database as it was.
+     *
+     * R-32: every erasure request of the current database is answered again in the restored copy before it goes in
+     * (see [reapplyErasures]), so a backup older than a request doesn't bring the contact back. The backups themselves
+     * aren't changed: one taken before a request keeps the contact until it is dropped (only the newest [KEEP] stay),
+     * and so does a `before-restore-*` copy taken before a request, which is never dropped.
      */
     fun applyPendingRestore() {
         val name = pendingFile.takeIf { it.exists() }?.readText()?.trim() ?: return
@@ -63,16 +72,20 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         val backup = File(dir, name).takeIf { it.isFile } ?: return
         val db = File(dbPath)
         val current = File(dir, "before-restore-${STAMP.format(LocalDateTime.now())}$SUFFIX")
+        // Read before anything changes: if the current database can't be read, the restore stops here.
+        val erasures = if (db.exists()) transaction(connectDatabase(dbPath, key)) { ErasureRequests.selectAll().toList() } else emptyList()
         if (db.exists()) {
             open(dbPath).use { it.patients() } // rolls back a hot journal left by a crash, so the copy is whole
             db.copyTo(current)
         }
+        val restored = File(dir, "$name.restoring").apply { delete() }
         try {
-            backup.copyTo(db, overwrite = true)
-            open(dbPath).use { it.patients() }
-        } catch (e: Exception) {
-            if (current.exists()) current.copyTo(db, overwrite = true)
-            throw e
+            backup.copyTo(restored)
+            reapplyErasures(connectDatabase(restored.path, key), erasures)
+            open(restored.path).use { it.patients() }
+            Files.move(restored.toPath(), db.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            restored.delete()
         }
     }
 
