@@ -63,7 +63,10 @@ class AuthService(private val db: Database) {
 
     fun profile(email: String): Profile = transaction(db) {
         val r = Users.selectAll().where { Users.email eq email }.single()
-        Profile(email, r[Users.name].orEmpty(), r[Users.phone], r[Users.title], r[Users.license], r[Users.photo])
+        Profile(
+            email, r[Users.name].orEmpty(), r[Users.phone], r[Users.title], r[Users.acessRegistration], r[Users.photo],
+            r[Users.cedula], r[Users.profession]?.let { p -> Profession.entries.find { it.name == p } }, r[Users.specialty],
+        )
     }
 
     /** Saves [p] (already validated) as [email]'s profile; the e-mail itself can't change: it is the sign-in. */
@@ -74,8 +77,11 @@ class AuthService(private val db: Database) {
                 it[name] = clean.name.ifEmpty { null }
                 it[phone] = clean.phone
                 it[title] = clean.title
-                it[license] = clean.license
+                it[acessRegistration] = clean.acessRegistration
                 it[photo] = clean.photo
+                it[cedula] = clean.cedula
+                it[profession] = clean.profession?.name
+                it[specialty] = clean.specialty
             }
         }
         return profile(email)

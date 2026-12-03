@@ -85,6 +85,7 @@ fun ProfileScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileForm(
     session: AuthResponse,
@@ -102,7 +103,10 @@ private fun ProfileForm(
     var name by remember { mutableStateOf(initial.name) }
     var phone by remember { mutableStateOf(initial.phone.orEmpty()) }
     var title by remember { mutableStateOf(initial.title.orEmpty()) }
-    var license by remember { mutableStateOf(initial.license.orEmpty()) }
+    var license by remember { mutableStateOf(initial.acessRegistration.orEmpty()) }
+    var cedula by remember { mutableStateOf(initial.cedula.orEmpty()) }
+    var profession by remember { mutableStateOf(initial.profession) }
+    var specialty by remember { mutableStateOf(initial.specialty.orEmpty()) }
     var photo by remember { mutableStateOf(initial.photo) }
     var submitted by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -110,7 +114,10 @@ private fun ProfileForm(
     var unreadableImage by remember { mutableStateOf(false) }
     var changingPassword by remember { mutableStateOf(false) }
 
-    val draft = initial.copy(name = name, phone = phone, title = title, license = license, photo = photo)
+    val draft = initial.copy(
+        name = name, phone = phone, title = title, acessRegistration = license, photo = photo,
+        cedula = cedula, profession = profession, specialty = specialty,
+    )
     val errors = draft.validate()
     val dirty = draft.cleaned() != initial.cleaned()
     LaunchedEffect(dirty) { onDirtyChange(dirty) }
@@ -213,9 +220,36 @@ private fun ProfileForm(
 
                     FormSection(Res.string.profile_section_work, Res.string.profile_section_work_hint) {
                         val tooLong = message(ProfileError.FIELD_TOO_LONG, MAX_CONTACT)
+                        // R-42: what prescriptions, certificates and PDFs print to identify the professional.
+                        Text(
+                            stringResource(Res.string.profile_profession),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Profession.entries.forEach { value ->
+                                // Tap again to clear: reception staff have no profession.
+                                FilterChip(
+                                    selected = profession == value,
+                                    onClick = { profession = if (profession == value) null else value },
+                                    label = { Text(stringResource(value.label)) },
+                                )
+                            }
+                        }
                         FieldPair(
                             wide,
-                            first = { ClinicField(title, { title = it }, Res.string.profile_job, it, error = tooLong?.takeIf { title.trim().length > MAX_CONTACT }) },
+                            first = { ClinicField(specialty, { specialty = it }, Res.string.profile_specialty, it, error = tooLong?.takeIf { specialty.trim().length > MAX_CONTACT }) },
+                            second = { ClinicField(title, { title = it }, Res.string.profile_job, it, error = tooLong?.takeIf { title.trim().length > MAX_CONTACT }) },
+                        )
+                        FieldPair(
+                            wide,
+                            first = {
+                                ClinicField(
+                                    cedula, { cedula = it.filter(Char::isDigit).take(10) }, Res.string.profile_cedula, it,
+                                    keyboardType = KeyboardType.Number,
+                                    error = if (submitted && ProfileError.CEDULA_INVALID in errors) stringResource(Res.string.profile_cedula_invalid) else null,
+                                )
+                            },
                             second = { ClinicField(license, { license = it }, Res.string.profile_license, it, error = tooLong?.takeIf { license.trim().length > MAX_CONTACT }) },
                         )
                     }
@@ -272,6 +306,15 @@ private fun ProfileForm(
 }
 
 /** "Centro · Clinica Andes": where the account works in the active clinic. The role is the [RoleTag] beside the name. */
+private val Profession.label: StringResource get() = when (this) {
+    Profession.MEDICINE -> Res.string.profile_profession_medicine
+    Profession.DENTISTRY -> Res.string.profile_profession_dentistry
+    Profession.OBSTETRICS -> Res.string.profile_profession_obstetrics
+    Profession.NURSING -> Res.string.profile_profession_nursing
+    Profession.PSYCHOLOGY -> Res.string.profile_profession_psychology
+    Profession.OTHER -> Res.string.profile_profession_other
+}
+
 private fun placeLine(clinic: Clinic): String =
     listOfNotNull(clinic.branches.firstOrNull { it.id == clinic.myBranchId }?.name, clinic.name).joinToString(" · ")
 

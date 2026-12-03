@@ -239,7 +239,10 @@ private fun fieldLabel(field: String): StringResource = when (field) {
     "name" -> Res.string.sync_field_name
     "phone" -> Res.string.sync_field_phone
     "title" -> Res.string.sync_field_title
-    "license" -> Res.string.sync_field_license
+    "acessRegistration" -> Res.string.sync_field_license
+    "cedula" -> Res.string.sync_field_cedula
+    "profession" -> Res.string.sync_field_profession
+    "specialty" -> Res.string.sync_field_specialty
     "photo" -> Res.string.sync_field_photo
     "logo" -> Res.string.sync_field_logo
     "sharePatients" -> Res.string.sync_field_sharePatients

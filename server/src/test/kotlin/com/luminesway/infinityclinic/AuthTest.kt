@@ -5,6 +5,7 @@ import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.auth.PasswordHasher
 import com.luminesway.infinityclinic.auth.UserResponse
 import com.luminesway.infinityclinic.auth.Profile
+import com.luminesway.infinityclinic.auth.Profession
 import com.luminesway.infinityclinic.auth.PasswordChange
 import io.ktor.client.call.*
 import io.ktor.client.plugins.contentnegotiation.*
@@ -73,6 +74,15 @@ class AuthTest {
         // The e-mail in the body is ignored: it is the sign-in and can't change here.
         val saved = save(Profile(email = "otra@x.com", name = " Ana  Torres ", title = "Odontóloga", phone = " ")).body<Profile>()
         assertEquals(Profile(email = "ana@clinica.com", name = "Ana Torres", title = "Odontóloga"), saved)
+
+        // R-42: the professional identification is saved and read back; an invalid cédula is refused.
+        assertEquals(HttpStatusCode.BadRequest, save(Profile(cedula = "1710034066")).status)
+        val professional = Profile(
+            email = "ana@clinica.com", name = "Ana Torres", cedula = "1710034065", profession = Profession.DENTISTRY,
+            specialty = "Ortodoncia", acessRegistration = "1005-2019-2087654",
+        )
+        save(professional)
+        assertEquals(professional, client.get("/auth/profile") { bearerAuth(token) }.body<Profile>())
 
         suspend fun change(current: String, new: String) = client.post("/auth/password") {
             bearerAuth(token); contentType(ContentType.Application.Json); setBody(PasswordChange(current, new))

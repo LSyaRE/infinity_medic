@@ -26,8 +26,12 @@ object Users : Table("users") {
     val name = varchar("name", 80).nullable()
     val phone = varchar("phone", 80).nullable()
     val title = varchar("title", 80).nullable()
-    val license = varchar("license", 80).nullable()
+    // R-42: the ACESS registration keeps the old "license" column, so values typed before it was named are kept.
+    val acessRegistration = varchar("license", 80).nullable()
     val photo = text("photo").nullable() // Base64 PNG/JPEG, at most ~1 MB decoded
+    val cedula = varchar("cedula", 10).nullable()
+    val profession = varchar("profession", 16).nullable() // Profession name
+    val specialty = varchar("specialty", 80).nullable()
     override val primaryKey = PrimaryKey(email)
 }
 
@@ -162,6 +166,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db"): D
             "former_owner_email" to "VARCHAR(320) NULL",
         )
         addMissing("users", "deleted_at" to "BIGINT NULL")
+        addMissing("users", "cedula" to "VARCHAR(10) NULL", "profession" to "VARCHAR(16) NULL", "specialty" to "VARCHAR(80) NULL")
         addMissing("branches", "address" to "VARCHAR(200) NOT NULL DEFAULT ''", "city" to "VARCHAR(80) NULL", "phone" to "VARCHAR(80) NULL")
     }
     return db
