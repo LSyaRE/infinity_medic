@@ -580,8 +580,8 @@
     <string name="rest_certificate_not_oral">Los odontólogos solo dan reposo por salud oral (CIE‑10 K00–K14)</string>
     <string name="rest_certificate_range">Del %1$s al %2$s, ambos incluidos.</string>
     <string name="rest_certificate_from">Inicio del reposo*</string>
-    <string name="rest_certificate_from_hint">Desde el día de la consulta hasta hoy.</string>
-    <string name="rest_certificate_from_invalid">El reposo empieza entre el día de la consulta (%1$s) y hoy</string>
+    <string name="rest_certificate_from_hint">Desde el día de la consulta hasta hoy, o el día siguiente a la consulta.</string>
+    <string name="rest_certificate_from_invalid">El reposo empieza entre el día de la consulta (%1$s) y hoy, o el día siguiente a la consulta</string>
     <string name="rest_certificate_hospitalized">Hubo hospitalización</string>
     <string name="rest_certificate_admitted">Fecha de ingreso*</string>
     <string name="rest_certificate_discharged">Fecha de alta*</string>

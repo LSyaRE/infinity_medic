@@ -18,9 +18,10 @@ import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.documentLabel
 import com.luminesway.infinityclinic.patients.establishment
 import com.luminesway.infinityclinic.patients.seesClinical
+import com.luminesway.infinityclinic.pdf.branchZone
 import com.luminesway.infinityclinic.pdf.confidentialPdf
+import com.luminesway.infinityclinic.pdf.GALAPAGOS_ZONE
 import com.luminesway.infinityclinic.pdf.PDF_ZONE
-import com.luminesway.infinityclinic.pdf.pdfDate
 import com.luminesway.infinityclinic.pdf.respondPdf
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -141,7 +142,7 @@ class RestCertificateService(private val db: Database) {
         val issuer = RestCertificates.selectAll().where { RestCertificates.id eq id }.single().issuer(RestCertificates.issuer, cert.authorEmail)
         logAccess(by, clinicId, document, AccessAction.PRINT, now)
         // R-40: «Certificado» only in the metadata, nothing identifying.
-        confidentialPdf("Certificado", now) {
+        confidentialPdf("Certificado", now, branchZone(branch)) {
             title("Certificado médico de reposo")
             // R-12: an annulled certificate still prints, but says so first.
             cert.replacedById?.let { text("ANULADO: reemplazado por el certificado n.º $it.") }
@@ -149,7 +150,7 @@ class RestCertificateService(private val db: Database) {
             field("Certificado n.º", cert.id.toString())
             establishment(clinic, branch)
             val place = branch?.get(Branches.city)?.takeIf { it.isNotBlank() } ?: branch?.get(Branches.address)
-            field("Lugar y fecha", listOfNotNull(place?.takeIf { it.isNotBlank() }, pdfDate(cert.createdAt, time = false)).joinToString(", "))
+            field("Lugar y fecha", listOfNotNull(place?.takeIf { it.isNotBlank() }, date(cert.createdAt, time = false)).joinToString(", "))
 
             heading("Paciente")
             field("Apellidos y nombres", patient.displayLabel) // R-08: the document for a catastrophic disease
@@ -222,8 +223,8 @@ internal fun toRestCertificates(rows: List<ResultRow>): List<RestCertificate> {
     }
 }
 
-/** Ecuador's two time zones: the mainland ([PDF_ZONE], UTC-5) and Galápagos (UTC-6). */
-private val ECUADOR_ZONES = listOf(PDF_ZONE, ZoneId.of("Pacific/Galapagos"))
+/** Ecuador's two time zones: the mainland ([PDF_ZONE], UTC-5) and Galápagos ([GALAPAGOS_ZONE], UTC-6). */
+private val ECUADOR_ZONES = listOf(PDF_ZONE, GALAPAGOS_ZONE)
 
 /**
  * R-44, R-11: [validate] (the core check, given the day of the visit and the day of issue) passes if it passes with
@@ -233,8 +234,8 @@ private val ECUADOR_ZONES = listOf(PDF_ZONE, ZoneId.of("Pacific/Galapagos"))
  * The app checks the days in the device's zone. Near midnight a device in Galápagos is still on the day before the
  * mainland, so checking only in mainland time would reject a start date (or a visit day) the app allowed, the
  * same evening the patient was seen. Accepting either Ecuador zone keeps app and server in agreement without
- * loosening the rule further: no start before the visit nor after the day of issue in any Ecuador time. A device
- * set to a zone outside Ecuador can still disagree; the rule is Ecuador's.
+ * loosening the rule further: no start before the visit nor after the day of issue (or the day after the visit) in
+ * any Ecuador time. A device set to a zone outside Ecuador can still disagree; the rule is Ecuador's.
  */
 internal fun validateInEcuador(
     attendedAt: Long,

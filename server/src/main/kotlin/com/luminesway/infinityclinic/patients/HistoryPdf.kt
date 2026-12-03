@@ -16,10 +16,9 @@ import com.luminesway.infinityclinic.consultations.Consultation
 import com.luminesway.infinityclinic.consultations.DiagnosisKind
 import com.luminesway.infinityclinic.consultations.Vitals
 import com.luminesway.infinityclinic.consultations.toConsultations
-import com.luminesway.infinityclinic.pdf.PDF_ZONE
 import com.luminesway.infinityclinic.pdf.PdfWriter
+import com.luminesway.infinityclinic.pdf.branchZone
 import com.luminesway.infinityclinic.pdf.confidentialPdf
-import com.luminesway.infinityclinic.pdf.pdfDate
 import com.luminesway.infinityclinic.pdf.respondPdf
 import io.ktor.http.*
 import io.ktor.server.auth.*
@@ -66,7 +65,7 @@ class HistoryPdfService(private val db: Database) {
         val authors = Users.selectAll().where { Users.email inList consultations.map { it.authorEmail }.distinct() }
             .associateBy { it[Users.email] }
         logAccess(by, patient.clinicId, document, AccessAction.PRINT, now)
-        confidentialPdf("Historia clínica", now) {
+        confidentialPdf("Historia clínica", now, branchZone(row)) {
             title("Historia clínica")
             establishment(clinic, row)
             identification(patient, now)
@@ -102,7 +101,7 @@ private fun PdfWriter.identification(p: PatientSummary, now: Long) {
     field("Historia clínica n.º", p.document) // R-03: the document is the record number
     field("Apellidos y nombres", p.displayLabel) // R-08: the document for a catastrophic disease
     field("Documento", "${p.documentType?.let(::documentLabel) ?: "Documento"} ${p.document}")
-    val today = Instant.ofEpochMilli(now).atZone(PDF_ZONE).toLocalDate().toKotlinLocalDate()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toKotlinLocalDate()
     field("Fecha de nacimiento", "${p.birthDate.toJavaLocalDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))} (${p.ageOn(today)} años)")
     field("Sexo", p.sex?.let { if (it == Sex.FEMALE) "Femenino" else "Masculino" })
     field("Teléfono", p.phone)
@@ -117,12 +116,12 @@ private fun PdfWriter.identification(p: PatientSummary, now: Long) {
 }
 
 private fun PdfWriter.consultation(c: Consultation, author: ResultRow?) {
-    subheading("Consulta n.º ${c.id} · ${pdfDate(c.attendedAt ?: c.createdAt)}")
+    subheading("Consulta n.º ${c.id} · ${date(c.attendedAt ?: c.createdAt)}")
     // R-12: corrections are new versions; both stay, each saying which is which.
     c.replacesId?.let { text("Corrección de la consulta n.º $it.") }
     c.replacedById?.let { text("CORREGIDA: la versión vigente es la consulta n.º $it.") }
     field("Atendido por", authorLine(c, author))
-    if (c.transcribedFromPaper) text("Transcrita del registro en papel el ${pdfDate(c.createdAt)}.")
+    if (c.transcribedFromPaper) text("Transcrita del registro en papel el ${date(c.createdAt)}.")
     field("Motivo", c.reason)
     field("Antecedentes", c.history)
     field("Enfermedad actual", c.currentIllness)

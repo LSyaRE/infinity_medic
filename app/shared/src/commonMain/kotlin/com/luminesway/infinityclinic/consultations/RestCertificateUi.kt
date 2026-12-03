@@ -51,7 +51,7 @@ private fun daysText(days: Int) =
 
 /**
  * Issues a rest certificate from [consultation], or one that annuls [replacing] (R-12). Rest starts on the day picked
- * (today by default; back to the day of the consultation at most, R-44) and lasts the days typed, never hours. If the
+ * (today by default; back to the day of the consultation at most, ahead to the day after it at most, R-44) and lasts the days typed, never hours. If the
  * patient was hospitalized, the admission and discharge (and the birth, for maternity) go on it too, as the IESS asks.
  * [errorsOf] is the shared check of core for a certificate issued on a given day, and [maxDays] the limit it applies
  * with or without hospitalization, shown as a hint. [onIssue] gets it cleaned and valid.
@@ -116,7 +116,7 @@ internal fun RestCertificateDialog(
                 }
                 DateField(
                     from, { from = it }, stringResource(Res.string.rest_certificate_from), Modifier.fillMaxWidth(),
-                    error = fromError, supporting = stringResource(Res.string.rest_certificate_from_hint), min = seenOn, max = today,
+                    error = fromError, supporting = stringResource(Res.string.rest_certificate_from_hint), min = seenOn, max = maxOf(today, seenOn.plus(DatePeriod(days = 1))),
                 )
                 OutlinedTextField(
                     days, { days = it.filter(Char::isDigit).take(3) },

@@ -579,8 +579,8 @@
     <string name="rest_certificate_not_oral">Dentists give rest only for oral health (ICD‑10 K00–K14)</string>
     <string name="rest_certificate_range">From %1$s to %2$s, both included.</string>
     <string name="rest_certificate_from">Rest starts*</string>
-    <string name="rest_certificate_from_hint">From the day of the visit until today.</string>
-    <string name="rest_certificate_from_invalid">Rest starts between the day of the visit (%1$s) and today</string>
+    <string name="rest_certificate_from_hint">From the day of the visit until today, or the day after the visit.</string>
+    <string name="rest_certificate_from_invalid">Rest starts between the day of the visit (%1$s) and today, or on the day after the visit</string>
     <string name="rest_certificate_hospitalized">The patient was hospitalized</string>
     <string name="rest_certificate_admitted">Admission date*</string>
     <string name="rest_certificate_discharged">Discharge date*</string>

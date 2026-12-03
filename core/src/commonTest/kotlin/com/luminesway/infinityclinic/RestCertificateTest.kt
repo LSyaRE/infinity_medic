@@ -91,4 +91,17 @@ class RestCertificateTest {
         val discharge = RestCertificate(1, seen, seen, flu, hospitalizedFrom = seen, hospitalizedTo = LocalDate(2026, 12, 2))
         assertEquals(setOf(RestCertificateError.HOSPITALIZATION_INVALID), discharge.validate(StaffType.MEDICINA, null, null, listOf(flu), seen, issued))
     }
+
+    @Test
+    fun restMayStartTheDayAfterTheVisitEvenIfIssuedTheSameDay() {
+        // R-44, C09 question 9: seen at night and issued at once, rest starts the next morning at most.
+        val seen = LocalDate(2026, 12, 3)
+        val check = { from: LocalDate ->
+            RestCertificate(1, from, from, flu).validate(StaffType.MEDICINA, null, null, listOf(flu), seen, seen)
+        }
+        assertEquals(emptySet(), check(seen))
+        assertEquals(emptySet(), check(LocalDate(2026, 12, 4)))
+        assertEquals(setOf(RestCertificateError.START_OUT_OF_RANGE), check(LocalDate(2026, 12, 5)))
+        assertEquals(setOf(RestCertificateError.START_OUT_OF_RANGE), check(LocalDate(2026, 12, 2)))
+    }
 }
