@@ -151,6 +151,11 @@ fun MainScreen(
         snackbar.showSnackbar(text, withDismissAction = true)
     }
     fun sessionExpired() = onSessionExpired() // App shows the notice: this screen is about to leave
+    // R-50: on opening a clinic, its administrator hears about any ACESS permit expiring within 30 days or expired.
+    LaunchedEffect(clinic.id) {
+        val due = clinic.branches.firstOrNull { clinic.isAdmin && it.permitNeedsRenewal(today()) } ?: return@LaunchedEffect
+        notify(getString(Res.string.clinic_permit_notice, due.name, due.permitExpiresOn!!.display()))
+    }
 
     // One way to change clinic (header, list, Ctrl+1–9), always with a way back.
     // Mid-edit it closes the editor (asking first), so the header never names one clinic while another is edited.

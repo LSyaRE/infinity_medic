@@ -6,6 +6,7 @@ import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
@@ -351,6 +352,12 @@ class PatientTest {
         val edited = doc.send(HttpMethod.Put, "/clinics/${norte.id}", norte.copy(branches = listOf(valle, Branch(name = "Cumbayá", address = "Av. Interoceánica"))))
         assertEquals(listOf("Centro", "Valle", "Cumbayá"), edited.body<Clinic>().branches.map { it.name })
         assertEquals(edited.body<Clinic>(), doc.clinics().single { it.id == norte.id })
+
+        // R-50: each branch keeps its typology, RUES Unicódigo and ACESS permit expiry.
+        val legal = valle.copy(typology = Typology.SPECIALTY_PRACTICE, ruesCode = " 0012345 ", permitExpiresOn = LocalDate(2027, 3, 31))
+        doc.send(HttpMethod.Put, "/clinics/${norte.id}", norte.copy(branches = listOf(legal)))
+        val reread = doc.clinics().single { it.id == norte.id }.branches.single { it.id == valle.id }
+        assertEquals(legal.copy(ruesCode = "0012345"), reread)
 
         // With branches, the patient must say which one registers it, and it must be this clinic's.
         assertEquals(listOf("BRANCH_REQUIRED"), doc.newPatient(norte.id, ana).body<List<String>>())

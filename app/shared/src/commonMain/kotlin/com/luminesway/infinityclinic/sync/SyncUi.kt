@@ -12,6 +12,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.getPlatform
+import com.luminesway.infinityclinic.clinics.Typology
+import com.luminesway.infinityclinic.clinics.label
 import com.luminesway.infinityclinic.patients.display
 import com.luminesway.infinityclinic.settings.LocalAppSettings
 import com.luminesway.infinityclinic.ui.PasswordField
@@ -208,8 +210,9 @@ private fun displayValue(field: String, value: JsonElement): String {
         value is JsonNull || primitive?.content.isNullOrEmpty() -> stringResource(Res.string.sync_empty)
         field == "photo" || field == "logo" -> stringResource(Res.string.sync_image)
         field == "sharePatients" -> stringResource(if (primitive?.booleanOrNull == true) Res.string.sync_yes else Res.string.sync_no)
+        field == "typology" -> Typology.entries.firstOrNull { it.name == primitive?.content }?.let { stringResource(it.label) } ?: primitive!!.content
         field == "sex" -> stringResource(if (primitive?.content == "MALE") Res.string.new_patient_sex_male else Res.string.new_patient_sex_female)
-        field == "birthDate" -> runCatching { kotlinx.datetime.LocalDate.parse(primitive!!.content).display() }.getOrDefault(primitive!!.content)
+        field == "birthDate" || field == "permitExpiresOn" -> runCatching { kotlinx.datetime.LocalDate.parse(primitive!!.content).display() }.getOrDefault(primitive!!.content)
         else -> primitive!!.content
     }
 }
@@ -254,5 +257,8 @@ private fun fieldLabel(field: String): StringResource = when (field) {
     "bloodType" -> Res.string.sync_field_bloodType
     "allergies" -> Res.string.sync_field_allergies
     "conditions" -> Res.string.sync_field_conditions
+    "typology" -> Res.string.sync_field_typology
+    "ruesCode" -> Res.string.sync_field_ruesCode
+    "permitExpiresOn" -> Res.string.sync_field_permitExpiresOn
     else -> Res.string.sync_field_medications
 }
