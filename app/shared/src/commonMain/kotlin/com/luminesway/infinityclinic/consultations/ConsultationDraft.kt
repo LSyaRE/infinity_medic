@@ -2,7 +2,12 @@ package com.luminesway.infinityclinic.consultations
 
 import com.luminesway.infinityclinic.cie10.Diagnosis as Cie10Entry
 import demo1.app.shared.generated.resources.*
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.StringResource
+import kotlin.time.Instant
 
 /** The vital signs the form asks for, in the order shown; [decimal] ones accept "36,8" or "36.8". */
 enum class Vital(val label: StringResource, val decimal: Boolean) {
@@ -18,7 +23,8 @@ enum class Vital(val label: StringResource, val decimal: Boolean) {
 
 /**
  * What the consultation form holds while typing: vitals as text, so a half-typed value isn't lost.
- * [replaces] is the version being corrected (R-12), null for a new consultation.
+ * [replaces] is the version being corrected (R-12), null for a new consultation. [attendedAt] is when the patient was
+ * seen (R-11), null for now; see [withAttendedOn].
  */
 data class ConsultationDraft(
     val reason: String = "",
@@ -29,15 +35,25 @@ data class ConsultationDraft(
     val diagnoses: List<Diagnosis> = emptyList(),
     val plan: String = "",
     val replaces: Consultation? = null,
+    val attendedAt: Long? = null,
 ) {
+    /**
+     * R-11: the patient was seen on [day], to record a past visit. Only the day is asked, so a past one is stored at its
+     * start; today means now ([now], or null on a new one so the server's clock decides). Never in the future: the
+     * picker stops at today and [validate] flags it anyway.
+     */
+    fun withAttendedOn(day: LocalDate, now: Long, zone: TimeZone = TimeZone.currentSystemDefault()): ConsultationDraft {
+        return copy(attendedAt = if (day < localDay(now, zone)) day.atStartOfDayIn(zone).toEpochMilliseconds() else now.takeIf { replaces != null })
+    }
+
     /** Adds a catalog [entry] as presumptive, once per code. */
     fun withDiagnosis(entry: Cie10Entry): ConsultationDraft =
         if (diagnoses.any { it.code == entry.code }) this
         else copy(diagnoses = diagnoses + Diagnosis(entry.code, entry.title, DiagnosisKind.PRESUNTIVO))
 
     /**
-     * What is sent. A correction keeps the original's [attendedAt][Consultation.attendedAt] and paper mark (R-26):
-     * the patient was seen then, only the record changes. Unreadable vitals become null; [errors] reports them.
+     * What is sent. A correction starts from the original's [attendedAt][Consultation.attendedAt] (see [toDraft]) and
+     * keeps its paper mark (R-26): the patient was seen then, only the record changes. Unreadable vitals become null; [errors] reports them.
      */
     fun toConsultation(): Consultation = Consultation(
         reason = reason, history = history, currentIllness = currentIllness,
@@ -47,7 +63,7 @@ data class ConsultationDraft(
             oxygenSaturation = int(Vital.OXYGEN_SATURATION), weightKg = double(Vital.WEIGHT), heightCm = double(Vital.HEIGHT),
         ),
         exam = exam, diagnoses = diagnoses, plan = plan,
-        replacesId = replaces?.id, attendedAt = replaces?.attendedAt,
+        replacesId = replaces?.id, attendedAt = attendedAt,
         transcribedFromPaper = replaces?.transcribedFromPaper ?: false,
     ).cleaned()
 
@@ -74,7 +90,7 @@ fun Consultation.toDraft(): ConsultationDraft {
             Vital.TEMPERATURE to vitals.temperature.text(), Vital.OXYGEN_SATURATION to vitals.oxygenSaturation.text(),
             Vital.WEIGHT to vitals.weightKg.text(), Vital.HEIGHT to vitals.heightCm.text(),
         ),
-        exam = exam.orEmpty(), diagnoses = diagnoses, plan = plan.orEmpty(), replaces = this,
+        exam = exam.orEmpty(), diagnoses = diagnoses, plan = plan.orEmpty(), replaces = this, attendedAt = attendedAt,
     )
 }
 
@@ -87,3 +103,7 @@ fun versionChains(all: List<Consultation>): List<List<Consultation>> {
     return all.filter { it.replacedById == null }
         .map { current -> generateSequence(current) { it.replacesId?.let(byId::get) }.toList() }
 }
+
+/** The local day of [epochMillis]: when a consultation took place, for the card and the certificate's start. */
+internal fun localDay(epochMillis: Long, zone: TimeZone = TimeZone.currentSystemDefault()): LocalDate =
+    Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(zone).date

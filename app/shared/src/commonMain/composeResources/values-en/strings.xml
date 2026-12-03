@@ -526,6 +526,10 @@
     <string name="consultation_already_corrected">Someone already corrected that consultation. Their version is shown; correct that one.</string>
     <string name="consultation_meta">%1$s · %2$s</string>
     <string name="consultation_from_paper">Transcribed from paper on %1$s</string>
+    <string name="consultation_recorded">Recorded on %1$s</string>
+    <string name="consultation_attended_on">Date of visit</string>
+    <string name="consultation_attended_hint">To record a past visit, pick the day the patient was seen.</string>
+    <string name="consultation_attended_future">The date of visit can't be in the future</string>
     <string name="consultation_replaced">Replaced on %1$s</string>
     <string name="consultation_show_versions">Show earlier versions (%1$d)</string>
     <string name="consultation_hide_versions">Hide earlier versions (%1$d)</string>
@@ -569,6 +573,15 @@
     <string name="rest_certificate_too_many_days">Over the %1$d-day limit for your profile and this branch</string>
     <string name="rest_certificate_not_oral">Dentists give rest only for oral health (ICD‑10 K00–K14)</string>
     <string name="rest_certificate_range">From %1$s to %2$s, both included.</string>
+    <string name="rest_certificate_from">Rest starts*</string>
+    <string name="rest_certificate_from_hint">From the day of the visit until today.</string>
+    <string name="rest_certificate_from_invalid">Rest starts between the day of the visit (%1$s) and today</string>
+    <string name="rest_certificate_hospitalized">The patient was hospitalized</string>
+    <string name="rest_certificate_admitted">Admission date*</string>
+    <string name="rest_certificate_discharged">Discharge date*</string>
+    <string name="rest_certificate_maternity">Maternity (gave birth)</string>
+    <string name="rest_certificate_delivered">Date of birth*</string>
+    <string name="rest_certificate_hospitalization_invalid">Enter admission and discharge (up to today, discharge not before admission) and, for a birth, its date between them</string>
     <string name="rest_certificate_employer">Employer</string>
     <string name="rest_certificate_job">Job title</string>
     <string name="rest_certificate_symptomatic">Has symptoms</string>

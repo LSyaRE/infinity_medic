@@ -1,7 +1,5 @@
 package com.luminesway.infinityclinic.patients
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,17 +19,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.StepDialog
 import demo1.app.shared.generated.resources.*
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.number
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import kotlin.time.Instant
 
 /** The form is split in short steps so registering doesn't feel like a wall of fields. */
 enum class NewPatientStep(val title: StringResource, val hint: StringResource) {
@@ -145,7 +139,6 @@ fun NewPatientDialog(
     var representativePhone by remember { mutableStateOf(p?.representativePhone.orEmpty()) }
     // A step shows its errors only after the user tried to leave it, then they update live while fixing.
     var attempted by remember { mutableStateOf(emptySet<NewPatientStep>()) }
-    var pickingDate by remember { mutableStateOf(false) }
     val today = remember { today() }
     val withRepresentative = needsRepresentative(birthDate, legallyIncapable, today)
     // Typed representative data is dropped (not validated, not saved) once the step no longer applies.
@@ -263,23 +256,13 @@ fun NewPatientDialog(
                     error = errorOf(PatientError.DOCUMENT_REQUIRED, PatientError.DOCUMENT_INVALID, PatientError.DOCUMENT_TAKEN),
                     readOnly = p != null, // the record's number (R-03): a wrong one is a new patient, not an edit
                 )
-                // Read-only: the date comes from the picker, so it is always a real date.
-                val dateClicks = remember { MutableInteractionSource() }
-                LaunchedEffect(dateClicks) {
-                    dateClicks.interactions.collect { if (it is PressInteraction.Release) pickingDate = true }
-                }
                 val age = birthDate?.takeIf { it <= today }?.let { PatientSummary("", "", "", it).ageOn(today) }
-                FormField(
-                    birthDate?.display().orEmpty(), {}, stringResource(Res.string.new_patient_birth_date),
-                    error = errorOf(PatientError.BIRTH_DATE_REQUIRED, PatientError.BIRTH_DATE_FUTURE),
+                DateField(
+                    birthDate, { birthDate = it }, stringResource(Res.string.new_patient_birth_date),
+                    Modifier.fillMaxWidth(),
+                    error = errorOf(PatientError.BIRTH_DATE_REQUIRED, PatientError.BIRTH_DATE_FUTURE)?.let { stringResource(it) },
                     supporting = age?.let { stringResource(Res.string.new_patient_age, it) },
-                    readOnly = true,
-                    interactionSource = dateClicks,
-                    trailingIcon = {
-                        IconButton(onClick = { pickingDate = true }) {
-                            Icon(painterResource(Res.drawable.ic_event), stringResource(Res.string.new_patient_pick_date))
-                        }
-                    },
+                    max = today,
                 )
                 ChipField(stringResource(Res.string.new_patient_sex), errorOf(PatientError.SEX_REQUIRED)) {
                     listOf(Sex.FEMALE to Res.string.new_patient_sex_female, Sex.MALE to Res.string.new_patient_sex_male)
@@ -391,30 +374,6 @@ fun NewPatientDialog(
             onConfirm = onDismiss,
         )
     }
-    if (pickingDate) {
-        val todayMillis = remember(today) { today.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds() }
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = birthDate?.atStartOfDayIn(TimeZone.UTC)?.toEpochMilliseconds(),
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayMillis
-                override fun isSelectableYear(year: Int) = year <= today.year
-            },
-        )
-        DatePickerDialog(
-            onDismissRequest = { pickingDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let {
-                        birthDate = Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date
-                    }
-                    pickingDate = false
-                }) { Text(stringResource(Res.string.new_patient_date_ok)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pickingDate = false }) { Text(stringResource(Res.string.action_cancel)) }
-            },
-        ) { DatePicker(state) }
-    }
 }
 
 /** A labeled choice between chips, with its [error] below in reserved space, like [FormField] for text. */
@@ -439,8 +398,6 @@ private fun FormField(
     imeAction: ImeAction = ImeAction.Next,
     onDone: (() -> Unit)? = null,
     readOnly: Boolean = false,
-    interactionSource: MutableInteractionSource? = null,
-    trailingIcon: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val message = error?.let { stringResource(it) } ?: supporting
@@ -453,8 +410,6 @@ private fun FormField(
         readOnly = readOnly,
         isError = error != null,
         supportingText = { Text(message.orEmpty()) }, // always reserved, so fields don't jump when errors appear
-        trailingIcon = trailingIcon,
-        interactionSource = interactionSource,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
         modifier = modifier.fillMaxWidth().onPreviewKeyEvent { event ->

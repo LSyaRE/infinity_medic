@@ -16,7 +16,9 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
+import com.luminesway.infinityclinic.patients.display
 import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.DiagnosisPicker
 import com.luminesway.infinityclinic.ui.EmptyState
 import com.luminesway.infinityclinic.ui.MenuAction
@@ -61,7 +63,7 @@ fun ConsultationsScreen(
     // The consultation a certificate is being issued from, and the certificate it annuls if any; null = closed.
     var certifying by remember { mutableStateOf<Pair<Consultation, RestCertificate?>?>(null) }
     fun typologyOf(c: Consultation) = clinic.branches.firstOrNull { it.id == c.branchId }?.typology
-    fun limitFor(c: Consultation) = maxRestDays(clinic.myStaffType, specialty, typologyOf(c))
+    fun limitFor(c: Consultation, hospitalized: Boolean = false) = maxRestDays(clinic.myStaffType, specialty, typologyOf(c), hospitalized)
     val prescriptionApi = remember { PrescriptionApi() }
     var prescriptions by remember { mutableStateOf(emptyList<Prescription>()) }
     val consentApi = remember { ConsentApi() }
@@ -174,8 +176,13 @@ fun ConsultationsScreen(
     certifying?.let { (consultation, replacing) ->
         RestCertificateDialog(
             consultation, replacing,
-            maxDays = limitFor(consultation) ?: 0,
-            errorsOf = { it.validate(clinic.myStaffType, specialty, typologyOf(consultation), consultation.diagnoses) },
+            maxDays = { hospitalized -> limitFor(consultation, hospitalized) ?: 0 },
+            errorsOf = { cert, today ->
+                cert.validate(
+                    clinic.myStaffType, specialty, typologyOf(consultation), consultation.diagnoses,
+                    attendedOn = localDay(consultation.attendedAt ?: consultation.createdAt), issuedOn = today,
+                )
+            },
             saving = saving,
             onDismiss = { certifying = null },
             onIssue = { cert ->
@@ -229,13 +236,19 @@ private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() 
         Row(Modifier.padding(16.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(c.reason, style = typography.titleMedium)
-                // R-11: who wrote it and when the patient was seen.
+                // R-11: who wrote it and when the patient was seen; a past visit (only its day is asked) also says
+                // when it was recorded, the time audit goes by.
+                val attended = c.attendedAt ?: c.createdAt
+                val late = localDay(attended) != localDay(c.createdAt)
                 Text(
-                    stringResource(Res.string.consultation_meta, c.authorName ?: c.authorEmail, displayTime(c.attendedAt ?: c.createdAt)),
+                    stringResource(Res.string.consultation_meta, c.authorName ?: c.authorEmail, if (late) localDay(attended).display() else displayTime(attended)),
                     style = typography.bodySmall, color = colors.onSurfaceVariant,
                 )
-                if (c.transcribedFromPaper) {
-                    Text(stringResource(Res.string.consultation_from_paper, displayTime(c.createdAt)), style = typography.bodySmall, color = colors.onSurfaceVariant)
+                if (c.transcribedFromPaper || late) {
+                    Text(
+                        stringResource(if (c.transcribedFromPaper) Res.string.consultation_from_paper else Res.string.consultation_recorded, displayTime(c.createdAt)),
+                        style = typography.bodySmall, color = colors.onSurfaceVariant,
+                    )
                 }
                 replacedAt?.let {
                     Text(stringResource(Res.string.consultation_replaced, displayTime(it)), style = typography.labelMedium, color = colors.error)
@@ -309,7 +322,7 @@ private val ConsultationError.message get() = when (this) {
     ConsultationError.REASON_REQUIRED -> Res.string.consultation_reason_required
     ConsultationError.VITALS_INVALID -> Res.string.consultation_vitals_invalid
     ConsultationError.DIAGNOSIS_UNKNOWN -> Res.string.consultation_diagnosis_unknown
-    ConsultationError.ATTENDED_IN_FUTURE -> Res.string.consultation_save_failed
+    ConsultationError.ATTENDED_IN_FUTURE -> Res.string.consultation_attended_future
 }
 
 /** New consultation or correction ([ConsultationDraft.replaces]); [onSave] gets it cleaned and valid. */
@@ -329,6 +342,7 @@ private fun ConsultationDialog(
     val isLast = step == steps.last()
     val errors = d.errors(Clock.System.now().toEpochMilliseconds())
     fun errorOf(s: ConsultationStep) = errors.firstOrNull { it.step == s && s in attempted }?.message
+    fun errorOf(e: ConsultationError) = e.message.takeIf { e in errors && e.step in attempted }
     val next: () -> Unit = {
         attempted = attempted + step
         when {
@@ -359,7 +373,16 @@ private fun ConsultationDialog(
         }
         when (step) {
             ConsultationStep.REASON -> {
-                Field(d.reason, { d = d.copy(reason = it) }, Res.string.consultation_reason, errorOf(step))
+                Field(d.reason, { d = d.copy(reason = it) }, Res.string.consultation_reason, errorOf(ConsultationError.REASON_REQUIRED))
+                // R-11: to record a past visit; never ahead of today. When it was recorded is kept apart (createdAt).
+                val now = Clock.System.now().toEpochMilliseconds()
+                DateField(
+                    localDay(d.attendedAt ?: now), { d = d.withAttendedOn(it, now) }, stringResource(Res.string.consultation_attended_on),
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    error = errorOf(ConsultationError.ATTENDED_IN_FUTURE)?.let { stringResource(it) },
+                    supporting = stringResource(Res.string.consultation_attended_hint),
+                    max = localDay(now),
+                )
                 Field(d.currentIllness, { d = d.copy(currentIllness = it) }, Res.string.consultation_current_illness, multiline = true)
                 Field(d.history, { d = d.copy(history = it) }, Res.string.consultation_history, multiline = true)
             }

@@ -28,10 +28,19 @@ import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
+import com.luminesway.infinityclinic.pdf.PDF_ZONE
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.number
+import kotlinx.datetime.plus
+import kotlinx.datetime.toKotlinLocalDate
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.text.PDFTextStripper
+import java.time.Instant
 import kotlin.test.*
+
+private fun day(d: LocalDate) = "${d.day.toString().padStart(2, '0')}/${d.month.number.toString().padStart(2, '0')}/${d.year}"
 
 /** R-44, R-12, R-21, R-22: rest certificates are issued within the day limit, annulled by a new one, and printed. */
 class RestCertificateTest {
@@ -75,15 +84,25 @@ class RestCertificateTest {
         }
         val patientUrl = "/clinics/${clinic.id}/patients/1700000001"
         val flu = Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)
+        // Seen two days ago, recorded now: rest may start that day (R-44, R-11).
+        val seenAt = System.currentTimeMillis() - 2 * 86_400_000L
+        val seen = Instant.ofEpochMilli(seenAt).atZone(PDF_ZONE).toLocalDate().toKotlinLocalDate()
         val consultation = doc.post("$patientUrl/consultations") {
             contentType(ContentType.Application.Json)
-            setBody(Consultation(reason = "Tos", diagnoses = listOf(flu), branchId = branchId))
+            setBody(Consultation(reason = "Tos", diagnoses = listOf(flu), branchId = branchId, attendedAt = seenAt))
         }.body<Consultation>()
         val url = "$patientUrl/rest-certificates"
-        val threeDays = RestCertificate(consultation.id, LocalDate(2026, 12, 1), LocalDate(2026, 12, 3), flu, employer = "ACME")
+        val threeDays = RestCertificate(consultation.id, seen, seen.plus(2, DateTimeUnit.DAY), flu, employer = "ACME")
+
+        // R-44: rest starts between the visit and the day it is issued; the day limit counts from that start.
+        for (from in listOf(seen.minus(1, DateTimeUnit.DAY), seen.plus(3, DateTimeUnit.DAY))) {
+            val outside = doc.issue(url, threeDays.copy(from = from, to = from))
+            assertEquals(HttpStatusCode.BadRequest, outside.status)
+            assertEquals(listOf("START_OUT_OF_RANGE"), outside.body<List<String>>())
+        }
 
         // R-44: a general practitioner in outpatient care (1st level) gives at most 3 days.
-        val tooLong = doc.issue(url, threeDays.copy(to = LocalDate(2026, 12, 4)))
+        val tooLong = doc.issue(url, threeDays.copy(to = seen.plus(3, DateTimeUnit.DAY)))
         assertEquals(HttpStatusCode.BadRequest, tooLong.status)
         assertEquals(listOf("TOO_MANY_DAYS"), tooLong.body<List<String>>())
         assertEquals(HttpStatusCode.BadRequest, doc.issue(url, threeDays.copy(diagnosis = Diagnosis("K02.1", "", DiagnosisKind.DEFINITIVO))).status)
@@ -102,7 +121,7 @@ class RestCertificateTest {
 
         // R-12: no edit nor delete; annulling is a new certificate pointing at the original, which stays.
         assertFalse(doc.delete("$url/${original.id}").status.isSuccess())
-        val replacement = doc.issue(url, threeDays.copy(to = LocalDate(2026, 12, 2), replacesId = original.id)).body<RestCertificate>()
+        val replacement = doc.issue(url, threeDays.copy(to = seen.plus(1, DateTimeUnit.DAY), replacesId = original.id)).body<RestCertificate>()
         assertEquals(HttpStatusCode.Conflict, doc.issue(url, threeDays.copy(replacesId = original.id)).status)
         assertEquals(HttpStatusCode.BadRequest, doc.issue(url, threeDays.copy(replacesId = 9999)).status)
         val listed = doc.get(url).body<List<RestCertificate>>()
@@ -122,7 +141,7 @@ class RestCertificateTest {
             assertFalse("Torres" in pdf.documentInformation.title.orEmpty())
             val text = PDFTextStripper().getText(pdf)
             for (expected in listOf(
-                "CONFIDENCIAL", "Días de reposo: 3 (tres) días", "Desde: 01/12/2026", "Hasta: 03/12/2026", "J06.9",
+                "CONFIDENCIAL", "Días de reposo: 3 (tres) días", "Desde: ${day(seen)}", "Hasta: ${day(seen.plus(2, DateTimeUnit.DAY))}", "J06.9",
                 "Torres Ana", "1700000001", "ACME", "Norte", "Quito", "Registro ACESS: 1234-5678", "ANULADO",
                 "Dra. Ana Ruiz",
             )) assertTrue(expected in text, "$expected not in:\n$text")

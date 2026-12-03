@@ -18,6 +18,9 @@ class RestCertificateTest {
     private val caries = Diagnosis("K02.1", "Caries de la dentina", DiagnosisKind.DEFINITIVO)
     private fun cert(days: Int, dx: Diagnosis = flu) =
         RestCertificate(1, LocalDate(2026, 12, 1), LocalDate(2026, 12, 1 + days - 1), dx)
+    /** Seen and issued on the day rest starts. */
+    private fun RestCertificate.check(staffType: StaffType, specialty: String?, typology: Typology?, dx: List<Diagnosis>) =
+        validate(staffType, specialty, typology, dx, attendedOn = LocalDate(2026, 12, 1), issuedOn = LocalDate(2026, 12, 1))
 
     @Test
     fun spellsNumbersInSpanish() {
@@ -52,7 +55,7 @@ class RestCertificateTest {
 
     @Test
     fun rejectsFourDaysForAnOutpatientGeneralPractitioner() {
-        val check = { c: RestCertificate -> c.validate(StaffType.MEDICINA, null, Typology.HEALTH_CENTER_A, listOf(flu)) }
+        val check = { c: RestCertificate -> c.check(StaffType.MEDICINA, null, Typology.HEALTH_CENTER_A, listOf(flu)) }
         assertEquals(emptySet(), check(cert(3)))
         assertEquals(setOf(RestCertificateError.TOO_MANY_DAYS), check(cert(4)))
     }
@@ -60,14 +63,32 @@ class RestCertificateTest {
     @Test
     fun rejectsBadDatesForeignDiagnosesDentistsOutsideOralHealthAndNonIssuers() {
         val c = cert(2)
-        assertEquals(setOf(RestCertificateError.DATES_INVALID), c.copy(to = LocalDate(2026, 11, 30)).validate(StaffType.MEDICINA, null, null, listOf(flu)))
-        assertEquals(setOf(RestCertificateError.DIAGNOSIS_NOT_IN_CONSULTATION), c.validate(StaffType.MEDICINA, null, null, listOf(caries)))
-        assertEquals(setOf(RestCertificateError.NOT_ORAL_HEALTH), c.validate(StaffType.ODONTOLOGIA, null, null, listOf(flu)))
-        assertEquals(emptySet(), cert(2, caries).validate(StaffType.ODONTOLOGIA, null, null, listOf(caries)))
-        assertEquals(setOf(RestCertificateError.NOT_ALLOWED), c.validate(StaffType.PSICOLOGIA, null, null, listOf(flu)))
+        assertEquals(setOf(RestCertificateError.DATES_INVALID), c.copy(to = LocalDate(2026, 11, 30)).check(StaffType.MEDICINA, null, null, listOf(flu)))
+        assertEquals(setOf(RestCertificateError.DIAGNOSIS_NOT_IN_CONSULTATION), c.check(StaffType.MEDICINA, null, null, listOf(caries)))
+        assertEquals(setOf(RestCertificateError.NOT_ORAL_HEALTH), c.check(StaffType.ODONTOLOGIA, null, null, listOf(flu)))
+        assertEquals(emptySet(), cert(2, caries).check(StaffType.ODONTOLOGIA, null, null, listOf(caries)))
+        assertEquals(setOf(RestCertificateError.NOT_ALLOWED), c.check(StaffType.PSICOLOGIA, null, null, listOf(flu)))
         val stay = c.copy(hospitalizedFrom = LocalDate(2026, 11, 28))
-        assertEquals(setOf(RestCertificateError.HOSPITALIZATION_INVALID), stay.validate(StaffType.MEDICINA, null, null, listOf(flu)))
+        assertEquals(setOf(RestCertificateError.HOSPITALIZATION_INVALID), stay.check(StaffType.MEDICINA, null, null, listOf(flu)))
         val birth = stay.copy(hospitalizedTo = LocalDate(2026, 11, 30), deliveredOn = LocalDate(2026, 11, 29))
-        assertEquals(emptySet(), birth.validate(StaffType.MEDICINA, null, null, listOf(flu)))
+        assertEquals(emptySet(), birth.check(StaffType.MEDICINA, null, null, listOf(flu)))
+    }
+
+    @Test
+    fun restStartsBetweenTheVisitAndTheDayItIsIssued() {
+        val seen = LocalDate(2026, 11, 27)
+        val issued = LocalDate(2026, 12, 1)
+        val check = { from: LocalDate ->
+            RestCertificate(1, from, from, flu).validate(StaffType.MEDICINA, null, null, listOf(flu), seen, issued)
+        }
+        assertEquals(emptySet(), check(seen)) // a past visit: rest from that day, issued later
+        assertEquals(emptySet(), check(issued))
+        assertEquals(setOf(RestCertificateError.START_OUT_OF_RANGE), check(LocalDate(2026, 11, 26))) // before the visit
+        assertEquals(setOf(RestCertificateError.START_OUT_OF_RANGE), check(LocalDate(2026, 12, 2))) // ahead
+        // The day limit counts from the start, not from the day it is issued.
+        val long = RestCertificate(1, seen, LocalDate(2026, 11, 30), flu)
+        assertEquals(setOf(RestCertificateError.TOO_MANY_DAYS), long.validate(StaffType.MEDICINA, null, null, listOf(flu), seen, issued))
+        val discharge = RestCertificate(1, seen, seen, flu, hospitalizedFrom = seen, hospitalizedTo = LocalDate(2026, 12, 2))
+        assertEquals(setOf(RestCertificateError.HOSPITALIZATION_INVALID), discharge.validate(StaffType.MEDICINA, null, null, listOf(flu), seen, issued))
     }
 }

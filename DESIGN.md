@@ -51,6 +51,7 @@ state title → `bodyMedium` supporting text.
   disabled meanwhile), `ConfirmDialog` (yes/no before delete, remove or discard; confirm in `error`, "Cancelar" or
   "Seguir editando" beside it), `PasswordField` (masked, full width, password keyboard; an eye button shows or hides each field on its own),
   `DiagnosisPicker` (CIE‑10 search field by code or words, up to 8 matches below it; the only way to enter a diagnosis, R-13),
+  `DateField` (read-only dd/mm/yyyy field with a calendar button; a click opens the Material date picker, limited to `min`..`max`; every date the user enters),
   `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive),
   `StepDialog` (long form in steps: progress bar, "Paso n de m · …" and hint, Cancelar / Volver / Siguiente; new patient, consultation). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.

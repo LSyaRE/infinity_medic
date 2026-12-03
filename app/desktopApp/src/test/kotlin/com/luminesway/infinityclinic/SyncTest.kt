@@ -22,7 +22,13 @@ import com.luminesway.infinityclinic.sync.SyncState
 import com.luminesway.infinityclinic.sync.SyncStorage
 import com.luminesway.infinityclinic.sync.connectRemote
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlinx.datetime.todayIn
+import kotlin.time.Clock
 import java.io.File
 import java.net.ServerSocket
 import kotlin.test.*
@@ -243,7 +249,13 @@ class SyncTest {
         val fixed = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos y fiebre", diagnoses = listOf(flu), replacesId = first.id, branchId = branch)).value()
         val item = PrescriptionItem("Paracetamol", null, "500 mg", "tableta", "oral", "10 tabletas", "1 tableta", "cada 8 horas", 3)
         PrescriptionApi(server = { here }).create(token, clinic.id, doc, Prescription(fixed.id, listOf(item))).value()
-        RestCertificateApi(server = { here }).issue(token, clinic.id, doc, RestCertificate(fixed.id, LocalDate(2026, 12, 1), LocalDate(2026, 12, 2), flu)).value()
+        // R-44: rest from the day of the visit (in Ecuador, as the server checks it), after a hospital stay.
+        val seen = Clock.System.todayIn(TimeZone.of("America/Guayaquil"))
+        val cert = RestCertificate(
+            fixed.id, seen, seen.plus(1, DateTimeUnit.DAY), flu,
+            hospitalizedFrom = seen.minus(2, DateTimeUnit.DAY), hospitalizedTo = seen,
+        )
+        RestCertificateApi(server = { here }).issue(token, clinic.id, doc, cert).value()
         val procedure = ConsentProcedure(
             title = "Lavado nasal", kind = ProcedureKind.TERAPEUTICO, description = "Limpiar las fosas nasales", howPerformed = "Con suero",
             duration = "5 minutos", benefits = "Respirar mejor", frequentRisks = "Molestia", rareRisks = "Sangrado", alternatives = "Ninguna",
@@ -272,7 +284,7 @@ class SyncTest {
             val k = ConsentApi(server = { url }).list(t, clinicId, doc).value()
             return c.map { listOf(it.reason, it.authorEmail, it.createdAt, it.attendedAt, pos(it.replacesId), it.diagnoses) } +
                 p.map { listOf(it.authorEmail, it.issuedAt, pos(it.consultationId), it.items, it.issuer) } +
-                r.map { listOf(it.authorEmail, it.createdAt, pos(it.consultationId), it.from, it.to, it.issuer) } +
+                r.map { listOf(it.authorEmail, it.createdAt, pos(it.consultationId), it.from, it.to, it.hospitalizedFrom, it.hospitalizedTo, it.issuer) } +
                 k.map {
                     listOf(
                         it.authorEmail, it.createdAt, pos(it.consultationId), it.procedure, it.issuer, it.attachedBy, it.attachedAt,

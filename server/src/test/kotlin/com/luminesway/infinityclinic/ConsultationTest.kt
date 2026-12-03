@@ -97,6 +97,11 @@ class ConsultationTest {
         val actions = doc.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.map { it.action }
         assertEquals(4, actions.count { it == AccessAction.CREATE }) // the patient + three consultations
         assertTrue(AccessAction.READ in actions)
+
+        // R-11: a correction sent without a visit time still says when the patient was seen; createdAt stays its own.
+        val paperFix = doc.post(url, Consultation(reason = "Fiebre alta", replacesId = paper.id)).body<Consultation>()
+        assertEquals(paper.attendedAt, paperFix.attendedAt)
+        assertTrue(paperFix.createdAt > paper.attendedAt!!)
     }
 
     @Test

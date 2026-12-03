@@ -53,6 +53,8 @@ data class RestCertificate(
 enum class RestCertificateError {
     NOT_ALLOWED, DATES_INVALID, TOO_MANY_DAYS, DIAGNOSIS_NOT_IN_CONSULTATION, NOT_ORAL_HEALTH, HOSPITALIZATION_INVALID,
     FIELD_TOO_LONG,
+    /** [RestCertificate.from] is before the patient was seen or after the day it is issued. */
+    START_OUT_OF_RANGE,
 }
 
 /**
@@ -84,13 +86,21 @@ fun isOralHealth(code: String): Boolean = code.length >= 3 && code[0] == 'K' && 
 
 /**
  * Shared by the app (instant feedback) and the server (the real gate). [consultationDiagnoses] are those of the
- * consultation it hangs from; the certificate's diagnosis must be one of them. See [maxRestDays] for the rest.
+ * consultation it hangs from; the certificate's diagnosis must be one of them. See [maxRestDays] for the rest, counted
+ * from [RestCertificate.from].
+ *
+ * R-44: rest starts between [attendedOn] (the day of that consultation) and [issuedOn] (the day it is issued), both
+ * included. The IESS instructions (recetas-y-certificados §2) only ask for the dates "desde y hasta"; they don't say how
+ * far back rest may start, so a physician certifies only days from when they saw the patient, never before nor ahead.
+ * Hospitalization dates can't be after [issuedOn] either: the admission and discharge are facts already known.
  */
 fun RestCertificate.validate(
     staffType: StaffType,
     specialty: String?,
     typology: Typology?,
     consultationDiagnoses: List<Diagnosis>,
+    attendedOn: LocalDate,
+    issuedOn: LocalDate,
 ): Set<RestCertificateError> = buildSet {
     val max = maxRestDays(staffType, specialty, typology, hospitalized = hospitalizedFrom != null)
     if (max == null) add(RestCertificateError.NOT_ALLOWED)
@@ -104,6 +114,8 @@ fun RestCertificate.validate(
     val hospitalizationOk = if (admitted == null || discharged == null) {
         admitted == discharged && deliveredOn == null // both or neither; a birth needs the stay around it
     } else discharged >= admitted && (deliveredOn == null || deliveredOn in admitted..discharged)
-    if (!hospitalizationOk) add(RestCertificateError.HOSPITALIZATION_INVALID)
+    val hospitalizationPast = listOfNotNull(admitted, discharged, deliveredOn).all { it <= issuedOn }
+    if (!hospitalizationOk || !hospitalizationPast) add(RestCertificateError.HOSPITALIZATION_INVALID)
+    if (from !in attendedOn..issuedOn) add(RestCertificateError.START_OUT_OF_RANGE)
     if (listOfNotNull(employer, jobTitle).any { it.trim().length > MAX_CONTACT }) add(RestCertificateError.FIELD_TOO_LONG)
 }

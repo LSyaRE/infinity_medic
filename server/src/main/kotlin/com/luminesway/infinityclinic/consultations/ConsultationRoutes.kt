@@ -56,21 +56,23 @@ class ConsultationService(private val db: Database) {
 
     /**
      * Stores [c] (validated and cleaned) for a live patient among [clinicIds], written by [by] now (R-11), and logs a
-     * CREATE (R-22). [attendedAt][Consultation.attendedAt] defaults to that moment. [syncedAt]: the original time of
+     * CREATE (R-22). [attendedAt][Consultation.attendedAt] defaults to the corrected version's, or to that moment. [syncedAt]: the original time of
      * [by]'s own record brought by a desktop sync ([syncedCreatedAt]), kept instead of now.
      */
     fun create(clinicIds: List<Long>, document: String, c: Consultation, branchId: Long?, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
-        c.replacesId?.let { original ->
-            Consultations.selectAll()
+        val originalAttended = c.replacesId?.let { original ->
+            val row = Consultations.selectAll()
                 .where { (Consultations.id eq original) and (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
                 .singleOrNull() ?: return@transaction Outcome.NoOriginal
             if (!Consultations.selectAll().where { Consultations.replacesId eq original }.empty()) {
                 return@transaction Outcome.AlreadyReplaced
             }
+            row[Consultations.attendedAt]
         }
         val created = syncedAt ?: System.currentTimeMillis()
-        val attended = c.attendedAt ?: created
+        // R-11: a correction left without a visit time keeps the original's; only the record changes.
+        val attended = c.attendedAt ?: originalAttended ?: created
         val stored = c.copy(clinicId = clinicId, document = document, branchId = branchId, authorEmail = by, createdAt = created, attendedAt = attended)
         val id = Consultations.insert {
             it[Consultations.clinicId] = clinicId

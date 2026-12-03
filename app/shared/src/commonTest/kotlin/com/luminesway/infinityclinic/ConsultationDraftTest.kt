@@ -2,6 +2,10 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.cie10.Cie10
 import com.luminesway.infinityclinic.consultations.*
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -54,5 +58,18 @@ class ConsultationDraftTest {
         val a2 = Consultation(reason = "A2", id = 3, replacesId = 1, replacedById = 4)
         val a3 = Consultation(reason = "A3", id = 4, replacesId = 3)
         assertEquals(listOf(listOf(b), listOf(a3, a2, a)), versionChains(listOf(a, b, a2, a3)))
+    }
+
+    @Test
+    fun aPastVisitIsStoredAtTheStartOfItsDayAndTodayIsNow() {
+        val zone = TimeZone.of("America/Guayaquil")
+        val today = localDay(now, zone)
+        val yesterday = today.minus(1, DateTimeUnit.DAY)
+        val past = ConsultationDraft(reason = "Tos").withAttendedOn(yesterday, now, zone)
+        assertEquals(yesterday.atStartOfDayIn(zone).toEpochMilliseconds(), past.toConsultation().attendedAt)
+        assertEquals(null, past.withAttendedOn(today, now, zone).attendedAt) // new: the server's clock
+        val fix = Consultation(reason = "Tos", id = 7, attendedAt = now - 86_400_000).toDraft()
+        assertEquals(now, fix.withAttendedOn(today, now, zone).attendedAt) // a correction moved to today says so
+        assertEquals(setOf(ConsultationError.ATTENDED_IN_FUTURE), past.copy(attendedAt = now + 86_400_000).errors(now))
     }
 }

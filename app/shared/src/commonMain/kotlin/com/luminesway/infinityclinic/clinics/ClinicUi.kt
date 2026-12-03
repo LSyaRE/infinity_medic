@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.clinics
 
 import com.luminesway.infinityclinic.ui.focusRing
+import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
@@ -56,15 +57,8 @@ import com.luminesway.infinityclinic.appShortcutHint
 import com.luminesway.infinityclinic.ui.KeyHint
 import org.jetbrains.compose.resources.stringResource
 import com.luminesway.infinityclinic.patients.cleanName
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import com.luminesway.infinityclinic.patients.display
 import com.luminesway.infinityclinic.patients.today
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Instant
 import kotlin.io.encoding.Base64
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -253,13 +247,11 @@ internal fun ClinicField(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     readOnly: Boolean = false,
-    interactionSource: MutableInteractionSource? = null,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         readOnly = readOnly,
-        interactionSource = interactionSource,
         label = { Text(stringResource(label)) },
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
@@ -605,7 +597,13 @@ private fun BranchEditor(
                         branch.ruesCode.orEmpty(), { onChange(branch.copy(ruesCode = it.take(MAX_CONTACT))) }, Res.string.clinic_branch_rues, it,
                     )
                 },
-                second = { PermitField(branch, { onChange(branch.copy(permitExpiresOn = it)) }, it) },
+                // R-50: when the yearly ACESS permit expires; near or past that day the field says so in the error color.
+                second = {
+                    DateField(
+                        branch.permitExpiresOn, { onChange(branch.copy(permitExpiresOn = it)) }, stringResource(Res.string.clinic_branch_permit), it,
+                        error = permitWarning(branch),
+                    )
+                },
             )
         }
     }
@@ -651,42 +649,6 @@ private fun TypologyField(value: Typology?, onValueChange: (Typology) -> Unit, m
                 DropdownMenuItem(text = { Text(typologyText(typology)) }, onClick = { onValueChange(typology); open = false })
             }
         }
-    }
-}
-
-/**
- * R-50: when the branch's yearly ACESS permit expires, from a date picker. Within [PERMIT_WARNING_DAYS] of that day,
- * or past it, the field says so in the error color.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PermitField(branch: Branch, onValueChange: (LocalDate) -> Unit, modifier: Modifier = Modifier) {
-    var picking by remember { mutableStateOf(false) }
-    val clicks = remember { MutableInteractionSource() }
-    LaunchedEffect(clicks) { clicks.interactions.collect { if (it is PressInteraction.Release) picking = true } }
-    ClinicField(
-        branch.permitExpiresOn?.display().orEmpty(), {}, Res.string.clinic_branch_permit, modifier,
-        error = permitWarning(branch),
-        trailingIcon = {
-            IconButton(onClick = { picking = true }) {
-                Icon(painterResource(Res.drawable.ic_event), stringResource(Res.string.new_patient_pick_date))
-            }
-        },
-        readOnly = true,
-        interactionSource = clicks,
-    )
-    if (picking) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = branch.permitExpiresOn?.atStartOfDayIn(TimeZone.UTC)?.toEpochMilliseconds())
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { onValueChange(Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date) }
-                    picking = false
-                }) { Text(stringResource(Res.string.new_patient_date_ok)) }
-            },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(Res.string.action_cancel)) } },
-        ) { DatePicker(state) }
     }
 }
 

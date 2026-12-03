@@ -19,6 +19,7 @@ import com.luminesway.infinityclinic.patients.documentLabel
 import com.luminesway.infinityclinic.patients.establishment
 import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.pdf.confidentialPdf
+import com.luminesway.infinityclinic.pdf.PDF_ZONE
 import com.luminesway.infinityclinic.pdf.pdfDate
 import com.luminesway.infinityclinic.pdf.respondPdf
 import io.ktor.http.*
@@ -29,6 +30,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
@@ -82,7 +84,12 @@ class RestCertificateService(private val db: Database) {
             ?.get(Branches.typology)?.let { Typology.valueOf(it) }
         // R-11: the limit uses the specialty in the copy stored with the certificate.
         val issuer = c.issuer.orProfileOf(by, syncedAt != null)
-        val errors = c.validate(clinic.myStaffType, issuer.specialty, typology, consultation.diagnoses)
+        // R-44: rest starts between the day of the visit and the day it is issued, both in Ecuador's time.
+        val created = syncedAt ?: System.currentTimeMillis()
+        val errors = c.validate(
+            clinic.myStaffType, issuer.specialty, typology, consultation.diagnoses,
+            attendedOn = ecuadorDay(consultation.attendedAt ?: consultation.createdAt), issuedOn = ecuadorDay(created),
+        )
         if (errors.isNotEmpty()) return@transaction Outcome.Invalid(errors)
         c.replacesId?.let { original ->
             RestCertificates.selectAll()
@@ -97,7 +104,7 @@ class RestCertificateService(private val db: Database) {
             it[RestCertificates.clinicId] = clinicId
             it[RestCertificates.document] = document
             it[authorEmail] = by
-            it[createdAt] = syncedAt ?: System.currentTimeMillis()
+            it[createdAt] = created
             if (syncedAt != null) it[receivedAt] = System.currentTimeMillis()
             it[fromDate] = c.from.toString()
             it[toDate] = c.to.toString()
@@ -215,6 +222,9 @@ internal fun toRestCertificates(rows: List<ResultRow>): List<RestCertificate> {
         )
     }
 }
+
+private fun ecuadorDay(epochMillis: Long): LocalDate =
+    java.time.Instant.ofEpochMilli(epochMillis).atZone(PDF_ZONE).toLocalDate().toKotlinLocalDate()
 
 private fun day(d: LocalDate): String = d.toJavaLocalDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
 

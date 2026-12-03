@@ -1,6 +1,8 @@
 package com.luminesway.infinityclinic.consultations
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -9,16 +11,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.patients.display
+import com.luminesway.infinityclinic.patients.today
+import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
 import demo1.app.shared.generated.resources.*
 import kotlinx.datetime.DatePeriod
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
-import kotlin.time.Instant
 
 /** One issued certificate (R-44) under its consultation; an annulled one says so (R-12) and can't be annulled again. */
 @Composable
@@ -47,48 +49,63 @@ private fun daysText(days: Int) =
     if (days == 1) stringResource(Res.string.rest_certificate_one_day) else stringResource(Res.string.rest_certificate_days, days)
 
 /**
- * Issues a rest certificate from [consultation], or one that annuls [replacing] (R-12). Rest starts on the day the
- * patient was seen and lasts the days typed, never hours (R-44); [errorsOf] is the shared check of core, and
- * [maxDays] the limit it applies, shown as a hint. [onIssue] gets it cleaned and valid.
+ * Issues a rest certificate from [consultation], or one that annuls [replacing] (R-12). Rest starts on the day picked
+ * (today by default; back to the day of the consultation at most, R-44) and lasts the days typed, never hours. If the
+ * patient was hospitalized, the admission and discharge (and the birth, for maternity) go on it too, as the IESS asks.
+ * [errorsOf] is the shared check of core for a certificate issued on a given day, and [maxDays] the limit it applies
+ * with or without hospitalization, shown as a hint. [onIssue] gets it cleaned and valid.
  */
 @Composable
 internal fun RestCertificateDialog(
     consultation: Consultation,
     replacing: RestCertificate?,
-    maxDays: Int,
-    errorsOf: (RestCertificate) -> Set<RestCertificateError>,
+    maxDays: (hospitalized: Boolean) -> Int,
+    errorsOf: (RestCertificate, today: LocalDate) -> Set<RestCertificateError>,
     saving: Boolean,
     onDismiss: () -> Unit,
     onIssue: (RestCertificate) -> Unit,
 ) {
-    // ponytail: rest starts the day of the consultation and there is no hospitalization in the form; the server takes
-    // both (from, hospitalizedFrom/To), add date pickers when a clinic issues hospital certificates.
-    val from = replacing?.from ?: Instant.fromEpochMilliseconds(consultation.attendedAt ?: consultation.createdAt)
-        .toLocalDateTime(TimeZone.currentSystemDefault()).date
+    val today = remember { today() }
+    val seenOn = localDay(consultation.attendedAt ?: consultation.createdAt)
+    var from by remember { mutableStateOf(replacing?.from ?: today) }
     var days by remember { mutableStateOf(replacing?.days?.toString() ?: "1") }
     var diagnosis by remember { mutableStateOf(replacing?.diagnosis ?: consultation.diagnoses.first()) }
     var employer by remember { mutableStateOf(replacing?.employer.orEmpty()) }
     var jobTitle by remember { mutableStateOf(replacing?.jobTitle.orEmpty()) }
     var symptomatic by remember { mutableStateOf(replacing?.symptomatic ?: false) }
+    var hospitalized by remember { mutableStateOf(replacing?.hospitalizedFrom != null) }
+    var admitted by remember { mutableStateOf(replacing?.hospitalizedFrom) }
+    var discharged by remember { mutableStateOf(replacing?.hospitalizedTo) }
+    var maternity by remember { mutableStateOf(replacing?.deliveredOn != null) }
+    var delivered by remember { mutableStateOf(replacing?.deliveredOn) }
     var attempted by remember { mutableStateOf(false) }
     val count = days.toIntOrNull()?.takeIf { it >= 1 }
     val cert = RestCertificate(
         consultationId = consultation.id, from = from, to = from.plus(DatePeriod(days = (count ?: 1) - 1)), diagnosis = diagnosis,
+        hospitalizedFrom = admitted.takeIf { hospitalized }, hospitalizedTo = discharged.takeIf { hospitalized },
+        deliveredOn = delivered.takeIf { hospitalized && maternity },
         symptomatic = symptomatic, employer = employer, jobTitle = jobTitle, replacesId = replacing?.id,
     ).cleaned()
-    val errors = errorsOf(cert)
+    val errors = errorsOf(cert, today)
+    // Hospitalization ticked but a date missing is invalid too: core sees "both or neither".
+    val hospitalizationMissing = hospitalized && (admitted == null || discharged == null || (maternity && delivered == null))
+    val limit = maxDays(hospitalized)
     val daysError = when {
         count == null -> stringResource(Res.string.rest_certificate_days_invalid)
-        RestCertificateError.TOO_MANY_DAYS in errors -> stringResource(Res.string.rest_certificate_too_many_days, maxDays)
+        RestCertificateError.TOO_MANY_DAYS in errors -> stringResource(Res.string.rest_certificate_too_many_days, limit)
         RestCertificateError.NOT_ORAL_HEALTH in errors -> stringResource(Res.string.rest_certificate_not_oral)
         else -> null
     }
+    val fromError = stringResource(Res.string.rest_certificate_from_invalid, seenOn.display())
+        .takeIf { RestCertificateError.START_OUT_OF_RANGE in errors }
+    val hospitalizationError = stringResource(Res.string.rest_certificate_hospitalization_invalid)
+        .takeIf { attempted && (hospitalizationMissing || RestCertificateError.HOSPITALIZATION_INVALID in errors) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (replacing == null) Res.string.rest_certificate_new else Res.string.rest_certificate_replace)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 replacing?.let {
                     Text(stringResource(Res.string.rest_certificate_replace_hint, it.id), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -96,18 +113,44 @@ internal fun RestCertificateDialog(
                 consultation.diagnoses.forEach { dx ->
                     FilterChip(selected = dx.code == diagnosis.code, onClick = { diagnosis = dx }, label = { Text("${dx.code} · ${dx.description}") })
                 }
+                DateField(
+                    from, { from = it }, stringResource(Res.string.rest_certificate_from), Modifier.fillMaxWidth(),
+                    error = fromError, supporting = stringResource(Res.string.rest_certificate_from_hint), min = seenOn, max = today,
+                )
                 OutlinedTextField(
                     days, { days = it.filter(Char::isDigit).take(3) },
                     label = { Text(stringResource(Res.string.rest_certificate_days_label)) },
                     singleLine = true,
                     isError = attempted && daysError != null,
                     supportingText = {
-                        Text(if (attempted && daysError != null) daysError else stringResource(Res.string.rest_certificate_max_hint, maxDays))
+                        Text(if (attempted && daysError != null) daysError else stringResource(Res.string.rest_certificate_max_hint, limit))
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(stringResource(Res.string.rest_certificate_range, cert.from.display(), cert.to.display()), style = MaterialTheme.typography.bodyMedium)
+                // R-44 (IESS instructions, point 8): admission and discharge; for maternity also the birth.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(hospitalized, { hospitalized = it })
+                    Text(stringResource(Res.string.rest_certificate_hospitalized))
+                }
+                if (hospitalized) {
+                    DateField(admitted, { admitted = it }, stringResource(Res.string.rest_certificate_admitted), Modifier.fillMaxWidth(), max = today)
+                    DateField(
+                        discharged, { discharged = it }, stringResource(Res.string.rest_certificate_discharged), Modifier.fillMaxWidth(),
+                        error = hospitalizationError.takeIf { !maternity }, min = admitted, max = today,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(maternity, { maternity = it })
+                        Text(stringResource(Res.string.rest_certificate_maternity))
+                    }
+                    if (maternity) {
+                        DateField(
+                            delivered, { delivered = it }, stringResource(Res.string.rest_certificate_delivered), Modifier.fillMaxWidth(),
+                            error = hospitalizationError, min = admitted, max = discharged ?: today,
+                        )
+                    }
+                }
                 OutlinedTextField(employer, { employer = it }, label = { Text(stringResource(Res.string.rest_certificate_employer)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(jobTitle, { jobTitle = it }, label = { Text(stringResource(Res.string.rest_certificate_job)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -119,7 +162,7 @@ internal fun RestCertificateDialog(
         confirmButton = {
             LoadingButton(stringResource(Res.string.rest_certificate_issue), loading = saving, onClick = {
                 attempted = true
-                if (count != null && errors.isEmpty()) onIssue(cert)
+                if (count != null && !hospitalizationMissing && errors.isEmpty()) onIssue(cert)
             })
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
