@@ -81,8 +81,18 @@ class PatientTest {
         val kept = transaction(db) { PatientVersions.selectAll().single() }
         assertEquals(1, kept[PatientVersions.version])
         assertEquals("doc@clinica.com", kept[PatientVersions.replacedBy])
-        assertTrue("Penicilina" in kept[PatientVersions.data] && "Torres" in kept[PatientVersions.data])
+        assertTrue("Torres" in kept[PatientVersions.data])
         assertEquals(2, transaction(db) { Patients.selectAll().single()[Patients.version] })
+        // R-14: the clinical data lives apart, in patient_clinical, with its own versions; none of it in patient_versions.
+        assertFalse("Penicilina" in kept[PatientVersions.data])
+        val clinical = transaction(db) { PatientClinical.selectAll().single() }
+        assertEquals("Penicilina, látex" to 2, clinical[PatientClinical.allergies] to clinical[PatientClinical.version])
+        val keptClinical = transaction(db) { PatientClinicalVersions.selectAll().single() }
+        assertEquals("Penicilina" to "O+", keptClinical[PatientClinicalVersions.allergies] to keptClinical[PatientClinicalVersions.bloodType])
+        assertEquals(1 to "doc@clinica.com", keptClinical[PatientClinicalVersions.version] to keptClinical[PatientClinicalVersions.replacedBy])
+        // An edit that leaves the clinical data as it is adds no clinical version.
+        doc.send(HttpMethod.Put, path, ana.copy(middleName = "Luisa", allergies = "Penicilina, látex"))
+        assertEquals(1, transaction(db) { PatientClinicalVersions.selectAll().count() })
 
         assertEquals(HttpStatusCode.BadRequest, doc.send(HttpMethod.Put, path, ana.copy(firstSurname = " ")).status)
         assertEquals(HttpStatusCode.NotFound, doc.send(HttpMethod.Put, "/clinics/${norte.id}/patients/nadie", ana).status)
@@ -447,13 +457,27 @@ class PatientTest {
                     "blood_type TEXT, allergies TEXT, conditions TEXT, medications TEXT, created_at BIGINT, PRIMARY KEY (clinic_id, document))",
             )
             it.createStatement().executeUpdate("INSERT INTO patients (clinic_id, document, name, birth_date, created_at) VALUES (1, '1', 'Antiguo Pérez', '1990-01-01', 1)")
-            it.createStatement().executeUpdate("INSERT INTO patients (clinic_id, document, name, birth_date, created_at) VALUES (1, '1710034065', 'Otra Vez', '1990-01-01', 0)")
+            it.createStatement().executeUpdate(
+                "INSERT INTO patients (clinic_id, document, name, birth_date, blood_type, allergies, conditions, medications, created_at) " +
+                    "VALUES (1, '1710034065', 'Otra Vez', '1990-01-01', 'A+', 'Polen', 'Asma', 'Salbutamol', 0)",
+            )
         }
         connectDatabase(file.path)
+        // R-14: the clinical columns moved to patient_clinical, nothing lost, and are gone from patients.
+        DriverManager.getConnection("jdbc:sqlite:${file.path}").use {
+            val rs = it.createStatement().executeQuery("SELECT document, blood_type, allergies, conditions, medications, version FROM patient_clinical")
+            assertTrue(rs.next())
+            assertEquals(listOf("1710034065", "A+", "Polen", "Asma", "Salbutamol", "1"), (1..6).map(rs::getString))
+            assertFalse(rs.next()) // the patient without clinical data gets no row
+            val cols = it.createStatement().executeQuery("PRAGMA table_info(patients)").let { c -> buildList { while (c.next()) add(c.getString("name")) } }
+            assertTrue(listOf("blood_type", "allergies", "conditions", "medications").none { c -> c in cols })
+        }
         // R-01: the old name goes whole into the first name, flagged for review; it is never split by guessing.
         val (old, cedula) = PatientService(connectDatabase(file.path)).list(listOf(1L)) // a second start changes nothing
         // R-02: a valid cédula becomes CEDULA; anything else is left without a type, to be completed.
         assertEquals(null to DocumentType.CEDULA, old.documentType to cedula.documentType)
+        assertEquals("Polen" to "A+", cedula.allergies to cedula.bloodType) // the join brings it back
+        assertNull(old.allergies)
         assertEquals("" to "Antiguo Pérez", old.firstSurname to old.firstName)
         assertTrue(old.nameNeedsReview)
         assertNull(old.branchId)

@@ -117,10 +117,6 @@ object Patients : Table("patients") {
     val emergencyName = varchar("emergency_name", 200).nullable()
     val emergencyRelation = varchar("emergency_relation", 80).nullable()
     val emergencyPhone = varchar("emergency_phone", 40).nullable()
-    val bloodType = varchar("blood_type", 3).nullable()
-    val allergies = text("allergies").nullable()
-    val conditions = text("conditions").nullable()
-    val medications = text("medications").nullable()
     val branchId = long("branch_id").references(Branches.id).nullable()
     val createdAt = long("created_at") // epoch millis, for "newest first"
     /** Soft delete: out of every list and search, still stored, and restorable. Its document stays taken in the clinic. */
@@ -133,12 +129,42 @@ object Patients : Table("patients") {
 /**
  * R-12: a patient is never overwritten in place without a trace. Before an edit, the version being replaced is kept
  * here whole (as PatientSummary JSON), with who replaced it and when (R-11). The live row is the newest version.
+ * R-14: since clinical data moved to [PatientClinical] the JSON carries no clinical fields (older rows may still).
  */
 object PatientVersions : Table("patient_versions") {
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
     val version = integer("version")
     val data = text("data")
+    val replacedBy = varchar("replaced_by", 320)
+    val replacedAt = long("replaced_at")
+    override val primaryKey = PrimaryKey(clinicId, document, version)
+}
+
+/**
+ * R-14: a patient's clinical data, kept apart from the identification in [Patients] (same key). No row = none recorded.
+ * [version] starts at 1 and goes up on every change; the replaced values go to [PatientClinicalVersions] (R-12).
+ */
+object PatientClinical : Table("patient_clinical") {
+    val clinicId = long("clinic_id") // no foreign key: the old patients table had none, and its rows must all move
+    val document = varchar("document", 32)
+    val bloodType = varchar("blood_type", 3).nullable()
+    val allergies = text("allergies").nullable()
+    val conditions = text("conditions").nullable()
+    val medications = text("medications").nullable()
+    val version = integer("version").default(1)
+    override val primaryKey = PrimaryKey(clinicId, document)
+}
+
+/** R-12: each replaced version of a [PatientClinical] row, with who replaced it and when (R-11). Insert-only. */
+object PatientClinicalVersions : Table("patient_clinical_versions") {
+    val clinicId = long("clinic_id")
+    val document = varchar("document", 32)
+    val version = integer("version")
+    val bloodType = varchar("blood_type", 3).nullable()
+    val allergies = text("allergies").nullable()
+    val conditions = text("conditions").nullable()
+    val medications = text("medications").nullable()
     val replacedBy = varchar("replaced_by", 320)
     val replacedAt = long("replaced_at")
     override val primaryKey = PrimaryKey(clinicId, document, version)
@@ -249,7 +275,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         // Patients created before clinics existed have no clinic: keep them aside instead of deleting them.
         val patientColumns = columnsOf("patients")
         if (patientColumns.isNotEmpty() && "clinic_id" !in patientColumns) exec("ALTER TABLE patients RENAME TO patients_before_clinics")
-        SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
+        SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
         val hadDocumentType = "document_type" in columnsOf("patients")
         // Patients from before branches keep an unknown (null) branch.
         addMissing(
@@ -268,6 +294,16 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         if ("name" in columnsOf("patients")) {
             exec("UPDATE patients SET first_name = COALESCE(name, ''), name_needs_review = 1")
             exec("ALTER TABLE patients DROP COLUMN name")
+        }
+        // R-14: clinical data moves out of patients into patient_clinical, in this same transaction; then the columns go.
+        val clinical = listOf("blood_type", "allergies", "conditions", "medications")
+        if (clinical.all { it in columnsOf("patients") }) {
+            val cols = clinical.joinToString()
+            exec(
+                "INSERT OR IGNORE INTO patient_clinical (clinic_id, document, $cols, version) SELECT clinic_id, document, $cols, 1 " +
+                    "FROM patients WHERE " + clinical.joinToString(" OR ") { "$it IS NOT NULL" },
+            )
+            for (column in clinical) exec("ALTER TABLE patients DROP COLUMN $column")
         }
         addMissing("members", "deleted_at" to "BIGINT NULL")
         addMissing("members", "staff_type" to "VARCHAR(16) NOT NULL DEFAULT 'RECEPCION'")
