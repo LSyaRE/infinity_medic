@@ -281,6 +281,7 @@
     <string name="access_action_print">Printed</string>
     <string name="access_action_reveal_name">Saw the name</string>
     <string name="action_more">More options</string>
+    <string name="patient_export">Export patient data</string>
     <string name="patient_delete">Delete patient</string>
     <string name="patient_delete_title">Delete %1$s?</string>
     <string name="patient_delete_body">They’ll no longer show in the lists or search of any branch. You can undo it right after.</string>

@@ -42,6 +42,11 @@ class PatientApi(
         }
     }
 
+    /** R-41: the patient's data as JSON ([com.luminesway.infinityclinic.clinics.ExportedPatientRecord]); health chain only, logged as EXPORT. */
+    suspend fun export(token: String, clinicId: Long, document: String): ApiResult<ByteArray> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/export") { bearerAuth(token) }
+    }
+
     /** Soft delete of a patient of [clinicId] (its own, not a shared one); [restore] undoes it. */
     suspend fun delete(token: String, clinicId: Long, document: String): ApiResult<PatientSummary> = apiCall {
         client.delete("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}") { bearerAuth(token) }

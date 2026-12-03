@@ -35,6 +35,7 @@ enum class PatientSection(val title: StringResource, val description: StringReso
 /**
  * Selected patient: identity header plus one button per record section.
  * Without [showClinical] (R-21: reception and administration) the clinical sections aren't offered.
+ * [onExport] (R-41) and [onDelete] go in the ⋮ menu; null leaves the option out.
  */
 @Composable
 fun PatientOverview(
@@ -42,11 +43,12 @@ fun PatientOverview(
     onSectionClick: (PatientSection) -> Unit,
     onClose: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    onExport: (() -> Unit)? = null,
     showClinical: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        PatientHeader(patient, onClose, onDelete)
+        PatientHeader(patient, onClose, onDelete, onExport)
         Spacer(Modifier.height(24.dp))
         BoxWithConstraints {
             val columns = when {
@@ -69,7 +71,7 @@ fun PatientOverview(
 }
 
 @Composable
-private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit, onDelete: (() -> Unit)?) {
+private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit, onDelete: (() -> Unit)?, onExport: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(56.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
@@ -100,7 +102,12 @@ private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit, onDelete
                 )
             }
         }
-        OverflowMenu(listOfNotNull(onDelete?.let { MenuAction(Res.string.patient_delete, destructive = true, onClick = it) }))
+        OverflowMenu(
+            listOfNotNull(
+                onExport?.let { MenuAction(Res.string.patient_export, onClick = it) },
+                onDelete?.let { MenuAction(Res.string.patient_delete, destructive = true, onClick = it) },
+            ),
+        )
         IconButton(onClick = onClose) {
             Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.patient_close))
         }
