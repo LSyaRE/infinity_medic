@@ -40,6 +40,43 @@ val Role.label: StringResource
         Role.WORKER -> Res.string.role_worker
     }
 
+val StaffType.label: StringResource
+    get() = when (this) {
+        StaffType.MEDICINA -> Res.string.staff_MEDICINA
+        StaffType.ODONTOLOGIA -> Res.string.staff_ODONTOLOGIA
+        StaffType.PSICOLOGIA -> Res.string.staff_PSICOLOGIA
+        StaffType.OBSTETRICIA -> Res.string.staff_OBSTETRICIA
+        StaffType.ENFERMERIA -> Res.string.staff_ENFERMERIA
+        StaffType.ESTADISTICA -> Res.string.staff_ESTADISTICA
+        StaffType.TRABAJO_SOCIAL -> Res.string.staff_TRABAJO_SOCIAL
+        StaffType.RECEPCION -> Res.string.staff_RECEPCION
+        StaffType.ADMINISTRACION -> Res.string.staff_ADMINISTRACION
+    }
+
+/**
+ * R-21: the [StaffType] picker, one chip per type under [label], with a hint on who sees clinical data.
+ * Used when adding someone to the team and when creating a clinic (the administrator's own type).
+ *
+ * @param value the picked type, or null while none is (nothing is selected).
+ * @param onValueChange called with the chip the user taps.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StaffTypeChips(value: StaffType?, onValueChange: (StaffType) -> Unit, label: StringResource, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        ChoiceRow(label) {
+            StaffType.entries.forEach { type ->
+                FilterChip(selected = value == type, onClick = { onValueChange(type) }, label = { Text(stringResource(type.label)) })
+            }
+        }
+        Text(
+            stringResource(Res.string.team_staff_type_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /**
  * A small pill with the [role]'s name ("Administrador", "Jefe de sucursal", "Trabajador").
  *
@@ -199,11 +236,14 @@ private fun AddMemberForm(clinic: Clinic, branches: List<Branch>, onAdd: suspend
     var email by remember(clinic.id) { mutableStateOf("") }
     var role by remember(clinic.id) { mutableStateOf(Role.WORKER) }
     var branchId by remember(clinic.id) { mutableStateOf(branches.first().id) }
+    // R-21: asked every time, with nothing preselected: the type decides who sees clinical data.
+    var staffType by remember(clinic.id) { mutableStateOf<StaffType?>(null) }
     var error by remember(clinic.id) { mutableStateOf<StringResource?>(null) }
     var adding by remember { mutableStateOf(false) }
     val submit = submit@{
-        if (adding) return@submit
-        val member = Member(normalizeEmail(email), role, branchId)
+        val type = staffType
+        if (adding || type == null) return@submit
+        val member = Member(normalizeEmail(email), role, branchId, staffType = type)
         if (MemberError.EMAIL_INVALID in member.validate(clinic)) {
             error = Res.string.new_patient_email_invalid
             return@submit
@@ -211,7 +251,7 @@ private fun AddMemberForm(clinic: Clinic, branches: List<Branch>, onAdd: suspend
         adding = true
         scope.launch {
             error = onAdd(member)
-            if (error == null) email = ""
+            if (error == null) { email = ""; staffType = null }
             adding = false
         }
     }
@@ -250,6 +290,7 @@ private fun AddMemberForm(clinic: Clinic, branches: List<Branch>, onAdd: suspend
                     }
                 }
             }
+            StaffTypeChips(staffType, { staffType = it }, Res.string.team_staff_type)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -258,7 +299,7 @@ private fun AddMemberForm(clinic: Clinic, branches: List<Branch>, onAdd: suspend
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.weight(1f).padding(end = 16.dp),
                 )
-                LoadingButton(stringResource(Res.string.team_add), loading = adding, onClick = submit, enabled = email.isNotBlank())
+                LoadingButton(stringResource(Res.string.team_add), loading = adding, onClick = submit, enabled = email.isNotBlank() && staffType != null)
             }
         }
     }
@@ -266,7 +307,7 @@ private fun AddMemberForm(clinic: Clinic, branches: List<Branch>, onAdd: suspend
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChoiceRow(label: StringResource, chips: @Composable FlowRowScope.() -> Unit) {
+internal fun ChoiceRow(label: StringResource, chips: @Composable FlowRowScope.() -> Unit) {
     Spacer(Modifier.height(4.dp))
     Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), content = chips)
@@ -306,6 +347,7 @@ private fun BranchTeam(branch: Branch, people: List<Member>, me: String, canRemo
                                 member.email.takeIf { member.name != null },
                                 member.title,
                                 stringResource(member.role.label),
+                                stringResource(member.staffType.label),
                                 stringResource(Res.string.team_you).takeIf { member.email == me },
                                 stringResource(Res.string.team_pending).takeIf { !member.registered },
                             )

@@ -62,6 +62,12 @@ data class PatientSummary(
         return if (birthdayPassed) years else years - 1
     }
 
+    /** R-21: without blood type, allergies, conditions and medications: what staff outside the health chain gets. */
+    fun withoutClinical(): PatientSummary = copy(bloodType = null, allergies = null, conditions = null, medications = null)
+
+    /** Whether any clinical field (see [withoutClinical]) is filled in. */
+    val hasClinical: Boolean get() = this != withoutClinical()
+
     val initials: String
         get() = listOf(firstName, firstSurname).filter { it.isNotBlank() }.joinToString("") { it.trim().first().uppercase() }
 

@@ -73,6 +73,7 @@ private fun String.orNull(): String? = trim().ifEmpty { null }
  * With [branches], the user picks the one registering the patient ([initialBranchId] preselected); it is required.
  * R-01: the name is asked in four fields, as on the cédula; [initialName] (what was typed in search) goes whole into
  * the first surname, for the user to move if needed.
+ * Without [showClinical] (R-21: reception and administration) the health step is left out; the server rejects it anyway.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -84,6 +85,7 @@ fun NewPatientDialog(
     onSave: (PatientSummary) -> Unit,
     branches: List<Branch> = emptyList(),
     initialBranchId: Long? = null,
+    showClinical: Boolean = true,
 ) {
     var step by remember { mutableStateOf(NewPatientStep.IDENTITY) }
     var firstSurname by remember { mutableStateOf(initialName) }
@@ -114,7 +116,8 @@ fun NewPatientDialog(
     )
     fun errorOf(vararg kinds: PatientError) = kinds.firstOrNull { it in errors && it.step in attempted }?.message
 
-    val steps = NewPatientStep.entries
+    // HEALTH is the last step, so dropping it keeps ordinals as indexes.
+    val steps = if (showClinical) NewPatientStep.entries else NewPatientStep.entries - NewPatientStep.HEALTH
     val isLast = step == steps.last()
     val next: () -> Unit = next@{
         if (saving) return@next

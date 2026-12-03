@@ -8,6 +8,7 @@ import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.owner
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -85,10 +86,14 @@ class PatientService(private val db: Database) {
     /**
      * Replaces the details of a live patient of [clinicId] with [p] (already validated and cleaned), keeping the
      * version it replaces in [PatientVersions] (R-12). Document, branch and creation date never change.
+     * With [keepClinical] (R-21: staff who don't see it), the clinical fields stay as they were.
      * Returns the patient as stored, or null if there is no such live patient.
      */
-    fun update(clinicId: Long, document: String, p: PatientSummary, by: String): PatientSummary? = transaction(db) {
+    fun update(clinicId: Long, document: String, sent: PatientSummary, by: String, keepClinical: Boolean = false): PatientSummary? = transaction(db) {
         val current = find(clinicId, document, deleted = false) ?: return@transaction null
+        val p = if (!keepClinical) sent else sent.copy(
+            bloodType = current.bloodType, allergies = current.allergies, conditions = current.conditions, medications = current.medications,
+        )
         val where = { (Patients.clinicId eq clinicId) and (Patients.document eq document) }
         val version = Patients.selectAll().where(where).single()[Patients.version]
         PatientVersions.insert {
@@ -180,6 +185,24 @@ class PatientService(private val db: Database) {
 }
 
 /**
+ * R-21: the one gate for clinical data. Patient routes answer through [shown] and receive through [receivePatient],
+ * so staff outside the health chain ([StaffType.seesClinical] false) neither get nor write clinical fields.
+ */
+private val Clinic.seesClinical: Boolean get() = myStaffType.seesClinical
+
+private fun Clinic.shown(p: PatientSummary): PatientSummary = if (seesClinical) p else p.withoutClinical()
+
+/** The sent patient, cleaned; null after answering 403 if [clinic]'s caller may not write the clinical fields it carries. */
+private suspend fun ApplicationCall.receivePatient(clinic: Clinic): PatientSummary? {
+    val sent = receive<PatientSummary>().cleaned()
+    if (sent.hasClinical && !clinic.seesClinical) {
+        respond(HttpStatusCode.Forbidden)
+        return null
+    }
+    return sent
+}
+
+/**
  * Mounted under /clinics/{id}, inside the authenticated routes. [scope] resolves the call to its clinic and the
  * clinic ids whose patients it may see (itself, or every sharing clinic of the account); null answers 404.
  */
@@ -192,19 +215,19 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
     route("/patients") {
         // The list is not a read of anyone's record; opening one is, and is logged (R-22).
         get {
-            val (_, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-            call.respond(service.list(visible))
+            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            call.respond(service.list(visible).map(clinic::shown))
         }
         get("/{document}") {
-            val (_, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
             val document = call.parameters["document"].orEmpty()
-            call.respond(service.get(visible, document, call.owner) ?: return@get call.respond(HttpStatusCode.NotFound))
+            call.respond(clinic.shown(service.get(visible, document, call.owner) ?: return@get call.respond(HttpStatusCode.NotFound)))
         }
         post {
             val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
             val branchIds = clinic.branches.mapTo(HashSet()) { it.id }
             // Without branches there is none to record, whatever the app sent.
-            val sent = call.receive<PatientSummary>().cleaned()
+            val sent = call.receivePatient(clinic) ?: return@post
             // Heads and workers register in their own branch, whatever the app sent; the administrator picks.
             val received = if (clinic.isAdmin) sent else sent.copy(branchId = clinic.myBranchId)
             val patient = received.copy(
@@ -217,28 +240,29 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
                 errors.isNotEmpty() -> call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
                 !service.create(clinic.id, patient, call.owner) ->
                     call.respond(HttpStatusCode.Conflict, listOf(PatientError.DOCUMENT_TAKEN.name))
-                else -> call.respond(HttpStatusCode.Created, patient.copy(clinicId = clinic.id))
+                else -> call.respond(HttpStatusCode.Created, clinic.shown(patient.copy(clinicId = clinic.id)))
             }
         }
         // Any role may edit (it works with patients): the replaced version is kept (R-12) with who replaced it (R-11).
         put("/{document}") {
             val (clinic, _) = scope(call) ?: return@put call.respond(HttpStatusCode.NotFound)
             val document = call.parameters["document"].orEmpty()
-            val sent = call.receive<PatientSummary>().cleaned().copy(document = document)
+            val sent = (call.receivePatient(clinic) ?: return@put).copy(document = document)
             val errors = sent.validate(existingDocuments = emptySet(), today = today())
             if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-            call.respond(service.update(clinic.id, document, sent, call.owner) ?: return@put call.respond(HttpStatusCode.NotFound))
+            val stored = service.update(clinic.id, document, sent, call.owner, keepClinical = !clinic.seesClinical)
+            call.respond(clinic.shown(stored ?: return@put call.respond(HttpStatusCode.NotFound)))
         }
         // Any role may delete (it works with patients) and undo; only patients of this clinic, not shared ones.
         delete("/{document}") {
             val (clinic, _) = scope(call) ?: return@delete call.respond(HttpStatusCode.NotFound)
             val document = call.parameters["document"].orEmpty()
-            call.respond(service.delete(clinic.id, document, call.owner) ?: return@delete call.respond(HttpStatusCode.NotFound))
+            call.respond(clinic.shown(service.delete(clinic.id, document, call.owner) ?: return@delete call.respond(HttpStatusCode.NotFound)))
         }
         post("/{document}/restore") {
             val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
             val document = call.parameters["document"].orEmpty()
-            call.respond(service.restore(clinic.id, document, call.owner) ?: return@post call.respond(HttpStatusCode.NotFound))
+            call.respond(clinic.shown(service.restore(clinic.id, document, call.owner) ?: return@post call.respond(HttpStatusCode.NotFound)))
         }
     }
 }

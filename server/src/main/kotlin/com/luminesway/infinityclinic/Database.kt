@@ -52,6 +52,8 @@ object Clinics : Table("clinics") {
     val taxId = varchar("tax_id", 80).nullable()
     val phone = varchar("phone", 80).nullable()
     val email = varchar("email", 320).nullable()
+    /** R-21: the administrator's StaffType, picked when creating the clinic. */
+    val ownerStaffType = varchar("owner_staff_type", 16).default("MEDICINA")
     val createdAt = long("created_at")
     /** Soft delete: a deleted clinic disappears with its branches and patients, but its rows stay and can be restored. */
     val deletedAt = long("deleted_at").nullable()
@@ -84,6 +86,8 @@ object Members : Table("members") {
     val email = varchar("email", 320).index()
     val role = varchar("role", 16)
     val branchId = long("branch_id").references(Branches.id)
+    /** R-21: their StaffType. People added before it existed get RECEPCION, the least access, until re-added. */
+    val staffType = varchar("staff_type", 16).default("RECEPCION")
     val createdAt = long("created_at")
     /** Removed from the team (soft): no access, but the record stays; adding the e-mail again revives the row. */
     val deletedAt = long("deleted_at").nullable()
@@ -218,6 +222,8 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
             exec("ALTER TABLE patients DROP COLUMN name")
         }
         addMissing("members", "deleted_at" to "BIGINT NULL")
+        addMissing("members", "staff_type" to "VARCHAR(16) NOT NULL DEFAULT 'RECEPCION'")
+        addMissing("clinics", "owner_staff_type" to "VARCHAR(16) NOT NULL DEFAULT 'MEDICINA'")
         addMissing(
             "users",
             "name" to "VARCHAR(80) NULL", "phone" to "VARCHAR(80) NULL", "title" to "VARCHAR(80) NULL",

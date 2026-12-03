@@ -13,6 +13,7 @@ import kotlin.io.encoding.Base64
  * Its [branches] (sucursales) all see the clinic's patients; each patient records the branch that registered it.
  * [taxId] (RUC), [phone] and [email] are the clinic's own contact data; addresses belong to each branch.
  * [role] and [myBranchId] are the signed-in account's place in it, filled in by the server and ignored when sent.
+ * [myStaffType] is the account's kind of staff here (R-21); sent on creation, it is the administrator's own.
  */
 @Serializable
 data class Clinic(
@@ -26,6 +27,7 @@ data class Clinic(
     val email: String? = null,
     val role: Role = Role.ADMIN,
     val myBranchId: Long? = null,
+    val myStaffType: StaffType = StaffType.MEDICINA,
 ) {
     /** Whether the signed-in account may edit or delete the clinic and its branches: only its administrator. */
     val isAdmin: Boolean get() = role == Role.ADMIN
@@ -166,8 +168,18 @@ fun Clinic.cleaned(): Clinic = copy(
 enum class Role { ADMIN, BRANCH_HEAD, WORKER }
 
 /**
- * Someone added to a clinic by e-mail, with their [role] in one branch. [registered] is false while nobody has an
- * account with that e-mail: they get access as soon as they register with it.
+ * R-21 (AM 5216 arts. 14 and 27): the kind of staff someone is in a clinic, on top of their [Role]. The health chain
+ * ([seesClinical]) sees and writes clinical data; reception and administration only the patient's identification.
+ */
+@Serializable
+enum class StaffType(val seesClinical: Boolean) {
+    MEDICINA(true), ODONTOLOGIA(true), PSICOLOGIA(true), OBSTETRICIA(true), ENFERMERIA(true), ESTADISTICA(true),
+    TRABAJO_SOCIAL(true), RECEPCION(false), ADMINISTRACION(false),
+}
+
+/**
+ * Someone added to a clinic by e-mail, with their [role] in one branch and their [staffType] (R-21). [registered] is
+ * false while nobody has an account with that e-mail: they get access as soon as they register with it.
  */
 @Serializable
 data class Member(
@@ -178,6 +190,7 @@ data class Member(
     val registered: Boolean = false,
     val name: String? = null, // name and job title from their profile, filled by the server
     val title: String? = null,
+    val staffType: StaffType = StaffType.RECEPCION, // least access when unsaid
 )
 
 enum class MemberError { EMAIL_INVALID, NOT_ALLOWED, ALREADY_MEMBER, IS_ADMIN }

@@ -6,6 +6,7 @@ import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.PatientSummary
@@ -186,7 +187,7 @@ class PatientTest {
         val (centro, valle) = clinic.branches
         suspend fun Api.members() = send(HttpMethod.Get, "/clinics/${clinic.id}/members")
         suspend fun Api.addMember(email: String, role: Role, branch: Branch) =
-            send(HttpMethod.Post, "/clinics/${clinic.id}/members", Member(email, role, branch.id))
+            send(HttpMethod.Post, "/clinics/${clinic.id}/members", Member(email, role, branch.id, staffType = StaffType.MEDICINA))
         suspend fun Api.removeMember(email: String) = send(HttpMethod.Delete, "/clinics/${clinic.id}/members/$email")
 
         // The administrator adds by e-mail, even before the person has an account.
@@ -237,6 +238,37 @@ class PatientTest {
     }
 
     @Test
+    fun receptionSeesOnlyIdentificationWhileTheHealthChainSeesClinicalData() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1")))).body<Clinic>()
+        val centro = clinic.branches.single()
+        assertEquals(StaffType.MEDICINA, clinic.myStaffType) // R-21: the administrator's own, picked on creation
+        for ((email, type) in listOf("recepcion@clinica.com" to StaffType.RECEPCION, "medico@clinica.com" to StaffType.MEDICINA)) {
+            admin.send(HttpMethod.Post, "/clinics/${clinic.id}/members", Member(email, Role.WORKER, centro.id, staffType = type))
+        }
+        admin.newPatient(clinic.id, ana.copy(branchId = centro.id))
+        val path = "/clinics/${clinic.id}/patients/1700000001"
+
+        // Reception: identification only, in the list and the record, and no clinical writes.
+        val reception = signUp("recepcion@clinica.com")
+        assertEquals(StaffType.RECEPCION, reception.clinics().single().myStaffType)
+        assertNull(reception.patients(clinic.id).body<List<PatientSummary>>().single().allergies)
+        val seen = reception.send(HttpMethod.Get, path).body<PatientSummary>()
+        assertEquals(null to null, seen.allergies to seen.bloodType)
+        assertEquals(HttpStatusCode.Forbidden, reception.send(HttpMethod.Put, path, seen.copy(allergies = "Látex")).status)
+        assertEquals(HttpStatusCode.Forbidden, reception.newPatient(clinic.id, ana.copy(document = "1700000002")).status)
+        // Editing the contact data leaves the clinical data it never saw untouched.
+        assertEquals(HttpStatusCode.OK, reception.send(HttpMethod.Put, path, seen.copy(phone = "0999999999")).status)
+
+        // Medicine sees and writes it.
+        val doctor = signUp("medico@clinica.com")
+        val record = doctor.send(HttpMethod.Get, path).body<PatientSummary>()
+        assertEquals("Penicilina" to "0999999999", record.allergies to record.phone)
+        assertEquals("Látex", doctor.send(HttpMethod.Put, path, record.copy(allergies = "Látex")).body<PatientSummary>().allergies)
+    }
+
+    @Test
     fun patientsAndTeamMembersAreDeletedLogicallyAndComeBack() = testApplication {
         val db = testDatabase()
         application { module(db) }
@@ -249,7 +281,7 @@ class PatientTest {
         assertEquals(norte.id, admin.patients(sur.id).body<List<PatientSummary>>().single().clinicId) // shared: says whose it is
 
         // A worker may delete, only from the patient's own clinic.
-        admin.send(HttpMethod.Post, "/clinics/${norte.id}/members", Member("ana@clinica.com", Role.WORKER, centro.id))
+        admin.send(HttpMethod.Post, "/clinics/${norte.id}/members", Member("ana@clinica.com", Role.WORKER, centro.id, staffType = StaffType.ENFERMERIA))
         val worker = signUp("ana@clinica.com")
         val path = "/clinics/${norte.id}/patients/${stored.document}"
         assertEquals(HttpStatusCode.NotFound, admin.send(HttpMethod.Delete, "/clinics/${sur.id}/patients/${stored.document}").status)
