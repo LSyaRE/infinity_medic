@@ -21,9 +21,10 @@ interface Backups {
 
     /**
      * Restores the backup [name] the next time the app starts, when the database is closed. The current database is
-     * kept first as another backup, so a restore can be undone.
+     * kept first as another backup, so a restore can be undone. [by] is the e-mail of who asks for it: the access log
+     * names them on the restore line (R-22).
      */
-    fun restoreOnNextStart(name: String)
+    fun restoreOnNextStart(name: String, by: String)
 }
 
 /** One backup attempt, made at [at] (epoch millis): [file] when it was written and verified, else [error] says why not. */

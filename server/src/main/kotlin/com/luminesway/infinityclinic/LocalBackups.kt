@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.carryOverAccessLog
+import com.luminesway.infinityclinic.audit.verifyAccessLog
 import com.luminesway.infinityclinic.backup.BackupStatus
 import com.luminesway.infinityclinic.backup.Backups
 import com.luminesway.infinityclinic.patients.reapplyErasures
@@ -12,9 +13,13 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.sql.Connection
 import java.sql.DriverManager
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+
+/** R-32: days a `before-restore-*` copy is kept; it may still hold contacts erased since, so it doesn't stay forever. */
+internal const val BEFORE_RESTORE_DAYS = 30L
 
 /**
  * R-23: backups of the encrypted desktop database at [dbPath] in [dir], as `clinic-<date>_<time>.db.enc`.
@@ -23,7 +28,8 @@ import java.time.format.DateTimeFormatter
  * before it counts: a temporary copy is opened with the key, must pass `PRAGMA integrity_check` and hold as many
  * patients as the database. Only the newest [KEEP] are kept; they are copies of the same database, not records,
  * so dropping old ones doesn't touch R-30. The current database, kept before a restore, is `before-restore-*.db.enc`
- * and is never dropped. A restore doesn't undo an erasure request (R-32): see [applyPendingRestore].
+ * and is dropped after [BEFORE_RESTORE_DAYS] (R-32: it may hold contacts erased since). A restore doesn't undo an
+ * erasure request (R-32): see [applyPendingRestore].
  */
 class LocalBackups(private val dbPath: String, private val key: String, private val dir: File) : Backups {
     private val statusFile = File(dir, "last.txt")
@@ -53,9 +59,10 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         return if (names().any { it.startsWith(today) }) null else backUp()
     }
 
-    override fun restoreOnNextStart(name: String) {
+    /** Writes the backup's name and, on the next line, [by] (R-22: the restore line names who asked for it). */
+    override fun restoreOnNextStart(name: String, by: String) {
         require(File(dir, name).isFile && name.endsWith(SUFFIX)) { "no backup $name" }
-        pendingFile.writeText(name)
+        pendingFile.writeText("$name\n$by")
     }
 
     /**
@@ -66,36 +73,57 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
      * R-32: every erasure request of the current database is answered again in the restored copy before it goes in
      * (see [reapplyErasures]), so a backup older than a request doesn't bring the contact back. The backups themselves
      * aren't changed: one taken before a request keeps the contact until it is dropped (only the newest [KEEP] stay),
-     * and so does a `before-restore-*` copy taken before a request, which is never dropped.
+     * and so does a `before-restore-*` copy taken before a request, until it is dropped after [BEFORE_RESTORE_DAYS].
+     * Those are dropped here, on every start, after the restore (so an old copy asked for still restores).
      *
      * R-22: the access log isn't rolled back either. Lines the backup lacks are carried over from the current database
-     * and the restore itself is logged, by [RESTORED_BY] (see [carryOverAccessLog]).
+     * and the restore itself is logged, by who asked for it in [restoreOnNextStart] ([RESTORED_BY] for a request
+     * written before it was recorded). If the current log doesn't verify, the restore goes on, but the copy is named
+     * `before-restore-*-broken-log.db.enc`, is never dropped (it is the evidence) and the log says so with an
+     * [com.luminesway.infinityclinic.audit.AccessAction.LOG_BROKEN] line (see [carryOverAccessLog]).
      */
     fun applyPendingRestore() {
-        val name = pendingFile.takeIf { it.exists() }?.readText()?.trim() ?: return
+        try {
+            restorePending()
+        } finally {
+            dropExpiredBeforeRestore()
+        }
+    }
+
+    private fun restorePending() {
+        val pending = pendingFile.takeIf { it.exists() }?.readLines()?.map(String::trim) ?: return
         pendingFile.delete()
-        val backup = File(dir, name).takeIf { it.isFile } ?: return
+        val backup = pending.firstOrNull()?.let { File(dir, it) }?.takeIf { it.isFile } ?: return
+        val by = pending.getOrNull(1)?.ifEmpty { null } ?: RESTORED_BY
         val db = File(dbPath)
-        val current = File(dir, "before-restore-${STAMP.format(LocalDateTime.now())}$SUFFIX")
         // Read before anything changes: if the current database can't be read, the restore stops here.
-        val (erasures, log) = if (db.exists()) {
-            transaction(connectDatabase(dbPath, key)) { ErasureRequests.selectAll().toList() to AccessLogTable.selectAll().toList() }
-        } else emptyList<ResultRow>() to emptyList()
+        val (erasures, log, intact) = if (db.exists()) {
+            val currentDb = connectDatabase(dbPath, key)
+            transaction(currentDb) { Triple(ErasureRequests.selectAll().toList(), AccessLogTable.selectAll().toList(), verifyAccessLog(currentDb)) }
+        } else Triple(emptyList<ResultRow>(), emptyList<ResultRow>(), true)
+        val current = File(dir, "$BEFORE_RESTORE${STAMP.format(LocalDateTime.now())}${if (intact) "" else BROKEN_LOG}$SUFFIX")
         if (db.exists()) {
             open(dbPath).use { it.patients() } // rolls back a hot journal left by a crash, so the copy is whole
             db.copyTo(current)
         }
-        val restored = File(dir, "$name.restoring").apply { delete() }
+        val restored = File(dir, "${backup.name}.restoring").apply { delete() }
         try {
             backup.copyTo(restored)
             val restoredDb = connectDatabase(restored.path, key)
             reapplyErasures(restoredDb, erasures)
-            carryOverAccessLog(restoredDb, log, RESTORED_BY)
+            carryOverAccessLog(restoredDb, log, by, brokenCopy = current.name.removePrefix(BEFORE_RESTORE).removeSuffix(SUFFIX).takeUnless { intact })
             open(restored.path).use { it.patients() }
             Files.move(restored.toPath(), db.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } finally {
             restored.delete()
         }
+    }
+
+    /** R-32: drops `before-restore-*` copies older than [BEFORE_RESTORE_DAYS], except broken-log evidence (R-22). */
+    private fun dropExpiredBeforeRestore() {
+        val oldest = System.currentTimeMillis() - Duration.ofDays(BEFORE_RESTORE_DAYS).toMillis()
+        dir.listFiles { f -> f.name.startsWith(BEFORE_RESTORE) && f.name.endsWith(SUFFIX) && !f.name.endsWith("$BROKEN_LOG$SUFFIX") }
+            .orEmpty().filter { it.lastModified() < oldest }.forEach { it.delete() }
     }
 
     private fun backUpAndVerify(now: LocalDateTime): File {
@@ -143,7 +171,10 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         const val PREFIX = "clinic-"
         const val SUFFIX = ".db.enc"
         const val KEEP = 30
-        /** Who the access log names for a restore: it runs on start, before anyone signs in, and the request doesn't say who. */
+        const val BEFORE_RESTORE = "before-restore-"
+        /** Ends the name of a `before-restore-*` copy whose access log didn't verify (R-22): kept as evidence. */
+        const val BROKEN_LOG = "-broken-log"
+        /** Who the access log names for a restore whose request, written by an older version, doesn't say who asked. */
         const val RESTORED_BY = "system"
         val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss")
     }

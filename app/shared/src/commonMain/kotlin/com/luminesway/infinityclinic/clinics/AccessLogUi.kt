@@ -30,6 +30,7 @@ private val AccessAction.label: StringResource
         AccessAction.MEMBER_ADD -> Res.string.access_action_member_add
         AccessAction.MEMBER_UPDATE -> Res.string.access_action_member_update
         AccessAction.MEMBER_REMOVE -> Res.string.access_action_member_remove
+        AccessAction.LOG_BROKEN -> Res.string.access_action_log_broken
     }
 
 /** How many lines are drawn. ponytail: the newest ones only; add paging if admins need to scroll further back. */

@@ -301,6 +301,7 @@
     <string name="access_action_member_add">Añadió al equipo</string>
     <string name="access_action_member_update">Editó al miembro del equipo</string>
     <string name="access_action_member_remove">Quitó del equipo</string>
+    <string name="access_action_log_broken">Al restaurar, la bitácora estaba alterada; se guardó la copia</string>
     <string name="action_more">Más opciones</string>
     <string name="patient_export">Exportar datos del paciente</string>
     <string name="patient_delete">Eliminar paciente</string>
