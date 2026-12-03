@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.patients.PatientError.*
 import com.luminesway.infinityclinic.patients.step
 import com.luminesway.infinityclinic.patients.NewPatientStep
 import com.luminesway.infinityclinic.patients.Sex
+import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.MAX_NAME_PART
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.cleanName
@@ -18,8 +19,17 @@ class NewPatientTest {
 
     private fun errors(surname: String = "Torres", name: String = "Ana", document: String = "1700000001",
                        birth: LocalDate? = LocalDate(1990, 1, 1), sex: Sex? = Sex.FEMALE, email: String = "",
-                       middle: String = "", review: Boolean = false) =
-        validateNewPatient(surname, "", name, middle, document, birth, sex, email, existing, today, nameNeedsReview = review)
+                       middle: String = "", review: Boolean = false, type: DocumentType? = null) =
+        validateNewPatient(surname, "", name, middle, document, birth, sex, email, existing, today, nameNeedsReview = review, documentType = type)
+
+    @Test
+    fun onlyACedulaIsCheckedForItsCheckDigit() {
+        // R-02: a cédula must pass modulo 10; a passport or refugee card has no check digit.
+        assertEquals(emptySet(), errors(type = DocumentType.CEDULA))
+        assertEquals(setOf(DOCUMENT_INVALID), errors(document = "1700000002", type = DocumentType.CEDULA))
+        assertEquals(emptySet(), errors(document = "AB123456", type = DocumentType.PASAPORTE))
+        assertEquals(emptySet(), errors(document = "1700000002")) // no type yet: from before R-02, not blocked
+    }
 
     @Test
     fun validFormHasNoErrors() {

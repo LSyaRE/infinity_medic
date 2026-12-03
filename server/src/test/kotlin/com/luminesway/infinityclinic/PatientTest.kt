@@ -7,6 +7,7 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.Typology
+import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
@@ -335,6 +336,29 @@ class PatientTest {
     }
 
     @Test
+    fun theDocumentIsOneRecordNumberAcrossSharingClinicsAndACedulaIsChecked() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val norte = doc.newClinic(Clinic(name = "Norte", sharePatients = true)).body<Clinic>()
+        val sur = doc.newClinic(Clinic(name = "Sur", sharePatients = true)).body<Clinic>()
+        val valle = doc.newClinic(Clinic(name = "Valle")).body<Clinic>()
+        val cedula = ana.copy(documentType = DocumentType.CEDULA)
+
+        // R-02: a cédula must pass its check digit; a passport has none.
+        val bad = doc.newPatient(norte.id, cedula.copy(document = "1700000002"))
+        assertEquals(listOf("DOCUMENT_INVALID"), bad.body<List<String>>())
+        val passport = doc.newPatient(norte.id, ana.copy(document = "AB123", documentType = DocumentType.PASAPORTE))
+        assertEquals(DocumentType.PASAPORTE, passport.body<PatientSummary>().documentType)
+
+        // R-03: the same document can't be registered again in a clinic that shares with Norte, only in one that doesn't.
+        assertEquals(DocumentType.CEDULA, doc.newPatient(norte.id, cedula).body<PatientSummary>().documentType)
+        val again = doc.newPatient(sur.id, cedula)
+        assertEquals(HttpStatusCode.Conflict, again.status)
+        assertEquals(listOf("DOCUMENT_TAKEN"), again.body<List<String>>())
+        assertEquals(HttpStatusCode.Created, doc.newPatient(valle.id, cedula).status)
+    }
+
+    @Test
     fun branchesShareTheClinicsPatientsAndEachPatientRecordsItsBranch() = testApplication {
         application { module(testDatabase()) }
         val doc = signUp("doc@clinica.com")
@@ -391,10 +415,13 @@ class PatientTest {
                     "blood_type TEXT, allergies TEXT, conditions TEXT, medications TEXT, created_at BIGINT, PRIMARY KEY (clinic_id, document))",
             )
             it.createStatement().executeUpdate("INSERT INTO patients (clinic_id, document, name, birth_date, created_at) VALUES (1, '1', 'Antiguo Pérez', '1990-01-01', 1)")
+            it.createStatement().executeUpdate("INSERT INTO patients (clinic_id, document, name, birth_date, created_at) VALUES (1, '1710034065', 'Otra Vez', '1990-01-01', 0)")
         }
         connectDatabase(file.path)
         // R-01: the old name goes whole into the first name, flagged for review; it is never split by guessing.
-        val old = PatientService(connectDatabase(file.path)).list(listOf(1L)).single() // a second start changes nothing
+        val (old, cedula) = PatientService(connectDatabase(file.path)).list(listOf(1L)) // a second start changes nothing
+        // R-02: a valid cédula becomes CEDULA; anything else is left without a type, to be completed.
+        assertEquals(null to DocumentType.CEDULA, old.documentType to cedula.documentType)
         assertEquals("" to "Antiguo Pérez", old.firstSurname to old.firstName)
         assertTrue(old.nameNeedsReview)
         assertNull(old.branchId)

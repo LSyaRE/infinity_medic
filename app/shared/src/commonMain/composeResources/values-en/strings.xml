@@ -75,6 +75,7 @@
     <string name="new_patient_middle_name">Middle name</string>
     <string name="new_patient_name_too_long">At most 60 characters.</string>
     <string name="patient_name_needs_review">Name to review: split surnames and names as on the ID card.</string>
+    <string name="patient_document_type_missing">Document type missing: complete it in the record.</string>
     <string name="new_patient_document">ID document *</string>
     <string name="new_patient_birth_date">Date of birth *</string>
     <string name="new_patient_phone">Phone</string>
@@ -85,6 +86,11 @@
     <string name="new_patient_save">Save patient</string>
     <string name="new_patient_required">This field is required.</string>
     <string name="new_patient_document_taken">A patient with this ID already exists.</string>
+    <string name="new_patient_document_invalid">Invalid cédula: check the digits.</string>
+    <string name="new_patient_document_type">Document type *</string>
+    <string name="document_type_cedula">Cédula (ID card)</string>
+    <string name="document_type_pasaporte">Passport</string>
+    <string name="document_type_refugiado">Refugee card</string>
     <string name="new_patient_birth_future">The date can’t be in the future.</string>
     <string name="new_patient_email_invalid">Check the email, e.g. name@example.com.</string>
     <string name="new_patient_saved">“%1$s” registered.</string>

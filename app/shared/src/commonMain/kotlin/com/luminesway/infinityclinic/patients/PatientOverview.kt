@@ -75,6 +75,10 @@ private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit, onDelete
             if (patient.nameNeedsReview) {
                 Text(stringResource(Res.string.patient_name_needs_review), style = MaterialTheme.typography.bodyMedium, color = colors.error)
             }
+            // R-02: from before document types, and not a valid cédula, so no type could be assumed.
+            if (patient.documentType == null) {
+                Text(stringResource(Res.string.patient_document_type_missing), style = MaterialTheme.typography.bodyMedium, color = colors.error)
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 stringResource(Res.string.patient_meta, patient.document, patient.age),

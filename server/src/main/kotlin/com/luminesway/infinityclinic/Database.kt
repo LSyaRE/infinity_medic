@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
+import com.luminesway.infinityclinic.patients.DocumentType
 import org.jetbrains.exposed.v1.core.DatabaseConfig
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.lessEq
@@ -91,7 +92,7 @@ object Members : Table("members") {
 }
 
 /**
- * Each patient belongs to one clinic; the same document may exist in two clinics.
+ * Each patient belongs to one clinic; the same document may exist in two clinics that don't share patients (R-03).
  * [branchId] is the branch that registered it (null for clinics without branches, or patients from before them).
  */
 object Patients : Table("patients") {
@@ -103,6 +104,7 @@ object Patients : Table("patients") {
     val firstName = varchar("first_name", 200)
     val middleName = varchar("middle_name", 200).nullable()
     val nameNeedsReview = bool("name_needs_review").default(false)
+    val documentType = varchar("document_type", 16).nullable() // R-02: DocumentType name; null = to be completed
     val birthDate = varchar("birth_date", 10) // ISO yyyy-mm-dd: sorts and compares correctly as text
     val sex = varchar("sex", 8).nullable()
     val phone = varchar("phone", 40).nullable()
@@ -204,14 +206,20 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         val patientColumns = columnsOf("patients")
         if (patientColumns.isNotEmpty() && "clinic_id" !in patientColumns) exec("ALTER TABLE patients RENAME TO patients_before_clinics")
         SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, Incidents, IncidentAcks, AccessLogTable)
+        val hadDocumentType = "document_type" in columnsOf("patients")
         // Patients from before branches keep an unknown (null) branch.
         addMissing(
             "patients",
             "branch_id" to "BIGINT NULL REFERENCES branches(id)", "deleted_at" to "BIGINT NULL", "version" to "INT NOT NULL DEFAULT 1",
             "first_surname" to "VARCHAR(200) NOT NULL DEFAULT ''", "second_surname" to "VARCHAR(200) NULL",
             "first_name" to "VARCHAR(200) NOT NULL DEFAULT ''", "middle_name" to "VARCHAR(200) NULL",
-            "name_needs_review" to "BOOLEAN NOT NULL DEFAULT 0",
+            "name_needs_review" to "BOOLEAN NOT NULL DEFAULT 0", "document_type" to "VARCHAR(16) NULL",
         )
+        // R-02: a document from before types existed is a cédula if it passes the check; otherwise it stays null, to complete.
+        if (!hadDocumentType) {
+            val cedulas = Patients.selectAll().map { it[Patients.document] }.filter(::isValidCedula).distinct()
+            if (cedulas.isNotEmpty()) Patients.update({ Patients.document inList cedulas }) { it[documentType] = DocumentType.CEDULA.name }
+        }
         // R-01: the old single name goes whole into first_name, flagged for review. Never guess where to split it.
         if ("name" in columnsOf("patients")) {
             exec("UPDATE patients SET first_name = COALESCE(name, ''), name_needs_review = 1")
