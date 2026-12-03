@@ -39,6 +39,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
+import com.luminesway.infinityclinic.foldForSearch
 import com.luminesway.infinityclinic.shortcutHint
 import com.luminesway.infinityclinic.ui.KeyHint
 import com.luminesway.infinityclinic.ui.WithTooltip
@@ -46,11 +47,6 @@ import demo1.app.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-
-private val ACCENTS = mapOf('á' to 'a', 'é' to 'e', 'í' to 'i', 'ó' to 'o', 'ú' to 'u', 'ü' to 'u', 'ñ' to 'n')
-
-/** Lowercase and drop Spanish accents, so "lucia" finds "Lucía". */
-internal fun foldForSearch(text: String): String = text.lowercase().map { ACCENTS[it] ?: it }.joinToString("")
 
 /** True when the query appears in the patient's name (accent/case-insensitive) or document. */
 internal fun PatientSummary.matches(query: String): Boolean {

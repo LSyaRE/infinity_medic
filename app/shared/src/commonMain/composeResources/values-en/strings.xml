@@ -31,6 +31,8 @@
     <string name="patients_empty_body">Patients you register will show up here. Start with “New patient”.</string>
     <string name="patients_no_results">No patient matches “%1$s”</string>
     <string name="search_clear">Clear search</string>
+    <string name="diagnosis_search_label">Diagnosis (ICD‑10): code or text</string>
+    <string name="diagnosis_no_results">No diagnosis matches “%1$s”</string>
     <string name="search_open">Search patient…</string>
     <string name="search_palette_hint">Type the patient’s name or ID number.</string>
     <string name="search_add_named">Add new patient “%1$s”</string>
