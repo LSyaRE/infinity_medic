@@ -116,6 +116,22 @@ object PatientVersions : Table("patient_versions") {
 }
 
 /**
+ * R-22: who did what with which patient's record, and when. Append-only and hash-chained: see
+ * [com.luminesway.infinityclinic.audit.logAccess]. No foreign keys, so purging a clinic never has to touch it.
+ */
+object AccessLogTable : Table("access_log") {
+    val id = long("id").autoIncrement()
+    val at = long("at")
+    val email = varchar("email", 320)
+    val clinicId = long("clinic_id").index()
+    val document = varchar("document", 32)
+    val action = varchar("action", 16)
+    val prevHash = varchar("prev_hash", 64)
+    val hash = varchar("hash", 64)
+    override val primaryKey = PrimaryKey(id)
+}
+
+/**
  * Opens (or creates) the SQLite file and its tables. Path comes from CLINIC_DB, default ./clinic.db.
  * ponytail: tables are created if missing, no migrations. Add a migration tool before changing a column.
  */
@@ -139,7 +155,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db"): D
         // Patients created before clinics existed have no clinic: keep them aside instead of deleting them.
         val patientColumns = columnsOf("patients")
         if (patientColumns.isNotEmpty() && "clinic_id" !in patientColumns) exec("ALTER TABLE patients RENAME TO patients_before_clinics")
-        SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions)
+        SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, AccessLogTable)
         // Patients from before branches keep an unknown (null) branch.
         addMissing(
             "patients",

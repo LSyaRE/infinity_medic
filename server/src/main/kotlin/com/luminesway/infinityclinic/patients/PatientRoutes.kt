@@ -3,6 +3,10 @@ package com.luminesway.infinityclinic.patients
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.PatientVersions
 import com.luminesway.infinityclinic.Patients
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.owner
 import kotlinx.serialization.json.Json
@@ -39,10 +43,22 @@ class PatientService(private val db: Database) {
             .orderBy(Patients.createdAt, SortOrder.DESC).map(::toPatient)
     }
 
+    /**
+     * Opens one live patient's record among [clinicIds] (the clinics the caller sees), logging a READ by [by] under
+     * the patient's own clinic (R-22). Null, and nothing logged, if there is no such patient.
+     */
+    fun get(clinicIds: List<Long>, document: String, by: String): PatientSummary? = transaction(db) {
+        val patient = Patients.join(Branches, JoinType.LEFT, Patients.branchId, Branches.id).selectAll()
+            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
+            .firstOrNull()?.let(::toPatient) ?: return@transaction null
+        logAccess(by, patient.clinicId, document, AccessAction.READ)
+        patient
+    }
+
     /** Stores an already validated, cleaned patient in [clinicId]. Returns false if the document is taken there. */
-    fun create(clinicId: Long, p: PatientSummary): Boolean = transaction(db) {
+    fun create(clinicId: Long, p: PatientSummary, by: String): Boolean = transaction(db) {
         // INSERT OR IGNORE on the primary key: a duplicate document can't slip in between a check and the insert.
-        Patients.insertIgnore {
+        val created = Patients.insertIgnore {
             it[Patients.clinicId] = clinicId
             it[document] = p.document
             it[name] = p.name
@@ -61,6 +77,8 @@ class PatientService(private val db: Database) {
             it[branchId] = p.branchId
             it[createdAt] = System.currentTimeMillis()
         }.insertedCount == 1
+        if (created) logAccess(by, clinicId, p.document, AccessAction.CREATE) // R-22
+        created
     }
 
     /**
@@ -96,22 +114,28 @@ class PatientService(private val db: Database) {
             it[medications] = p.medications
             it[Patients.version] = version + 1
         }
+        logAccess(by, clinicId, document, AccessAction.UPDATE) // R-22
         find(clinicId, document, deleted = false)
     }
 
     /** Soft delete of a patient of [clinicId]. Returns it as it was, or null if there is no such (live) patient. */
-    fun delete(clinicId: Long, document: String): PatientSummary? = transaction(db) {
+    fun delete(clinicId: Long, document: String, by: String): PatientSummary? = transaction(db) {
         val patient = find(clinicId, document, deleted = false) ?: return@transaction null
         Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) { it[deletedAt] = System.currentTimeMillis() }
+        logAccess(by, clinicId, document, AccessAction.DELETE) // R-22
         patient
     }
 
     /** Undoes [delete]. Null if there is no such deleted patient. */
-    fun restore(clinicId: Long, document: String): PatientSummary? = transaction(db) {
+    fun restore(clinicId: Long, document: String, by: String): PatientSummary? = transaction(db) {
         find(clinicId, document, deleted = true) ?: return@transaction null
         Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) { it[deletedAt] = null }
+        logAccess(by, clinicId, document, AccessAction.RESTORE) // R-22
         find(clinicId, document, deleted = false)
     }
+
+    /** [clinicId]'s access log (R-22); who may read it is the route's call. */
+    fun accessLog(clinicId: Long): AccessLog = accessLogOf(db, clinicId)
 
     private fun find(clinicId: Long, document: String, deleted: Boolean): PatientSummary? =
         Patients.join(Branches, JoinType.LEFT, Patients.branchId, Branches.id).selectAll()
@@ -147,10 +171,21 @@ class PatientService(private val db: Database) {
  * clinic ids whose patients it may see (itself, or every sharing clinic of the account); null answers 404.
  */
 fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pair<Clinic, List<Long>>?) {
+    // R-22: only the administrator reads who opened what.
+    get("/access-log") {
+        val (clinic, _) = scope(call)?.takeIf { it.first.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
+        call.respond(service.accessLog(clinic.id))
+    }
     route("/patients") {
+        // The list is not a read of anyone's record; opening one is, and is logged (R-22).
         get {
             val (_, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
             call.respond(service.list(visible))
+        }
+        get("/{document}") {
+            val (_, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val document = call.parameters["document"].orEmpty()
+            call.respond(service.get(visible, document, call.owner) ?: return@get call.respond(HttpStatusCode.NotFound))
         }
         post {
             val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
@@ -167,7 +202,7 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             val errors = received.validate(existingDocuments = emptySet(), today = today(), branchIds = branchIds)
             when {
                 errors.isNotEmpty() -> call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-                !service.create(clinic.id, patient) ->
+                !service.create(clinic.id, patient, call.owner) ->
                     call.respond(HttpStatusCode.Conflict, listOf(PatientError.DOCUMENT_TAKEN.name))
                 else -> call.respond(HttpStatusCode.Created, patient.copy(clinicId = clinic.id))
             }
@@ -185,12 +220,12 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
         delete("/{document}") {
             val (clinic, _) = scope(call) ?: return@delete call.respond(HttpStatusCode.NotFound)
             val document = call.parameters["document"].orEmpty()
-            call.respond(service.delete(clinic.id, document) ?: return@delete call.respond(HttpStatusCode.NotFound))
+            call.respond(service.delete(clinic.id, document, call.owner) ?: return@delete call.respond(HttpStatusCode.NotFound))
         }
         post("/{document}/restore") {
             val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
             val document = call.parameters["document"].orEmpty()
-            call.respond(service.restore(clinic.id, document) ?: return@post call.respond(HttpStatusCode.NotFound))
+            call.respond(service.restore(clinic.id, document, call.owner) ?: return@post call.respond(HttpStatusCode.NotFound))
         }
     }
 }

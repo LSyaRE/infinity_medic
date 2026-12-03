@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic.clinics
 
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.apiCall
+import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.defaultHttpClient
 import com.luminesway.infinityclinic.currentServerUrl
 import io.ktor.client.*
@@ -51,6 +52,11 @@ class ClinicApi(
             contentType(ContentType.Application.Json)
             setBody(member)
         }
+    }
+
+    /** Who opened or changed which patient, newest first (R-22). Administrator only; anyone else gets a failure. */
+    suspend fun accessLog(token: String, clinicId: Long): ApiResult<AccessLog> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/access-log") { bearerAuth(token) }
     }
 
     suspend fun removeMember(token: String, clinicId: Long, email: String): ApiResult<Member> = apiCall {

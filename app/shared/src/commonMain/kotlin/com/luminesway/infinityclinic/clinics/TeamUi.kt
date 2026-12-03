@@ -107,6 +107,8 @@ fun TeamScreen(
                 if (clinic.isAdmin) {
                     Spacer(Modifier.height(20.dp))
                     Button(onClick = onEditClinic) { Text(stringResource(Res.string.clinic_edit)) }
+                    Spacer(Modifier.height(40.dp))
+                    AccessLogSection(session, clinic, onSessionExpired)
                 }
             }
         }
@@ -151,6 +153,10 @@ fun TeamScreen(
                         BranchTeam(branch, people, session.email, canRemove = { clinic.canManage(it.role, it.branchId) }) { removing = it }
                     }
                 }
+            }
+            if (clinic.isAdmin) {
+                Spacer(Modifier.height(40.dp))
+                AccessLogSection(session, clinic, onSessionExpired)
             }
         }
     }

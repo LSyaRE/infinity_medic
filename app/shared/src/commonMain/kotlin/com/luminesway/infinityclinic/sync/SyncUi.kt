@@ -214,7 +214,8 @@ private fun displayValue(field: String, value: JsonElement): String {
     }
 }
 
-private fun displayTime(epochMillis: Long): String {
+/** [epochMillis] as local date and hh:mm, e.g. for "last synced" and the access log. */
+internal fun displayTime(epochMillis: Long): String {
     val t = Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(TimeZone.currentSystemDefault())
     return "${t.date.display()} ${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
 }

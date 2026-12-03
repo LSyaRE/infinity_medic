@@ -175,6 +175,16 @@ fun MainScreen(
         selectedPatient = null
         clinicDraft = null
     }
+    // R-22: opening a record goes through the server, which logs the READ; the list alone doesn't count.
+    val opened = selectedPatient
+    LaunchedEffect(opened?.clinicId, opened?.document) {
+        if (opened == null) return@LaunchedEffect
+        when (val result = api.get(session.token, clinic.id, opened.document)) {
+            is ApiResult.Ok -> if (selectedPatient?.document == opened.document) selectedPatient = result.value
+            ApiResult.SessionExpired -> sessionExpired()
+            else -> {} // the record stays as listed
+        }
+    }
     // Switching to a clinic where the account is a worker: "Equipo" isn't there, so back to Inicio.
     LaunchedEffect(clinic.managesTeam) { if (destination == Destination.TEAM && !clinic.managesTeam) destination = Destination.DASHBOARD }
     // Pages without the "new patient / new clinic" action.
