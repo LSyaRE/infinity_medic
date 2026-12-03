@@ -40,6 +40,9 @@ data class SyncConflict(val target: SyncTarget, val title: String, val merged: J
 /**
  * What a computer remembers about syncing one account with one server: which local ids are which remote ids,
  * every record as it was at its last sync (the merge base) and the conflicts still open.
+ * The id maps belong to the computer, not the account ([SyncController] keeps them in one file per server), so a
+ * member can sync a clinic its administrator mapped from here. [pending] names the clinics where the account is a
+ * member that can't sync yet: not mapped from here, or the server doesn't count it in their team yet.
  */
 @Serializable
 data class SyncState(
@@ -48,6 +51,7 @@ data class SyncState(
     val base: Map<String, JsonObject> = emptyMap(),
     val conflicts: List<SyncConflict> = emptyList(),
     val lastSync: Long? = null,
+    val pending: List<String> = emptyList(),
 )
 
 /** Why a sync stopped. Everything uploaded before it is kept, so the next one picks up from there. */
@@ -114,7 +118,7 @@ suspend fun connectRemote(remoteUrl: String, email: String, password: String): S
 
 /**
  * Syncs one account's data between this computer's server and a remote one: profile, the clinics it owns with their
- * branches and team, and their patients. Local first: what's here goes up, then what was created on the server from
+ * branches and team, and their patients; in clinics where it is a member, only the patients of its branch. Local first: what's here goes up, then what was created on the server from
  * another device comes down. Something synced before and missing on one side was deleted there and isn't brought back.
  * Records changed on both sides become [SyncConflict]s instead of being overwritten.
  * ponytail: one pass over everything per run; send only what changed since [SyncState.lastSync] past a few thousand patients.
@@ -137,9 +141,10 @@ class SyncEngine(
     private val base = initial.base.toMutableMap()
     private val conflicts = initial.conflicts.toMutableList()
     private var lastSync = initial.lastSync
+    private var pending = initial.pending
 
     /** Everything done so far, also after a failure: saving it keeps what was uploaded. */
-    val state: SyncState get() = SyncState(clinicMap, branchMap, base, conflicts.toList(), lastSync)
+    val state: SyncState get() = SyncState(clinicMap, branchMap, base, conflicts.toList(), lastSync, pending)
 
     private class Side(val auth: AuthApi, val clinics: ClinicApi, val patients: PatientApi, val token: String, val remote: Boolean)
 
@@ -151,11 +156,13 @@ class SyncEngine(
         val localClinics = local.ownClinics()
         var remoteClinics = remote.ownClinics()
         // Deleted here since the last sync: delete it there too (logically; the server keeps it restorable).
-        for ((lid, rid) in clinicMap.toMap()) if (localClinics.none { it.id == lid }) {
-            if (remoteClinics.any { it.id == rid }) remote.clinics.delete(remoteToken, rid).ok(true)
+        // Only clinics this account administers there: the map is shared with the computer's other accounts.
+        for ((lid, rid) in clinicMap.toMap()) if (localClinics.none { it.id == lid } && remoteClinics.any { it.id == rid }) {
+            remote.clinics.delete(remoteToken, rid).ok(true)
             clinicMap -= lid
         }
-        val total = localClinics.sumOf { local.patientsOf(it.id).size }.coerceAtLeast(1)
+        val memberOf = local.clinics.list(localToken).ok(false).filter { !it.isAdmin }
+        val total = (localClinics + memberOf).sumOf { local.patientsOf(it.id).size }.coerceAtLeast(1)
         var done = 0
         for (lc in localClinics) {
             val rid = clinicMap[lc.id]
@@ -173,6 +180,13 @@ class SyncEngine(
             base[SyncTarget(SyncKind.CLINIC, lc.id).key] = encode(Clinic.serializer(), lc)
             syncClinic(lc, rc) {}
         }
+        // Member: only its branch's patients. The clinic, its branches and team are the administrator's to sync.
+        val remoteMemberOf = remote.clinics.list(remoteToken).ok(true).filter { !it.isAdmin }
+        pending = memberOf.filter { lc ->
+            val rc = remoteMemberOf.firstOrNull { it.id == clinicMap[lc.id] } ?: return@filter true
+            done = syncPatients(lc.id, rc.id, onlyBranch = lc.myBranchId) { progress(done + it, total) } + done
+            false
+        }.map { it.name }
         lastSync = Clock.System.now().toEpochMilliseconds()
         progress(total, total)
     }
@@ -191,7 +205,7 @@ class SyncEngine(
         val here = syncBranches(lc, rc.id) // first, so the clinic's base has the branches that came down
         syncRecord(SyncTarget(SyncKind.CLINIC, lc.id), here.name, encode(Clinic.serializer(), here), encode(Clinic.serializer(), rc))
         syncMembers(lc.id, rc.id)
-        return syncPatients(lc.id, rc.id, progress)
+        return syncPatients(lc.id, rc.id, progress = progress)
     }
 
     /** Returns the local clinic as it is afterwards. */
@@ -260,9 +274,13 @@ class SyncEngine(
         }
     }
 
-    /** Returns how many patients it went through. */
-    private suspend fun syncPatients(lid: Long, rid: Long, progress: (Int) -> Unit): Int {
-        val mine = local.patientsOf(lid).toMutableList()
+    /**
+     * Returns how many patients it went through. With [onlyBranch] (a local branch id) only that branch's patients go
+     * up and come down. Clinical fields a member doesn't see (R-21) arrive empty on both sides, so they merge as
+     * unchanged, and each server keeps the stored ones on update.
+     */
+    private suspend fun syncPatients(lid: Long, rid: Long, onlyBranch: Long? = null, progress: (Int) -> Unit): Int {
+        val mine = local.patientsOf(lid).filter { onlyBranch == null || it.branchId == onlyBranch }.toMutableList()
         val theirs = remote.patientsOf(rid).associateBy { it.document }
         val uploaded = mine.size
         mine.forEachIndexed { i, p ->
@@ -284,6 +302,7 @@ class SyncEngine(
         }
         // Created on the server: comes down, in the local branch. In the base but not here: deleted here, removed below.
         for (r in theirs.values) {
+            if (onlyBranch != null && r.branchId != branchMap[onlyBranch]) continue
             val target = SyncTarget(SyncKind.PATIENT, lid, document = r.document)
             if (target.key in base || mine.any { it.document == r.document }) continue
             val branch = r.branchId?.let { id -> branchMap.entries.firstOrNull { it.value == id }?.key }

@@ -330,12 +330,13 @@
     <string name="settings_sync_server">Servidor de sincronización</string>
     <string name="settings_sync_server_body">Esta computadora guarda todo en su propio servidor, también sin internet. Escribe la dirección del servidor central al que se irán subiendo los datos.</string>
     <string name="sync_title">Sincronización</string>
-    <string name="sync_body">Se suben tu perfil, las clínicas que administras con sus sucursales y equipo, y sus pacientes. Mientras la sesión esté abierta se repite cada 5 minutos.</string>
+    <string name="sync_body">Se suben tu perfil, las clínicas que administras con sus sucursales y equipo, y sus pacientes; en las clínicas donde eres miembro, los pacientes de tu sucursal. Mientras la sesión esté abierta se repite cada 5 minutos.</string>
     <string name="sync_need_url">Guarda la dirección del servidor para poder sincronizar.</string>
     <string name="sync_connect">Conectar y sincronizar</string>
     <string name="sync_now">Sincronizar ahora</string>
     <string name="sync_running">Sincronizando… %1$d de %2$d</string>
     <string name="sync_never">Aún no se ha sincronizado.</string>
+    <string name="sync_pending_clinic">La clínica %1$s se sincronizará cuando su administrador la sincronice desde esta computadora.</string>
     <string name="sync_last">Última sincronización: %1$s</string>
     <string name="sync_offline_badge">Sin servidor central</string>
     <string name="sync_offline_hint">Trabajando sin el servidor central. Lo que guardes queda en esta computadora y se sincroniza cuando vuelva.</string>

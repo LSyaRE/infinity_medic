@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.luminesway.infinityclinic.currentServerUrl
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -19,10 +20,13 @@ class SyncController(
     val remoteUrl: String,
     val email: String,
     private val localToken: String,
+    private val localUrl: () -> String = { currentServerUrl },
 ) {
     private val lock = Mutex()
-    // Before [state]: load() reads it.
+    // Before [state]: load() reads them. The account's base and conflicts; the id maps go in the server's file,
+    // shared by every account of this computer, so members can sync clinics their administrator mapped.
     private val fileName = "sync-" + "$remoteUrl-$email".replace(Regex("[^A-Za-z0-9]"), "_") + ".json"
+    private val idsFile = "sync-" + remoteUrl.replace(Regex("[^A-Za-z0-9]"), "_") + ".json"
 
     var remoteToken by mutableStateOf<String?>(null)
         private set
@@ -41,8 +45,18 @@ class SyncController(
      */
     val offline: Boolean get() = error == SyncError.NETWORK
 
-    private fun load(): SyncState =
-        storage.read(fileName)?.let { runCatching { json.decodeFromString<SyncState>(it) }.getOrNull() } ?: SyncState()
+    /** Older account files still hold their id maps: they join the server's file on the next save. */
+    private fun load(): SyncState {
+        fun read(name: String) = storage.read(name)?.let { runCatching { json.decodeFromString<SyncState>(it) }.getOrNull() } ?: SyncState()
+        val account = read(fileName)
+        val ids = read(idsFile)
+        return account.copy(clinics = account.clinics + ids.clinics, branches = account.branches + ids.branches)
+    }
+
+    private fun save() {
+        storage.write(idsFile, json.encodeToString(SyncState(clinics = state.clinics, branches = state.branches)))
+        storage.write(fileName, json.encodeToString(state.copy(clinics = emptyMap(), branches = emptyMap())))
+    }
 
     /** Signs in to the server; false (with [error] set) if it failed. */
     suspend fun connect(password: String): Boolean = try {
@@ -66,7 +80,8 @@ class SyncController(
     private suspend fun withEngine(block: suspend (SyncEngine) -> Unit): Int = lock.withLock {
         val token = remoteToken ?: return state.conflicts.size
         running = true
-        val engine = SyncEngine(remoteUrl, localToken, token, state)
+        state = load() // another account may have mapped clinics since
+        val engine = SyncEngine(remoteUrl, localToken, token, state, localUrl)
         try {
             block(engine)
             error = null
@@ -76,7 +91,7 @@ class SyncController(
         } finally {
             // Saved also after a failure: what was uploaded stays uploaded.
             state = engine.state
-            storage.write(fileName, json.encodeToString(state))
+            save()
             running = false
             progress = null
         }

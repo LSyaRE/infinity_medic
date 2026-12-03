@@ -8,13 +8,16 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicApi
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.patients.PatientApi
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
+import com.luminesway.infinityclinic.sync.SyncController
 import com.luminesway.infinityclinic.sync.SyncEngine
 import com.luminesway.infinityclinic.sync.SyncError
 import com.luminesway.infinityclinic.sync.SyncFailure
 import com.luminesway.infinityclinic.sync.SyncState
+import com.luminesway.infinityclinic.sync.SyncStorage
 import com.luminesway.infinityclinic.sync.connectRemote
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
@@ -110,5 +113,58 @@ class SyncTest {
         assertEquals(2, rClinics.list(remoteToken).value().size)
         assertEquals(2, patients.list(token, clinic.id).value().size)
         assertEquals(2, rClinics.members(remoteToken, rClinic.id).value().size)
+    }
+
+    /**
+     * Two accounts on one computer: the administrator syncs, then a reception worker (R-21, no clinical data) of one
+     * branch registers and edits patients and syncs them into the same clinic on the server through the shared id map.
+     */
+    @Test
+    fun memberSyncsItsBranchPatientsIntoTheClinicItsAdministratorMapped() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val files = mutableMapOf<String, String>()
+        val storage = object : SyncStorage {
+            override fun read(name: String) = files[name]
+            override fun write(name: String, text: String) { files[name] = text }
+        }
+        suspend fun account(email: String) = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
+        val clinics = ClinicApi(server = { here })
+        val patients = PatientApi(server = { here })
+        val owner = account("doc@clinica.com")
+        val worker = account("recepcion@clinica.com")
+        val norte = clinics.save(owner, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1"), Branch(name = "Sur", address = "Av. 2")))).value()
+        val matriz = norte.branches.single { it.name == "Matriz" }.id
+        clinics.addMember(owner, norte.id, Member("recepcion@clinica.com", Role.WORKER, matriz, staffType = StaffType.RECEPCION)).value()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = matriz, allergies = "Penicilina")
+        patients.create(owner, norte.id, ana).value()
+        // Another administrator's clinic, never synced from here: the worker is told it waits for them.
+        val other = account("otra@clinica.com")
+        val centro = clinics.save(other, Clinic(name = "Centro", branches = listOf(Branch(name = "Única", address = "Av. 3")))).value()
+        clinics.addMember(other, centro.id, Member("recepcion@clinica.com", Role.WORKER, centro.branches.single().id)).value()
+
+        suspend fun sync(email: String, token: String) = SyncController(storage, there, email, token, localUrl = { here }).apply {
+            assertTrue(connect("secreto123"))
+            sync()
+            assertNull(error)
+        }
+        sync("doc@clinica.com", owner)
+        val ownerRemote = connectRemote(there, "doc@clinica.com", "secreto123")
+
+        // The worker registers a patient and changes Ana's phone, without seeing (or sending) her allergies.
+        val luis = ana.copy(firstSurname = "Pérez", firstName = "Luis", document = "1700000002", allergies = null)
+        patients.create(worker, norte.id, luis).value()
+        patients.update(worker, norte.id, ana.withoutClinical().copy(phone = "0991234567")).value()
+        val state = sync("recepcion@clinica.com", worker).state
+        assertEquals(listOf("Centro"), state.pending)
+
+        val rClinics = ClinicApi(server = { there })
+        val rNorte = rClinics.list(ownerRemote).value().single()
+        val rPatients = PatientApi(server = { there }).list(ownerRemote, rNorte.id).value().associateBy { it.document }
+        assertEquals(rNorte.branches.single { it.name == "Matriz" }.id, rPatients.getValue("1700000002").branchId)
+        assertEquals("0991234567", rPatients.getValue("1700000001").phone)
+        assertEquals("Penicilina", rPatients.getValue("1700000001").allergies) // not lost on the server
+        assertEquals("Penicilina", patients.list(owner, norte.id).value().single { it.document == "1700000001" }.allergies) // nor here
+        assertEquals(1, rClinics.list(ownerRemote).value().size) // the worker created no clinic
     }
 }
