@@ -15,6 +15,7 @@ import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.rememberFileSaver
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
+import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
@@ -251,10 +252,7 @@ private fun ConsentDialog(
                     Field(f(field), { v -> fields = fields.toMutableList().also { it[field.ordinal] = v } }, field.label, multiline = field.multiline)
                 }
                 if (status == ConsentStatus.NEGADO) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(refusedToSign, { refusedToSign = it })
-                        Text(stringResource(Res.string.consent_refused_to_sign))
-                    }
+                    CheckboxRow(refusedToSign, { refusedToSign = it }, stringResource(Res.string.consent_refused_to_sign))
                     if (refusedToSign) {
                         Field(witnessName, { witnessName = it }, Res.string.consent_witness_name)
                         Field(witnessDocument, { witnessDocument = it }, Res.string.consent_witness_document)

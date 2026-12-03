@@ -102,6 +102,12 @@ class ConsultationTest {
         val paperFix = doc.post(url, Consultation(reason = "Fiebre alta", replacesId = paper.id)).body<Consultation>()
         assertEquals(paper.attendedAt, paperFix.attendedAt)
         assertTrue(paperFix.createdAt > paper.attendedAt!!)
+        // R-26: being the same visit, it stays «transcribed from paper»; so does one that sends the mark itself.
+        assertTrue(paperFix.transcribedFromPaper)
+        val again = doc.post(url, Consultation(reason = "Fiebre", replacesId = paperFix.id, attendedAt = paper.attendedAt, transcribedFromPaper = true)).body<Consultation>()
+        assertTrue(doc.get(url).body<List<Consultation>>().single { it.id == again.id }.transcribedFromPaper)
+        // Moved to another visit time without the mark, it is no longer that paper record.
+        assertFalse(doc.post(url, Consultation(reason = "Fiebre", replacesId = again.id, attendedAt = paper.attendedAt!! - 1)).body<Consultation>().transcribedFromPaper)
     }
 
     @Test

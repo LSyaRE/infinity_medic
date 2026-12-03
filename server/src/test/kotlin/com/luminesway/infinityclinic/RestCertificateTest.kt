@@ -18,6 +18,9 @@ import com.luminesway.infinityclinic.consultations.Consultation
 import com.luminesway.infinityclinic.consultations.Diagnosis
 import com.luminesway.infinityclinic.consultations.DiagnosisKind
 import com.luminesway.infinityclinic.consultations.RestCertificate
+import com.luminesway.infinityclinic.consultations.RestCertificateError
+import com.luminesway.infinityclinic.consultations.validate
+import com.luminesway.infinityclinic.consultations.validateInEcuador
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
@@ -156,5 +159,22 @@ class RestCertificateTest {
         doc.get("/clinics/${clinic.id}/export")
         val terminated = doc.post("/clinics/${clinic.id}/terminate") { contentType(ContentType.Application.Json); setBody(TerminateRequest("Norte")) }
         assertEquals(HttpStatusCode.OK, terminated.status)
+    }
+
+    @Test
+    fun aGalapagosEveningIsAcceptedThoughTheMainlandIsAlreadyOnTheNextDay() {
+        // R-44, R-11: seen at 23:30 and issued at 23:40 in Galápagos (UTC-6), already 00:30 the next day on the mainland.
+        val seen = Instant.parse("2026-12-04T05:30:00Z").toEpochMilli()
+        val issued = seen + 10 * 60_000
+        val flu = Diagnosis("J06.9", "Rinofaringitis", DiagnosisKind.DEFINITIVO)
+        fun check(from: LocalDate) = validateInEcuador(seen, issued) { attendedOn, issuedOn ->
+            RestCertificate(1, from, from, flu).validate(StaffType.MEDICINA, null, null, listOf(flu), attendedOn, issuedOn)
+        }
+        // The app there offers the 3rd (its today, the day of the visit): the server agrees.
+        assertEquals(emptySet(), check(LocalDate(2026, 12, 3)))
+        assertEquals(emptySet(), check(LocalDate(2026, 12, 4))) // the mainland's today
+        // Never before the visit nor after the day of issue in any Ecuador time.
+        assertEquals(setOf(RestCertificateError.START_OUT_OF_RANGE), check(LocalDate(2026, 12, 2)))
+        assertEquals(setOf(RestCertificateError.START_OUT_OF_RANGE), check(LocalDate(2026, 12, 5)))
     }
 }

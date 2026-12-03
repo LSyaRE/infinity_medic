@@ -53,6 +53,7 @@ state title → `bodyMedium` supporting text.
   `DiagnosisPicker` (CIE‑10 search field by code or words, up to 8 matches below it; the only way to enter a diagnosis, R-13),
   `DateField` (read-only dd/mm/yyyy field with a calendar button; a click opens the Material date picker, limited to `min`..`max`; every date the user enters),
   `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive),
+  `CheckboxRow` (checkbox and its label as one toggle target; every yes/no option of a form),
   `StepDialog` (long form in steps: progress bar, "Paso n de m · …" and hint, Cancelar / Volver / Siguiente; new patient, consultation). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of

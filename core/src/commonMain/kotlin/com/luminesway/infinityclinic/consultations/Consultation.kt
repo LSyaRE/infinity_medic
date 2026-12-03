@@ -97,6 +97,8 @@ const val SYNC_CREATED_AT_HEADER = "X-Sync-Created-At"
 /**
  * Shared by the app (instant feedback) and the server (the real gate). [now] is the checker's clock, epoch millis.
  * A diagnosis must be a CIE‑10 2018 code of the catalog (R-13); vitals must be physically possible.
+ * [Consultation.attendedAt] is compared as an instant, not as a day, so the app and the server agree whatever their
+ * time zones (a past day picked in Galápagos is stored at its start there, still before now on the mainland).
  */
 fun Consultation.validate(now: Long): Set<ConsultationError> = buildSet {
     if (reason.isBlank()) add(ConsultationError.REASON_REQUIRED)

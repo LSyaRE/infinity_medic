@@ -245,7 +245,9 @@ class SyncTest {
 
         val consultations = ConsultationApi(server = { here })
         val flu = Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)
-        val first = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos", branchId = branch)).value()
+        // R-26: typed in from paper; the correction (no visit time sent) keeps the mark, and so does the copy.
+        val paperVisit = System.currentTimeMillis() - 86_400_000
+        val first = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos", branchId = branch, attendedAt = paperVisit, transcribedFromPaper = true)).value()
         val fixed = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos y fiebre", diagnoses = listOf(flu), replacesId = first.id, branchId = branch)).value()
         val item = PrescriptionItem("Paracetamol", null, "500 mg", "tableta", "oral", "10 tabletas", "1 tableta", "cada 8 horas", 3)
         PrescriptionApi(server = { here }).create(token, clinic.id, doc, Prescription(fixed.id, listOf(item))).value()
@@ -282,7 +284,7 @@ class SyncTest {
             val p = PrescriptionApi(server = { url }).list(t, clinicId, doc).value()
             val r = RestCertificateApi(server = { url }).list(t, clinicId, doc).value()
             val k = ConsentApi(server = { url }).list(t, clinicId, doc).value()
-            return c.map { listOf(it.reason, it.authorEmail, it.createdAt, it.attendedAt, pos(it.replacesId), it.diagnoses) } +
+            return c.map { listOf(it.reason, it.authorEmail, it.createdAt, it.attendedAt, it.transcribedFromPaper, pos(it.replacesId), it.diagnoses) } +
                 p.map { listOf(it.authorEmail, it.issuedAt, pos(it.consultationId), it.items, it.issuer) } +
                 r.map { listOf(it.authorEmail, it.createdAt, pos(it.consultationId), it.from, it.to, it.hospitalizedFrom, it.hospitalizedTo, it.issuer) } +
                 k.map {
@@ -294,6 +296,7 @@ class SyncTest {
         }
         val local = records(here, token, clinic.id)
         assertEquals(2 + 1 + 1 + 1, local.size)
+        assertTrue(ConsultationApi(server = { there }).list(remoteToken, rClinic.id, doc).value().all { it.transcribedFromPaper })
         assertEquals(local, records(there, remoteToken, rClinic.id)) // links, authors, times and issuer copies as here
         assertEquals("Dra. Ana", PrescriptionApi(server = { there }).list(remoteToken, rClinic.id, doc).value().single().issuer?.name)
         val rConsent = ConsentApi(server = { there }).list(remoteToken, rClinic.id, doc).value().single()

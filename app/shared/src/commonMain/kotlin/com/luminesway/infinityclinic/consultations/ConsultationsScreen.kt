@@ -17,6 +17,7 @@ import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.patients.display
+import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.DiagnosisPicker
@@ -383,6 +384,8 @@ private fun ConsultationDialog(
                     supporting = stringResource(Res.string.consultation_attended_hint),
                     max = localDay(now),
                 )
+                // R-26: a visit written on paper while the system was down; the card then says when it was typed in.
+                CheckboxRow(d.transcribedFromPaper, { d = d.copy(transcribedFromPaper = it) }, stringResource(Res.string.consultation_transcribed))
                 Field(d.currentIllness, { d = d.copy(currentIllness = it) }, Res.string.consultation_current_illness, multiline = true)
                 Field(d.history, { d = d.copy(history = it) }, Res.string.consultation_history, multiline = true)
             }

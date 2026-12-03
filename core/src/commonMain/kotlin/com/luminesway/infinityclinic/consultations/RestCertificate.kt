@@ -93,6 +93,8 @@ fun isOralHealth(code: String): Boolean = code.length >= 3 && code[0] == 'K' && 
  * included. The IESS instructions (recetas-y-certificados §2) only ask for the dates "desde y hasta"; they don't say how
  * far back rest may start, so a physician certifies only days from when they saw the patient, never before nor ahead.
  * Hospitalization dates can't be after [issuedOn] either: the admission and discharge are facts already known.
+ * Both days must be taken in the same zone: the app uses the device's, the server accepts either of Ecuador's
+ * (mainland or Galápagos), so the two agree near midnight.
  */
 fun RestCertificate.validate(
     staffType: StaffType,

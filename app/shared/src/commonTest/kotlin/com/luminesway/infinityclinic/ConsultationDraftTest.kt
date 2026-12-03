@@ -49,6 +49,9 @@ class ConsultationDraftTest {
         // A new one replaces nothing and leaves the date to the server.
         assertEquals(null, ConsultationDraft(reason = "Fiebre").toConsultation().replacesId)
         assertEquals(null, ConsultationDraft(reason = "Fiebre").toConsultation().attendedAt)
+        // R-26: the form's paper mark is what is sent, on a new one and on a correction that unticks it.
+        assertTrue(ConsultationDraft(reason = "Fiebre", transcribedFromPaper = true).toConsultation().transcribedFromPaper)
+        assertEquals(false, draft.copy(transcribedFromPaper = false).toConsultation().transcribedFromPaper)
     }
 
     @Test

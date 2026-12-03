@@ -14,6 +14,7 @@ import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
+import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
@@ -222,10 +223,7 @@ private fun PrescriptionDialog(
                 if (initial.replaces != null) {
                     Text(stringResource(Res.string.prescription_replace_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(d.controlled, { d = d.copy(controlled = it) })
-                    Text(stringResource(Res.string.prescription_controlled))
-                }
+                CheckboxRow(d.controlled, { d = d.copy(controlled = it) }, stringResource(Res.string.prescription_controlled))
                 if (d.controlled) {
                     Text(stringResource(Res.string.prescription_controlled_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

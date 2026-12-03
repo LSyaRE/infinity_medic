@@ -530,6 +530,7 @@
     <string name="consultation_attended_on">Date of visit</string>
     <string name="consultation_attended_hint">To record a past visit, pick the day the patient was seen.</string>
     <string name="consultation_attended_future">The date of visit can't be in the future</string>
+    <string name="consultation_transcribed">Transcribed from a paper record (the system was unavailable)</string>
     <string name="consultation_replaced">Replaced on %1$s</string>
     <string name="consultation_show_versions">Show earlier versions (%1$d)</string>
     <string name="consultation_hide_versions">Hide earlier versions (%1$d)</string>
