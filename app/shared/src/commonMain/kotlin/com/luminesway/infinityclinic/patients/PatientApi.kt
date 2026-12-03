@@ -47,6 +47,11 @@ class PatientApi(
         client.delete("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}") { bearerAuth(token) }
     }
 
+    /** R-40: the patient's clinical history as PDF. Health staff only (R-21); the server logs it as a PRINT (R-22). */
+    suspend fun historyPdf(token: String, clinicId: Long, document: String): ApiResult<ByteArray> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/pdf") { bearerAuth(token) }
+    }
+
     suspend fun restore(token: String, clinicId: Long, document: String): ApiResult<PatientSummary> = apiCall {
         client.post("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/restore") { bearerAuth(token) }
     }

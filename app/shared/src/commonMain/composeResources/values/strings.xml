@@ -283,6 +283,9 @@
     <string name="access_action_reveal_name">Vio el nombre</string>
     <string name="action_more">Más opciones</string>
     <string name="patient_delete">Eliminar paciente</string>
+    <string name="patient_download_pdf">Descargar historia (PDF)</string>
+    <string name="patient_pdf_saved">Historia guardada.</string>
+    <string name="patient_pdf_failed">No se pudo descargar la historia. Inténtalo de nuevo.</string>
     <string name="patient_delete_title">¿Eliminar a %1$s?</string>
     <string name="patient_delete_body">Dejará de aparecer en las listas y en la búsqueda de todas las sucursales. Podrás deshacerlo justo después.</string>
     <string name="patient_deleted">Se eliminó a %1$s.</string>
