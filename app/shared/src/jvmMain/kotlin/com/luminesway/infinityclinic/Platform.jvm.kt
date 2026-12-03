@@ -1,7 +1,15 @@
 package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.sync.SyncStorage
+import com.sun.jna.platform.win32.Crypt32Util
+import demo1.app.shared.generated.resources.Res
+import demo1.app.shared.generated.resources.local_key_error_body
+import demo1.app.shared.generated.resources.local_key_error_title
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.getString
 import java.io.File
+import java.security.SecureRandom
+import java.util.HexFormat
 
 class JVMPlatform : Platform {
     override val name: String = "Java ${System.getProperty("java.version")}"
@@ -27,3 +35,58 @@ val localDataDir: File by lazy {
 }
 
 actual fun getPlatform(): Platform = JVMPlatform()
+
+/**
+ * R-23: the key that encrypts the local database, as 64 hex chars (256 random bits). Made on first start and kept by
+ * the operating system, never as plain text: a DPAPI-protected file on Windows, the keychain on macOS, Secret Service
+ * (`secret-tool`) on Linux.
+ *
+ * A new key is made only when [canCreate] (no encrypted database yet): if the key of an existing one can't be read,
+ * this fails instead of replacing it, which would lock the data out for good.
+ *
+ * @throws IllegalStateException if there is no key store, or the key can't be read; [keyErrorMessage] explains it.
+ */
+fun localDatabaseKey(canCreate: Boolean): String {
+    val os = System.getProperty("os.name").orEmpty()
+    val (read, write) = when {
+        os.startsWith("Windows") -> {
+            val file = File(localDataDir, "clinic.key")
+            Pair(
+                { file.takeIf { it.exists() }?.let { String(Crypt32Util.cryptUnprotectData(it.readBytes())) } },
+                { key: String -> file.writeBytes(Crypt32Util.cryptProtectData(key.toByteArray())); true },
+            )
+        }
+        // ponytail: the key goes in `security`'s arguments for a moment; use the Keychain API via JNA if that matters.
+        os.startsWith("Mac") -> Pair(
+            { runTool("security", "find-generic-password", "-a", KEY_ACCOUNT, "-s", KEY_SERVICE, "-w") },
+            { key: String -> runTool("security", "add-generic-password", "-a", KEY_ACCOUNT, "-s", KEY_SERVICE, "-w", key) != null },
+        )
+        else -> Pair(
+            { runTool("secret-tool", "lookup", "service", KEY_SERVICE) },
+            { key: String -> runTool("secret-tool", "store", "--label=$APP_TITLE", "service", KEY_SERVICE, input = key) != null },
+        )
+    }
+    read()?.takeIf { it.isNotEmpty() }?.let { return it }
+    check(canCreate) { "the key of the encrypted database could not be read from the system's key store" }
+    val key = HexFormat.of().formatHex(ByteArray(32).also { SecureRandom().nextBytes(it) })
+    check(runCatching { write(key) }.getOrDefault(false) && read() == key) { "this computer has no usable key store" }
+    return key
+}
+
+/** The localized text that tells the user why [localDatabaseKey] failed, for a dialog before the window opens. */
+fun keyErrorMessage(e: Throwable): Pair<String, String> = runBlocking {
+    getString(Res.string.local_key_error_title) to getString(Res.string.local_key_error_body, e.message.orEmpty())
+}
+
+private const val KEY_SERVICE = "InfinityClinic"
+private const val KEY_ACCOUNT = "clinic.db"
+
+/** Runs a command-line tool; its trimmed output, or null if it is missing or fails. */
+private fun runTool(vararg command: String, input: String? = null): String? = try {
+    val process = ProcessBuilder(*command).start()
+    process.outputStream.use { if (input != null) it.write(input.toByteArray()) }
+    val out = process.inputStream.bufferedReader().readText().trim()
+    out.takeIf { process.waitFor() == 0 }
+} catch (e: java.io.IOException) {
+    null
+}

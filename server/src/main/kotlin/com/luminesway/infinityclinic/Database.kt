@@ -15,7 +15,12 @@ import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.sqlite.mc.SQLiteMCChacha20Config
+import java.io.File
 import java.sql.Connection
+import java.sql.DriverManager
+import java.util.HexFormat
+import java.util.Properties
 
 object Users : Table("users") {
     val email = varchar("email", 320)
@@ -167,11 +172,16 @@ object AccessLogTable : Table("access_log") {
 /**
  * Opens (or creates) the SQLite file and its tables. Path comes from CLINIC_DB, default ./clinic.db.
  * ponytail: tables are created if missing, no migrations. Add a migration tool before changing a column.
+ *
+ * R-23 (encryption at rest): with [key] (64 hex chars, 256 bits) the file is encrypted with ChaCha20 and can't be read
+ * without it; a plain file found at [path] is encrypted once first (see [encryptPlainDatabase]). Without [key] the file
+ * stays plain: the central server relies on its host's disk encryption, and tests need none.
  */
-fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db"): Database {
+fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", key: String? = null): Database {
+    val url = "jdbc:sqlite:$path"
+    val props = key?.let { cipherProperties(it).also { p -> encryptPlainDatabase(path, it, p) } } ?: Properties()
     val db = Database.connect(
-        "jdbc:sqlite:$path",
-        driver = "org.sqlite.JDBC",
+        { DriverManager.getConnection(url, props) },
         // SQLite only supports serializable/read-uncommitted; Exposed's default would fail.
         databaseConfig = DatabaseConfig { defaultIsolationLevel = Connection.TRANSACTION_SERIALIZABLE },
     )
@@ -211,6 +221,44 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db"): D
         addMissing("branches", "typology" to "VARCHAR(32) NULL", "rues_code" to "VARCHAR(80) NULL", "permit_expires_on" to "VARCHAR(10) NULL")
     }
     return db
+}
+
+/** R-23: whether [file] holds data but not SQLite's plain header, i.e. it is encrypted. False if missing or empty. */
+fun isEncryptedDatabase(file: File): Boolean {
+    val header = "SQLite format 3\u0000".toByteArray()
+    return file.length() > 0 && !file.inputStream().use { it.readNBytes(header.size) }.contentEquals(header)
+}
+
+/** Raw 256-bit key, no KDF: it is random already, and Exposed opens a connection per transaction. */
+private fun cipherProperties(key: String): Properties =
+    SQLiteMCChacha20Config.getDefault().withRawUnsaltedKey(HexFormat.of().parseHex(key)).build().toProperties()
+
+/**
+ * R-23: encrypts in place, once, a database from before encryption (its file still starts with SQLite's plain header).
+ * A plain copy is kept until the encrypted file opens with [key]; if anything fails the copy is put back, so no data
+ * is lost and the next start tries again.
+ */
+private fun encryptPlainDatabase(path: String, key: String, props: Properties) {
+    val file = File(path)
+    if (file.length() == 0L || isEncryptedDatabase(file)) return
+    val backup = File("$path.plain-backup")
+    file.copyTo(backup, overwrite = true)
+    try {
+        DriverManager.getConnection("jdbc:sqlite:$path").use { c ->
+            c.createStatement().use {
+                it.execute("PRAGMA cipher = 'chacha20'")
+                it.execute("PRAGMA rekey = 'raw:$key'")
+            }
+        }
+        DriverManager.getConnection("jdbc:sqlite:$path", props).use { c ->
+            c.createStatement().use { it.executeQuery("SELECT count(*) FROM sqlite_master").close() }
+        }
+    } catch (e: Exception) {
+        backup.copyTo(file, overwrite = true)
+        throw e
+    } finally {
+        backup.delete()
+    }
 }
 
 /**

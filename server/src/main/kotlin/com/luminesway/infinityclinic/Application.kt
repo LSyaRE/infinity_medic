@@ -37,10 +37,12 @@ internal fun serverPort(env: String?): Int = env?.trim()?.toIntOrNull() ?: SERVE
 
 /**
  * Starts the server inside another program (the desktop app) on this computer only, with its SQLite file at
- * [dbPath]. Returns false if the port is already taken, e.g. by another open window or `gradlew :server:run`.
+ * [dbPath], encrypted with [key] if given (R-23, see [connectDatabase]). Returns false if the port is already taken,
+ * e.g. by another open window or `gradlew :server:run`. The database opens first, so a wrong key fails here, loudly.
  */
-fun startLocalServer(dbPath: String, port: Int = SERVER_PORT): Boolean = try {
-    embeddedServer(Netty, port = port, host = "127.0.0.1") { module(connectDatabase(dbPath)) }.start(wait = false)
+fun startLocalServer(dbPath: String, port: Int = SERVER_PORT, key: String? = null): Boolean = try {
+    val db = connectDatabase(dbPath, key)
+    embeddedServer(Netty, port = port, host = "127.0.0.1") { module(db) }.start(wait = false)
     true
 } catch (e: java.net.BindException) {
     false

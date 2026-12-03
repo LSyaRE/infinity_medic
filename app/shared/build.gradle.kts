@@ -62,6 +62,7 @@ kotlin {
         }
         jvmMain.dependencies {
             implementation(libs.ktor.clientOkhttp)
+            implementation(libs.jna.platform) // Windows DPAPI, which protects the local database key (R-23)
         }
         webMain.dependencies {
             implementation(libs.ktor.clientJs)

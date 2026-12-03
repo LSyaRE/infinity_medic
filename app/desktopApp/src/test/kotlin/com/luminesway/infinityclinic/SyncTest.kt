@@ -26,7 +26,8 @@ import kotlin.test.*
 class SyncTest {
     private fun startServer(): String {
         val port = ServerSocket(0).use { it.localPort }
-        assertTrue(startLocalServer(File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path, port))
+        // Encrypted like the desktop's (R-23), so sync is tested on the real setup.
+        assertTrue(startLocalServer(File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path, port, "11".repeat(32)))
         return "http://127.0.0.1:$port"
     }
 
