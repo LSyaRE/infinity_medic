@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.apiCall
 import com.luminesway.infinityclinic.defaultHttpClient
 import com.luminesway.infinityclinic.currentServerUrl
+import com.luminesway.infinityclinic.incidents.Incident
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.http.*
@@ -51,6 +52,16 @@ class ClinicApi(
             contentType(ContentType.Application.Json)
             setBody(member)
         }
+    }
+
+    /** R-25: breach notices for the clinic not yet acknowledged. Administrators only ([ApiResult.Rejected] otherwise). */
+    suspend fun incidents(token: String, clinicId: Long): ApiResult<List<Incident>> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/incidents") { bearerAuth(token) }
+    }
+
+    /** Records «Entendido» for [incidentId]; answers the notices still pending. */
+    suspend fun acknowledgeIncident(token: String, clinicId: Long, incidentId: Long): ApiResult<List<Incident>> = apiCall {
+        client.post("$baseUrl/clinics/$clinicId/incidents/$incidentId/ack") { bearerAuth(token) }
     }
 
     suspend fun removeMember(token: String, clinicId: Long, email: String): ApiResult<Member> = apiCall {

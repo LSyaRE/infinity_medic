@@ -45,6 +45,7 @@ import com.luminesway.infinityclinic.clinics.ClinicApi
 import com.luminesway.infinityclinic.clinics.ClinicEditor
 import com.luminesway.infinityclinic.clinics.ClinicSwitcher
 import com.luminesway.infinityclinic.clinics.ClinicsList
+import com.luminesway.infinityclinic.clinics.IncidentNotice
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.RoleTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -298,17 +299,20 @@ fun MainScreen(
             modifier = Modifier.weight(1f),
             containerColor = MaterialTheme.colorScheme.surface,
             topBar = {
-                ClinicTopBar(
-                    wide, showMenu = !rail, searchOpen, session, profile ?: Profile(email = session.email), clinic, clinics,
-                    onClinicSelected = ::switchTo,
-                    onNewClinic = { openClinicEditor(Clinic(name = "")) },
-                    onManageClinics = { goTo(Destination.CLINICS) },
-                    onMenuClick = { scope.launch { drawer.open() } },
-                    onSearchClick = { searchOpen = true },
-                    onShowShortcuts = { shortcutsOpen = true },
-                    onLogout,
-                    onOpenProfile = { goTo(Destination.PROFILE) },
-                )
+                Column {
+                    ClinicTopBar(
+                        wide, showMenu = !rail, searchOpen, session, profile ?: Profile(email = session.email), clinic, clinics,
+                        onClinicSelected = ::switchTo,
+                        onNewClinic = { openClinicEditor(Clinic(name = "")) },
+                        onManageClinics = { goTo(Destination.CLINICS) },
+                        onMenuClick = { scope.launch { drawer.open() } },
+                        onSearchClick = { searchOpen = true },
+                        onShowShortcuts = { shortcutsOpen = true },
+                        onLogout,
+                        onOpenProfile = { goTo(Destination.PROFILE) },
+                    )
+                    IncidentNotice(session.token, clinic) // R-25: under the header, on every page
+                }
             },
             // Narrow screens: thumb-reachable FAB. Wide screens: the action sits next to the page title.
             floatingActionButton = {

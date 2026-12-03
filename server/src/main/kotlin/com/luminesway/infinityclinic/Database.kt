@@ -128,6 +128,26 @@ object PatientVersions : Table("patient_versions") {
     override val primaryKey = PrimaryKey(clinicId, document, version)
 }
 
+/** R-25: breach notices from the operator to the clinics they affect (see core Incident). */
+object Incidents : Table("incidents") {
+    val id = long("id").autoIncrement()
+    val createdAt = long("created_at")
+    val title = varchar("title", 200)
+    val body = text("body")
+    /** Comma-separated clinic ids. ponytail: scanned in Kotlin; a join table if incidents ever number in thousands. */
+    val affectedClinicIds = text("affected_clinic_ids")
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** R-25: proof of when each clinic saw a notice, and who in it pressed «Entendido». */
+object IncidentAcks : Table("incident_acks") {
+    val incidentId = long("incident_id").references(Incidents.id)
+    val clinicId = long("clinic_id") // no foreign key: the proof outlives a purged clinic
+    val email = varchar("email", 320)
+    val at = long("at")
+    override val primaryKey = PrimaryKey(incidentId, clinicId)
+}
+
 /**
  * Opens (or creates) the SQLite file and its tables. Path comes from CLINIC_DB, default ./clinic.db.
  * ponytail: tables are created if missing, no migrations. Add a migration tool before changing a column.
@@ -152,7 +172,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db"): D
         // Patients created before clinics existed have no clinic: keep them aside instead of deleting them.
         val patientColumns = columnsOf("patients")
         if (patientColumns.isNotEmpty() && "clinic_id" !in patientColumns) exec("ALTER TABLE patients RENAME TO patients_before_clinics")
-        SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions)
+        SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, Incidents, IncidentAcks)
         // Patients from before branches keep an unknown (null) branch.
         addMissing(
             "patients",

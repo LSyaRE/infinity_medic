@@ -7,6 +7,8 @@ import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.MemberService
 import com.luminesway.infinityclinic.clinics.clinicRoutes
+import com.luminesway.infinityclinic.incidents.IncidentService
+import com.luminesway.infinityclinic.incidents.incidentRoutes
 import org.jetbrains.exposed.v1.jdbc.Database
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
@@ -44,7 +46,7 @@ fun startLocalServer(dbPath: String, port: Int = SERVER_PORT): Boolean = try {
     false
 }
 
-fun Application.module(db: Database = connectDatabase()) {
+fun Application.module(db: Database = connectDatabase(), operatorToken: String? = System.getenv("OPERATOR_TOKEN")) {
     val authService = AuthService(db)
     // Development only (IntelliJ runs with -Dio.ktor.development=true): a known account to try the app.
     // register() ignores an existing email, so restarts don't fail or reset its password.
@@ -74,6 +76,7 @@ fun Application.module(db: Database = connectDatabase()) {
         }
         authRoutes(authService)
         clinicRoutes(ClinicService(db), PatientService(db), MemberService(db))
+        incidentRoutes(IncidentService(db), ClinicService(db), operatorToken)
     }
 }
 
