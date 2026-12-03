@@ -1,10 +1,52 @@
 package com.luminesway.infinityclinic
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import com.luminesway.infinityclinic.sync.SyncStorage
+
 interface Platform {
     val name: String
 
-    /** Base URL of the Ktor server. */
+    /** Default base URL of the Ktor server; Settings › Server can point elsewhere ([currentServerUrl]). */
     val serverUrl: String get() = "http://localhost:$SERVER_PORT"
+
+    /** Whether [serverUrl] is a server running inside the app, with its data on this computer (desktop). */
+    val hasLocalServer: Boolean get() = false
+
+    /** Where sync keeps its state; null where there is nothing local to sync (every platform but desktop). */
+    val syncStorage: SyncStorage? get() = null
+
+    /**
+     * The command key as shortcut hints show it: "⌘" on Apple keyboards, "Ctrl " elsewhere, null where there is
+     * usually no hardware keyboard (phones, tablets), so no hints are drawn there.
+     */
+    val commandKey: String? get() = "Ctrl "
+
+    /** Browsers keep Ctrl+N (new window) and Ctrl+1–9 (tabs) for themselves, so on the web the app's own shortcuts use Alt. */
+    val appKeyIsAlt: Boolean get() = false
 }
+
+private val platform by lazy { getPlatform() }
+
+/** Server every API call goes to: the one set in Settings › Server, else [Platform.serverUrl]. Set by AppSettings. */
+var currentServerUrl by mutableStateOf(platform.serverUrl)
+    internal set
+
+/** "Ctrl K" / "⌘K" for [key] on this device, or null on touch devices. */
+fun shortcutHint(key: String): String? = platform.commandKey?.let { it + key }
+
+/** Hint for the app's own shortcuts (new patient, switch clinic): like [shortcutHint], but Alt / ⌥ on the web. */
+fun appShortcutHint(key: String): String? = platform.commandKey?.let {
+    if (!platform.appKeyIsAlt) it + key else if (it == "⌘") "⌥$key" else "Alt $key"
+}
+
+/** Whether [event] holds the modifier of the app's own shortcuts on this platform. */
+fun isAppShortcut(event: KeyEvent): Boolean =
+    if (platform.appKeyIsAlt) event.isAltPressed else event.isCtrlPressed || event.isMetaPressed
 
 expect fun getPlatform(): Platform

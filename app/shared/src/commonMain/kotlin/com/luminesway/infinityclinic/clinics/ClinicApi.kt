@@ -1,0 +1,59 @@
+package com.luminesway.infinityclinic.clinics
+
+import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.apiCall
+import com.luminesway.infinityclinic.defaultHttpClient
+import com.luminesway.infinityclinic.currentServerUrl
+import io.ktor.client.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+
+class ClinicApi(
+    /** Read on every call, so a change in Settings applies at once. Sync passes the remote server's. */
+    private val server: () -> String = { currentServerUrl },
+    private val client: HttpClient = defaultHttpClient,
+) {
+    private val baseUrl get() = server()
+
+    suspend fun list(token: String): ApiResult<List<Clinic>> = apiCall {
+        client.get("$baseUrl/clinics") { bearerAuth(token) }
+    }
+
+    /** Creates it when [clinic] has no id yet, otherwise updates it. */
+    suspend fun save(token: String, clinic: Clinic): ApiResult<Clinic> = apiCall {
+        val url = if (clinic.id == 0L) "$baseUrl/clinics" else "$baseUrl/clinics/${clinic.id}"
+        client.request(url) {
+            method = if (clinic.id == 0L) HttpMethod.Post else HttpMethod.Put
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(clinic)
+        }
+    }
+
+    /** Soft delete: the server keeps it, and [restore] undoes it. Answers with the clinic as it was. */
+    suspend fun delete(token: String, id: Long): ApiResult<Clinic> = apiCall {
+        client.delete("$baseUrl/clinics/$id") { bearerAuth(token) }
+    }
+
+    suspend fun restore(token: String, id: Long): ApiResult<Clinic> = apiCall {
+        client.post("$baseUrl/clinics/$id/restore") { bearerAuth(token) }
+    }
+
+    /** The team the account may see: everyone for the administrator, their branch for a head. */
+    suspend fun members(token: String, clinicId: Long): ApiResult<List<Member>> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/members") { bearerAuth(token) }
+    }
+
+    /** [ApiResult.Conflict]: already in the clinic. [ApiResult.Rejected]: the administrator's own e-mail (the app checks the rest). */
+    suspend fun addMember(token: String, clinicId: Long, member: Member): ApiResult<Member> = apiCall {
+        client.post("$baseUrl/clinics/$clinicId/members") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(member)
+        }
+    }
+
+    suspend fun removeMember(token: String, clinicId: Long, email: String): ApiResult<Member> = apiCall {
+        client.delete("$baseUrl/clinics/$clinicId/members/${email.encodeURLPathPart()}") { bearerAuth(token) }
+    }
+}

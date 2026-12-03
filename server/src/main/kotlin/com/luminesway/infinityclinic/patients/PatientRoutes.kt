@@ -1,0 +1,196 @@
+package com.luminesway.infinityclinic.patients
+
+import com.luminesway.infinityclinic.Branches
+import com.luminesway.infinityclinic.PatientVersions
+import com.luminesway.infinityclinic.Patients
+import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.owner
+import kotlinx.serialization.json.Json
+import org.jetbrains.exposed.v1.jdbc.insert
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import kotlinx.datetime.LocalDate
+import org.jetbrains.exposed.v1.core.JoinType
+import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNotNull
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.jdbc.update
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+
+class PatientService(private val db: Database) {
+
+    /**
+     * Patients of these clinics, newest first, like the app's table.
+     * ponytail: returns every patient; add paging/search params past a few thousand.
+     */
+    fun list(clinicIds: List<Long>): List<PatientSummary> = transaction(db) {
+        Patients.join(Branches, JoinType.LEFT, Patients.branchId, Branches.id)
+            .selectAll().where { (Patients.clinicId inList clinicIds) and Patients.deletedAt.isNull() }
+            .orderBy(Patients.createdAt, SortOrder.DESC).map(::toPatient)
+    }
+
+    /** Stores an already validated, cleaned patient in [clinicId]. Returns false if the document is taken there. */
+    fun create(clinicId: Long, p: PatientSummary): Boolean = transaction(db) {
+        // INSERT OR IGNORE on the primary key: a duplicate document can't slip in between a check and the insert.
+        Patients.insertIgnore {
+            it[Patients.clinicId] = clinicId
+            it[document] = p.document
+            it[name] = p.name
+            it[birthDate] = p.birthDate.toString()
+            it[sex] = p.sex?.name
+            it[phone] = p.phone
+            it[email] = p.email
+            it[address] = p.address
+            it[emergencyName] = p.emergencyName
+            it[emergencyRelation] = p.emergencyRelation
+            it[emergencyPhone] = p.emergencyPhone
+            it[bloodType] = p.bloodType
+            it[allergies] = p.allergies
+            it[conditions] = p.conditions
+            it[medications] = p.medications
+            it[branchId] = p.branchId
+            it[createdAt] = System.currentTimeMillis()
+        }.insertedCount == 1
+    }
+
+    /**
+     * Replaces the details of a live patient of [clinicId] with [p] (already validated and cleaned), keeping the
+     * version it replaces in [PatientVersions] (R-12). Document, branch and creation date never change.
+     * Returns the patient as stored, or null if there is no such live patient.
+     */
+    fun update(clinicId: Long, document: String, p: PatientSummary, by: String): PatientSummary? = transaction(db) {
+        val current = find(clinicId, document, deleted = false) ?: return@transaction null
+        val where = { (Patients.clinicId eq clinicId) and (Patients.document eq document) }
+        val version = Patients.selectAll().where(where).single()[Patients.version]
+        PatientVersions.insert {
+            it[PatientVersions.clinicId] = clinicId
+            it[PatientVersions.document] = document
+            it[PatientVersions.version] = version
+            it[data] = Json.encodeToString(current)
+            it[replacedBy] = by
+            it[replacedAt] = System.currentTimeMillis()
+        }
+        Patients.update(where) {
+            it[name] = p.name
+            it[birthDate] = p.birthDate.toString()
+            it[sex] = p.sex?.name
+            it[phone] = p.phone
+            it[email] = p.email
+            it[address] = p.address
+            it[emergencyName] = p.emergencyName
+            it[emergencyRelation] = p.emergencyRelation
+            it[emergencyPhone] = p.emergencyPhone
+            it[bloodType] = p.bloodType
+            it[allergies] = p.allergies
+            it[conditions] = p.conditions
+            it[medications] = p.medications
+            it[Patients.version] = version + 1
+        }
+        find(clinicId, document, deleted = false)
+    }
+
+    /** Soft delete of a patient of [clinicId]. Returns it as it was, or null if there is no such (live) patient. */
+    fun delete(clinicId: Long, document: String): PatientSummary? = transaction(db) {
+        val patient = find(clinicId, document, deleted = false) ?: return@transaction null
+        Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) { it[deletedAt] = System.currentTimeMillis() }
+        patient
+    }
+
+    /** Undoes [delete]. Null if there is no such deleted patient. */
+    fun restore(clinicId: Long, document: String): PatientSummary? = transaction(db) {
+        find(clinicId, document, deleted = true) ?: return@transaction null
+        Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) { it[deletedAt] = null }
+        find(clinicId, document, deleted = false)
+    }
+
+    private fun find(clinicId: Long, document: String, deleted: Boolean): PatientSummary? =
+        Patients.join(Branches, JoinType.LEFT, Patients.branchId, Branches.id).selectAll()
+            .where {
+                (Patients.clinicId eq clinicId) and (Patients.document eq document) and
+                    (if (deleted) Patients.deletedAt.isNotNull() else Patients.deletedAt.isNull())
+            }
+            .singleOrNull()?.let(::toPatient)
+
+    private fun toPatient(r: ResultRow) = PatientSummary(
+        name = r[Patients.name],
+        document = r[Patients.document],
+        birthDate = LocalDate.parse(r[Patients.birthDate]),
+        sex = r[Patients.sex]?.let(Sex::valueOf),
+        phone = r[Patients.phone],
+        email = r[Patients.email],
+        address = r[Patients.address],
+        emergencyName = r[Patients.emergencyName],
+        emergencyRelation = r[Patients.emergencyRelation],
+        emergencyPhone = r[Patients.emergencyPhone],
+        bloodType = r[Patients.bloodType],
+        allergies = r[Patients.allergies],
+        conditions = r[Patients.conditions],
+        medications = r[Patients.medications],
+        branchId = r[Patients.branchId],
+        branchName = r.getOrNull(Branches.name),
+        clinicId = r[Patients.clinicId],
+    )
+}
+
+/**
+ * Mounted under /clinics/{id}, inside the authenticated routes. [scope] resolves the call to its clinic and the
+ * clinic ids whose patients it may see (itself, or every sharing clinic of the account); null answers 404.
+ */
+fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pair<Clinic, List<Long>>?) {
+    route("/patients") {
+        get {
+            val (_, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            call.respond(service.list(visible))
+        }
+        post {
+            val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val branchIds = clinic.branches.mapTo(HashSet()) { it.id }
+            // Without branches there is none to record, whatever the app sent.
+            val sent = call.receive<PatientSummary>().cleaned()
+            // Heads and workers register in their own branch, whatever the app sent; the administrator picks.
+            val received = if (clinic.isAdmin) sent else sent.copy(branchId = clinic.myBranchId)
+            val patient = received.copy(
+                branchId = received.branchId.takeIf { it in branchIds },
+                branchName = clinic.branches.firstOrNull { it.id == received.branchId }?.name,
+            )
+            // Duplicates within this clinic are left to the insert, so only shape problems are checked here.
+            val errors = received.validate(existingDocuments = emptySet(), today = today(), branchIds = branchIds)
+            when {
+                errors.isNotEmpty() -> call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
+                !service.create(clinic.id, patient) ->
+                    call.respond(HttpStatusCode.Conflict, listOf(PatientError.DOCUMENT_TAKEN.name))
+                else -> call.respond(HttpStatusCode.Created, patient.copy(clinicId = clinic.id))
+            }
+        }
+        // Any role may edit (it works with patients): the replaced version is kept (R-12) with who replaced it (R-11).
+        put("/{document}") {
+            val (clinic, _) = scope(call) ?: return@put call.respond(HttpStatusCode.NotFound)
+            val document = call.parameters["document"].orEmpty()
+            val sent = call.receive<PatientSummary>().cleaned().copy(document = document)
+            val errors = sent.validate(existingDocuments = emptySet(), today = today())
+            if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
+            call.respond(service.update(clinic.id, document, sent, call.owner) ?: return@put call.respond(HttpStatusCode.NotFound))
+        }
+        // Any role may delete (it works with patients) and undo; only patients of this clinic, not shared ones.
+        delete("/{document}") {
+            val (clinic, _) = scope(call) ?: return@delete call.respond(HttpStatusCode.NotFound)
+            val document = call.parameters["document"].orEmpty()
+            call.respond(service.delete(clinic.id, document) ?: return@delete call.respond(HttpStatusCode.NotFound))
+        }
+        post("/{document}/restore") {
+            val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val document = call.parameters["document"].orEmpty()
+            call.respond(service.restore(clinic.id, document) ?: return@post call.respond(HttpStatusCode.NotFound))
+        }
+    }
+}

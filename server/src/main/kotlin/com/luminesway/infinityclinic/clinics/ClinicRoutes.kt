@@ -1,0 +1,195 @@
+package com.luminesway.infinityclinic.clinics
+
+import com.luminesway.infinityclinic.Branches
+import com.luminesway.infinityclinic.Clinics
+import com.luminesway.infinityclinic.Members
+import com.luminesway.infinityclinic.Users
+import org.jetbrains.exposed.v1.core.JoinType
+import com.luminesway.infinityclinic.auth.AUTH_BEARER
+import com.luminesway.infinityclinic.patients.PatientService
+import com.luminesway.infinityclinic.patients.patientRoutes
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.auth.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNotNull
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
+
+class ClinicService(private val db: Database) {
+
+    /**
+     * The clinics the account works in, each with its [Clinic.role]: its own first, oldest first (so the first one
+     * created stays first), then those it was added to. A deleted clinic, or one whose owner closed the account, is gone.
+     */
+    fun list(user: String): List<Clinic> = transaction(db) {
+        val own = Clinics.selectAll().where { (Clinics.ownerEmail eq user) and Clinics.deletedAt.isNull() }
+            .orderBy(Clinics.createdAt, SortOrder.ASC).map(::toClinic)
+        val closed = closedAccounts()
+        val joined = Clinics.join(Members, JoinType.INNER, Clinics.id, Members.clinicId)
+            .selectAll().where { (Members.email eq user) and Members.deletedAt.isNull() and Clinics.deletedAt.isNull() }
+            .orderBy(Members.createdAt, SortOrder.ASC)
+            .filter { it[Clinics.ownerEmail] !in closed }
+            .map { toClinic(it).copy(role = Role.valueOf(it[Members.role]), myBranchId = it[Members.branchId]) }
+        withBranches(own + joined)
+    }
+
+    /** The clinic as the account sees it (with its role), or null if it can't: missing, deleted, or not its own or joined. */
+    fun get(user: String, id: Long): Clinic? = transaction(db) { list(user).firstOrNull { it.id == id } }
+
+    fun ownerOf(id: Long): String? = transaction(db) {
+        Clinics.selectAll().where { Clinics.id eq id }.singleOrNull()?.get(Clinics.ownerEmail)
+    }
+
+    /** Whose patients [clinic] sees: its own, or every sharing clinic of the same owner when it shares. */
+    fun visibleIds(clinic: Clinic): List<Long> = if (!clinic.sharePatients) listOf(clinic.id) else transaction(db) {
+        val owner = ownerOf(clinic.id)
+        Clinics.selectAll().where { (Clinics.ownerEmail eq (owner ?: "")) and (Clinics.sharePatients eq true) and Clinics.deletedAt.isNull() }
+            .map { it[Clinics.id] }
+    }
+
+    private fun closedAccounts(): Set<String> =
+        Users.selectAll().where { Users.deletedAt.isNotNull() }.mapTo(HashSet()) { it[Users.email] }
+
+    fun create(owner: String, c: Clinic): Clinic = transaction(db) {
+        val id = Clinics.insert {
+            it[ownerEmail] = owner
+            it[name] = c.name
+            it[logo] = c.logo
+            it[sharePatients] = c.sharePatients
+            it[taxId] = c.taxId
+            it[phone] = c.phone
+            it[email] = c.email
+            it[createdAt] = System.currentTimeMillis()
+        }[Clinics.id]
+        // Its creator is its administrator, whatever role the body carried.
+        c.copy(id = id, branches = c.branches.map { b -> b.copy(id = insertBranch(id, b)) }, role = Role.ADMIN, myBranchId = null)
+    }
+
+    /**
+     * Null if the clinic isn't the owner's. Branches with id 0 are added, the others renamed; a branch left out
+     * of [c] is kept, since its patients still point at it. Returns the clinic as stored.
+     */
+    fun update(owner: String, id: Long, c: Clinic): Clinic? = transaction(db) {
+        val updated = Clinics.update({ (Clinics.id eq id) and (Clinics.ownerEmail eq owner) }) {
+            it[name] = c.name
+            it[logo] = c.logo
+            it[sharePatients] = c.sharePatients
+            it[taxId] = c.taxId
+            it[phone] = c.phone
+            it[email] = c.email
+        } == 1
+        if (!updated) return@transaction null // not its own: members can't edit the clinic
+        for (b in c.branches) {
+            // clinicId in the filter: a branch id of another clinic is ignored, not renamed.
+            if (b.id == 0L) insertBranch(id, b)
+            else Branches.update({ (Branches.id eq b.id) and (Branches.clinicId eq id) }) { it.setFields(b) }
+        }
+        get(owner, id)
+    }
+
+    /**
+     * Soft delete: the clinic, its branches and its patients disappear from every list (shared ones too), but
+     * nothing is erased, so [restore] brings it all back. Returns the clinic as it was, or null if not the owner's.
+     */
+    fun delete(owner: String, id: Long): Clinic? = transaction(db) {
+        val clinic = get(owner, id)?.takeIf { it.isAdmin } ?: return@transaction null
+        Clinics.update({ Clinics.id eq id }) { it[deletedAt] = System.currentTimeMillis() }
+        clinic
+    }
+
+    /** Undoes [delete]. Null if the clinic isn't the owner's or isn't deleted. */
+    fun restore(owner: String, id: Long): Clinic? = transaction(db) {
+        val restored = Clinics.update({ (Clinics.id eq id) and (Clinics.ownerEmail eq owner) and Clinics.deletedAt.isNotNull() }) {
+            it[deletedAt] = null
+        } == 1
+        if (restored) get(owner, id) else null
+    }
+
+    private fun insertBranch(clinicId: Long, b: Branch): Long = Branches.insert {
+        it[Branches.clinicId] = clinicId
+        it.setFields(b)
+        it[createdAt] = System.currentTimeMillis()
+    }[Branches.id]
+
+    private fun UpdateBuilder<*>.setFields(b: Branch) {
+        this[Branches.name] = b.name
+        this[Branches.address] = b.address
+        this[Branches.city] = b.city
+        this[Branches.phone] = b.phone
+    }
+
+    /** Fills in each clinic's branches, oldest first, in one query. */
+    private fun withBranches(clinics: List<Clinic>): List<Clinic> {
+        if (clinics.isEmpty()) return clinics
+        val byClinic = Branches.selectAll().where { Branches.clinicId inList clinics.map { it.id } }
+            .orderBy(Branches.createdAt to SortOrder.ASC, Branches.id to SortOrder.ASC)
+            .groupBy({ it[Branches.clinicId] }) {
+                Branch(it[Branches.id], it[Branches.name], it[Branches.address], it[Branches.city], it[Branches.phone])
+            }
+        return clinics.map { it.copy(branches = byClinic[it.id].orEmpty()) }
+    }
+
+    private fun toClinic(r: ResultRow) = Clinic(
+        id = r[Clinics.id],
+        name = r[Clinics.name],
+        logo = r[Clinics.logo],
+        sharePatients = r[Clinics.sharePatients],
+        taxId = r[Clinics.taxId],
+        phone = r[Clinics.phone],
+        email = r[Clinics.email],
+    )
+}
+
+internal val ApplicationCall.owner: String get() = principal<UserIdPrincipal>()!!.name
+
+/** Clinics of the signed-in account, and the patients of each one under /clinics/{id}/patients. */
+fun Route.clinicRoutes(clinics: ClinicService, patients: PatientService, members: MemberService) {
+    authenticate(AUTH_BEARER) {
+        route("/clinics") {
+            get { call.respond(clinics.list(call.owner)) }
+            post {
+                val clinic = call.receive<Clinic>().cleaned()
+                val errors = clinic.validate()
+                if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
+                call.respond(HttpStatusCode.Created, clinics.create(call.owner, clinic))
+            }
+            route("/{id}") {
+                put {
+                    val id = call.parameters["id"]?.toLongOrNull() ?: return@put call.respond(HttpStatusCode.NotFound)
+                    val clinic = call.receive<Clinic>().cleaned().copy(id = id)
+                    val errors = clinic.validate()
+                    if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
+                    val stored = clinics.update(call.owner, id, clinic) ?: return@put call.respond(HttpStatusCode.NotFound)
+                    call.respond(stored)
+                }
+                delete {
+                    val id = call.parameters["id"]?.toLongOrNull() ?: return@delete call.respond(HttpStatusCode.NotFound)
+                    call.respond(clinics.delete(call.owner, id) ?: return@delete call.respond(HttpStatusCode.NotFound))
+                }
+                post("/restore") {
+                    val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
+                    call.respond(clinics.restore(call.owner, id) ?: return@post call.respond(HttpStatusCode.NotFound))
+                }
+                patientRoutes(patients) { call ->
+                    // A clinic the account isn't in answers 404, same as one that doesn't exist.
+                    val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
+                    clinic?.let { it to clinics.visibleIds(it) }
+                }
+                memberRoutes(members, clinics) { call -> call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) } }
+            }
+        }
+    }
+}

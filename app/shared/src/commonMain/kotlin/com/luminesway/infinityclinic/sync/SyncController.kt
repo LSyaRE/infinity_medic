@@ -1,0 +1,86 @@
+package com.luminesway.infinityclinic.sync
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+
+/**
+ * Sync of the signed-in account with the server set in Settings › Server, for the desktop app. Holds the remote
+ * session (in memory only: the password is asked once per sign-in) and the state saved next to the local database.
+ */
+@Stable
+class SyncController(
+    private val storage: SyncStorage,
+    val remoteUrl: String,
+    val email: String,
+    private val localToken: String,
+) {
+    var remoteToken by mutableStateOf<String?>(null)
+        private set
+    var running by mutableStateOf(false)
+        private set
+    /** (done, total) while running. */
+    var progress by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+    var error by mutableStateOf<SyncError?>(null)
+        private set
+    var state by mutableStateOf(load())
+        private set
+
+    private val lock = Mutex()
+    private val fileName = "sync-" + "$remoteUrl-$email".replace(Regex("[^A-Za-z0-9]"), "_") + ".json"
+
+    private fun load(): SyncState =
+        storage.read(fileName)?.let { runCatching { json.decodeFromString<SyncState>(it) }.getOrNull() } ?: SyncState()
+
+    /** Signs in to the server; false (with [error] set) if it failed. */
+    suspend fun connect(password: String): Boolean = try {
+        remoteToken = connectRemote(remoteUrl, email, password)
+        error = null
+        true
+    } catch (e: SyncFailure) {
+        error = e.error
+        false
+    }
+
+    /** One sync pass. Returns the open conflicts afterwards. Does nothing until [connect] has worked. */
+    suspend fun sync(): Int = withEngine { engine ->
+        engine.run { done, total -> progress = done to total }
+    }
+
+    suspend fun resolve(conflict: SyncConflict, keepLocal: Map<String, Boolean>) {
+        withEngine { it.resolve(conflict, keepLocal) }
+    }
+
+    private suspend fun withEngine(block: suspend (SyncEngine) -> Unit): Int = lock.withLock {
+        val token = remoteToken ?: return state.conflicts.size
+        running = true
+        val engine = SyncEngine(remoteUrl, localToken, token, state)
+        try {
+            block(engine)
+            error = null
+        } catch (e: SyncFailure) {
+            error = e.error
+            if (e.error == SyncError.REMOTE_SESSION) remoteToken = null
+        } finally {
+            // Saved also after a failure: what was uploaded stays uploaded.
+            state = engine.state
+            storage.write(fileName, json.encodeToString(state))
+            running = false
+            progress = null
+        }
+        state.conflicts.size
+    }
+
+    private companion object {
+        val json = Json { ignoreUnknownKeys = true }
+    }
+}
+
+/** The sync of this session, or null where there is none (not desktop, or no server set). */
+val LocalSync = staticCompositionLocalOf<SyncController?> { null }

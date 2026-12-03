@@ -7,6 +7,7 @@ class AndroidPlatform : Platform {
 
     // The emulator reaches the host machine's localhost through 10.0.2.2.
     override val serverUrl: String = "http://10.0.2.2:$SERVER_PORT"
+    override val commandKey: String? = null
 }
 
 actual fun getPlatform(): Platform = AndroidPlatform()

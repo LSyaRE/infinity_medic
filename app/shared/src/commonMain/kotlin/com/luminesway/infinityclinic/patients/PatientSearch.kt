@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.patients
 
+import com.luminesway.infinityclinic.ui.focusRing
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -38,28 +39,13 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
+import com.luminesway.infinityclinic.shortcutHint
+import com.luminesway.infinityclinic.ui.KeyHint
+import com.luminesway.infinityclinic.ui.WithTooltip
 import demo1.app.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Minimal patient data the search shows. Filled by the backend once it exists. */
-data class PatientSummary(val name: String, val document: String, val birthDate: LocalDate) {
-    /** Age today, always derived from the birth date so it never goes stale. */
-    val age: Int get() = ageOn(today())
-
-    /** Completed years on [date]: one less if this year's birthday hasn't arrived yet. */
-    fun ageOn(date: LocalDate): Int {
-        val years = date.year - birthDate.year
-        val birthdayPassed = date.month > birthDate.month ||
-            (date.month == birthDate.month && date.day >= birthDate.day)
-        return if (birthdayPassed) years else years - 1
-    }
-
-    val initials: String
-        get() = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
-}
-
-private fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 
 private val ACCENTS = mapOf('á' to 'a', 'é' to 'e', 'í' to 'i', 'ó' to 'o', 'ú' to 'u', 'ü' to 'u', 'ñ' to 'n')
 
@@ -106,8 +92,11 @@ fun SharedTransitionScope.SearchTrigger(open: Boolean, onClick: () -> Unit, modi
 fun SharedTransitionScope.SearchIconTrigger(open: Boolean, onClick: () -> Unit) {
     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         AnimatedVisibility(!open, enter = fadeIn(), exit = fadeOut()) {
-            IconButton(onClick = onClick, modifier = morph(this, CircleShape)) {
-                Icon(painterResource(Res.drawable.ic_search), stringResource(Res.string.search_open))
+            val label = stringResource(Res.string.search_open)
+            WithTooltip(shortcutHint("K")?.let { "$label · $it" } ?: label) {
+                IconButton(onClick = onClick, modifier = morph(this, CircleShape).focusRing()) {
+                    Icon(painterResource(Res.drawable.ic_search), label)
+                }
             }
         }
     }
@@ -121,7 +110,7 @@ private fun SearchTriggerField(onClick: () -> Unit, modifier: Modifier) {
         shape = MaterialTheme.shapes.medium,
         color = colors.surfaceContainerLowest,
         border = BorderStroke(1.dp, colors.outlineVariant),
-        modifier = modifier,
+        modifier = modifier.focusRing(MaterialTheme.shapes.medium),
     ) {
         Row(Modifier.padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(Res.drawable.ic_search), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
@@ -134,21 +123,9 @@ private fun SearchTriggerField(onClick: () -> Unit, modifier: Modifier) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            KeyHint(stringResource(Res.string.search_shortcut))
+            shortcutHint("K")?.let { KeyHint(it) }
         }
     }
-}
-
-@Composable
-private fun KeyHint(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.small)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    )
 }
 
 private sealed interface SearchOption {

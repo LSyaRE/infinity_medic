@@ -1,10 +1,14 @@
 package com.luminesway.infinityclinic.theme
 
+import com.luminesway.infinityclinic.settings.ThemeStyle
+import com.luminesway.infinityclinic.settings.DefaultCustomColor
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -120,12 +124,106 @@ private val ClinicShapes = Shapes(
     large = RoundedCornerShape(16.dp),
 )
 
+/**
+ * [style] null follows the system. CUSTOM builds the palette from [customColor] on a light or dark base:
+ * the hue tints every surface lightly, and primary is moved in lightness until its text reaches 4.5:1.
+ */
 @Composable
-fun ClinicTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun ClinicTheme(
+    style: ThemeStyle? = null,
+    customColor: Color = DefaultCustomColor,
+    customDark: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val systemDark = isSystemInDarkTheme()
+    val scheme = when (style) {
+        null -> if (systemDark) DarkColors else LightColors
+        ThemeStyle.LIGHT -> LightColors
+        ThemeStyle.DARK -> DarkColors
+        ThemeStyle.CUSTOM -> remember(customColor, customDark) { customColorScheme(customColor, customDark) }
+    }
     MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
+        colorScheme = scheme,
         typography = clinicTypography(),
         shapes = ClinicShapes,
         content = content,
     )
+}
+
+internal fun customColorScheme(seed: Color, dark: Boolean): ColorScheme {
+    val (h, s, _) = seed.toHsl()
+    fun tone(l: Float, satScale: Float = 1f) = Color.hsl(h, (s * satScale).coerceIn(0f, 1f), l)
+    fun neutral(l: Float) = Color.hsl(h, minOf(s * 0.12f, 0.12f), l)
+    fun variant(l: Float) = Color.hsl(h, minOf(s * 0.2f, 0.18f), l)
+    return if (!dark) {
+        val primary = seed.adjustUntilReadable(on = Color.White, darker = true)
+        LightColors.copy(
+            primary = primary, onPrimary = Color.White,
+            primaryContainer = tone(0.90f, 0.6f), onPrimaryContainer = tone(0.10f),
+            secondary = tone(0.35f, 0.25f), onSecondary = Color.White,
+            secondaryContainer = tone(0.90f, 0.25f), onSecondaryContainer = tone(0.12f, 0.3f),
+            background = neutral(0.97f), onBackground = neutral(0.10f),
+            surface = neutral(0.97f), onSurface = neutral(0.10f),
+            surfaceVariant = variant(0.90f), onSurfaceVariant = variant(0.27f),
+            surfaceContainerLowest = Color.White, surfaceContainerLow = neutral(0.955f),
+            surfaceContainer = neutral(0.935f), surfaceContainerHigh = neutral(0.915f),
+            surfaceContainerHighest = neutral(0.89f),
+            outline = variant(0.45f), outlineVariant = variant(0.80f),
+            inverseSurface = neutral(0.18f), inverseOnSurface = neutral(0.94f), inversePrimary = tone(0.75f),
+            surfaceTint = primary,
+        )
+    } else {
+        val onPrimary = tone(0.15f)
+        val primary = Color.hsl(h, minOf(s, 0.75f), 0.72f).adjustUntilReadable(on = onPrimary, darker = false)
+        DarkColors.copy(
+            primary = primary, onPrimary = onPrimary,
+            primaryContainer = tone(0.25f, 0.8f), onPrimaryContainer = tone(0.88f),
+            secondary = tone(0.75f, 0.25f), onSecondary = tone(0.15f, 0.3f),
+            secondaryContainer = tone(0.28f, 0.25f), onSecondaryContainer = tone(0.88f, 0.3f),
+            background = neutral(0.07f), onBackground = neutral(0.88f),
+            surface = neutral(0.07f), onSurface = neutral(0.88f),
+            surfaceVariant = variant(0.27f), onSurfaceVariant = variant(0.77f),
+            surfaceContainerLowest = neutral(0.05f), surfaceContainerLow = neutral(0.10f),
+            surfaceContainer = neutral(0.12f), surfaceContainerHigh = neutral(0.16f),
+            surfaceContainerHighest = neutral(0.20f),
+            outline = variant(0.57f), outlineVariant = variant(0.27f),
+            inverseSurface = neutral(0.88f), inverseOnSurface = neutral(0.18f), inversePrimary = tone(0.35f),
+            surfaceTint = primary,
+        )
+    }
+}
+
+/** WCAG contrast ratio, 1..21. */
+internal fun contrast(a: Color, b: Color): Float {
+    val la = a.luminance() + 0.05f
+    val lb = b.luminance() + 0.05f
+    return maxOf(la, lb) / minOf(la, lb)
+}
+
+/** Steps lightness (keeping hue and saturation) until text in [on] reads at 4.5:1 on this color. */
+private fun Color.adjustUntilReadable(on: Color, darker: Boolean): Color {
+    val (h, s, start) = toHsl()
+    var l = start
+    var color = this
+    while (contrast(color, on) < 4.5f && (if (darker) l > 0f else l < 1f)) {
+        l = (l + if (darker) -0.02f else 0.02f).coerceIn(0f, 1f)
+        color = Color.hsl(h, s, l)
+    }
+    return color
+}
+
+/** Hue 0..360, saturation and lightness 0..1. */
+internal fun Color.toHsl(): Triple<Float, Float, Float> {
+    val max = maxOf(red, green, blue)
+    val min = minOf(red, green, blue)
+    val l = (max + min) / 2
+    if (max == min) return Triple(0f, 0f, l)
+    val d = max - min
+    val s = d / (1 - kotlin.math.abs(2 * l - 1))
+    val h = when (max) {
+        red -> 60 * (((green - blue) / d) % 6)
+        green -> 60 * ((blue - red) / d + 2)
+        else -> 60 * ((red - green) / d + 4)
+    }
+    return Triple(if (h < 0) h + 360 else h, s.coerceIn(0f, 1f), l)
 }

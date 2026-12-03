@@ -3,6 +3,11 @@ package com.luminesway.infinityclinic
 import com.luminesway.infinityclinic.auth.AuthService
 import com.luminesway.infinityclinic.auth.authRoutes
 import com.luminesway.infinityclinic.auth.installBearer
+import com.luminesway.infinityclinic.patients.PatientService
+import com.luminesway.infinityclinic.clinics.ClinicService
+import com.luminesway.infinityclinic.clinics.MemberService
+import com.luminesway.infinityclinic.clinics.clinicRoutes
+import org.jetbrains.exposed.v1.jdbc.Database
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
@@ -13,13 +18,38 @@ import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.plugins.cors.routing.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.days
 
 fun main() {
     embeddedServer(Netty, port = SERVER_PORT, host = "0.0.0.0", module = Application::module)
         .start(wait = true)
 }
 
-fun Application.module(authService: AuthService = AuthService()) {
+/**
+ * Starts the server inside another program (the desktop app) on this computer only, with its SQLite file at
+ * [dbPath]. Returns false if the port is already taken, e.g. by another open window or `gradlew :server:run`.
+ */
+fun startLocalServer(dbPath: String, port: Int = SERVER_PORT): Boolean = try {
+    embeddedServer(Netty, port = port, host = "127.0.0.1") { module(connectDatabase(dbPath)) }.start(wait = false)
+    true
+} catch (e: java.net.BindException) {
+    false
+}
+
+fun Application.module(db: Database = connectDatabase()) {
+    val authService = AuthService(db)
+    // Development only (IntelliJ runs with -Dio.ktor.development=true): a known account to try the app.
+    // register() ignores an existing email, so restarts don't fail or reset its password.
+    if (developmentMode) authService.register(DEMO_EMAIL, DEMO_PASSWORD)
+    // Closed accounts are erased a year after closing: checked at start-up and then once a day.
+    launch {
+        while (true) {
+            purgeClosedAccounts(db)
+            delay(1.days)
+        }
+    }
     install(ContentNegotiation) { json() }
     // Needed by the web app, served from a different origin. Auth uses bearer tokens, not cookies.
     // ponytail: any origin allowed; restrict to the real web domain before going to production.
@@ -37,5 +67,10 @@ fun Application.module(authService: AuthService = AuthService()) {
             call.respond(HealthResponse(SERVICE_NAME))
         }
         authRoutes(authService)
+        clinicRoutes(ClinicService(db), PatientService(db), MemberService(db))
     }
 }
+
+/** Test account, created only in development mode. Public on purpose: never enable development mode in production. */
+const val DEMO_EMAIL = "demo@clinica.com"
+const val DEMO_PASSWORD = "demo12345"

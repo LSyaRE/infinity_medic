@@ -1,0 +1,156 @@
+package com.luminesway.infinityclinic.settings
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.luminesway.infinityclinic.sync.SyncSection
+import com.luminesway.infinityclinic.getPlatform
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.unit.dp
+import demo1.app.shared.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** Settings of the app on this device, in two tabs: language and look, and the server it talks to. */
+@Composable
+fun SettingsScreen(modifier: Modifier = Modifier) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    Column(modifier.widthIn(max = 560.dp)) {
+        SecondaryTabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 16.dp)) {
+            listOf(Res.string.settings_tab_general, Res.string.settings_tab_server).forEachIndexed { index, title ->
+                Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(title)) })
+            }
+        }
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(32.dp),
+        ) {
+            if (tab == 0) GeneralSettings() else ServerSettings()
+            Text(
+                stringResource(Res.string.settings_saved_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Language and look. Every change applies at once and is saved. */
+@Composable
+private fun GeneralSettings() {
+    val settings = LocalAppSettings.current
+    // Unset values show what the system is giving right now.
+    val language = settings.language ?: if (Locale.current.language == "en") "en" else "es"
+    val style = settings.style ?: if (isSystemInDarkTheme()) ThemeStyle.DARK else ThemeStyle.LIGHT
+
+    Section(Res.string.settings_language, Res.string.settings_language_body) {
+        Choice(
+            options = AppSettings.LANGUAGES,
+            selected = language,
+            // Each language in its own words, so it can be found whatever language is showing.
+            label = { if (it == "es") "Español" else "English" },
+            onSelect = settings::updateLanguage,
+        )
+    }
+    Section(Res.string.settings_style, Res.string.settings_style_body) {
+        val labels = mapOf(
+            ThemeStyle.LIGHT to stringResource(Res.string.settings_style_light),
+            ThemeStyle.DARK to stringResource(Res.string.settings_style_dark),
+            ThemeStyle.CUSTOM to stringResource(Res.string.settings_style_custom),
+        )
+        Choice(ThemeStyle.entries, style, { labels.getValue(it) }, settings::updateStyle)
+    }
+    if (style == ThemeStyle.CUSTOM) {
+        Section(Res.string.settings_color, Res.string.settings_color_body) {
+            ColorPicker(settings.customColor, settings::updateCustomColor)
+        }
+        Section(Res.string.settings_base, null) {
+            val labels = mapOf(
+                false to stringResource(Res.string.settings_style_light),
+                true to stringResource(Res.string.settings_style_dark),
+            )
+            Choice(listOf(false, true), settings.customDark, { labels.getValue(it) }, settings::updateCustomDark)
+        }
+    }
+}
+
+/**
+ * The server URL. Applied on Save, not while typing, so a half-typed address never takes over the session.
+ * R-23: data must travel over TLS, so a plain http:// address outside this computer gets a warning.
+ */
+@Composable
+private fun ServerSettings() {
+    val settings = LocalAppSettings.current
+    val platform = remember { getPlatform() }
+    // On desktop the app always works on this computer's server; the URL is where its data is uploaded, none by default.
+    val desktop = platform.hasLocalServer
+    val default = if (desktop) null else platform.serverUrl
+    var draft by rememberSaveable(settings.serverUrl) { mutableStateOf(settings.serverUrl ?: default.orEmpty()) }
+    val normalized = normalizeServerUrl(draft)
+    val invalid = normalized == null && draft.isNotBlank()
+    val insecure = normalized != null && normalized.startsWith("http://") &&
+        normalized.substringAfter("://").substringBefore('/').substringBefore(':') !in listOf("localhost", "127.0.0.1")
+    Section(
+        if (desktop) Res.string.settings_sync_server else Res.string.settings_server_url,
+        if (desktop) Res.string.settings_sync_server_body else Res.string.settings_server_body,
+    ) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            isError = invalid,
+            label = { Text(stringResource(Res.string.settings_server_url)) },
+            supportingText = {
+                when {
+                    invalid -> Text(stringResource(Res.string.settings_server_invalid))
+                    insecure -> Text(stringResource(Res.string.settings_server_https))
+                    default != null -> Text(stringResource(Res.string.settings_server_default, default))
+                }
+            },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { settings.updateServerUrl(normalized.takeIf { it != default }) },
+                enabled = normalized != null && normalized != (settings.serverUrl ?: default),
+            ) { Text(stringResource(Res.string.settings_server_save)) }
+            TextButton(
+                onClick = { settings.updateServerUrl(null) },
+                enabled = settings.serverUrl != null,
+            ) { Text(stringResource(if (desktop) Res.string.settings_sync_remove else Res.string.settings_server_reset)) }
+        }
+    }
+    if (desktop) SyncSection()
+}
+
+@Composable
+private fun Section(title: StringResource, body: StringResource?, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+            body?.let {
+                Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        content()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> Choice(options: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, option ->
+            SegmentedButton(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            ) { Text(label(option)) }
+        }
+    }
+}

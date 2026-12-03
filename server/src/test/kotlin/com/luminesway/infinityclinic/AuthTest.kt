@@ -4,6 +4,8 @@ import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.auth.PasswordHasher
 import com.luminesway.infinityclinic.auth.UserResponse
+import com.luminesway.infinityclinic.auth.Profile
+import com.luminesway.infinityclinic.auth.PasswordChange
 import io.ktor.client.call.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
@@ -26,7 +28,7 @@ class AuthTest {
 
     @Test
     fun registerLoginAndAccessProtectedRoute() = testApplication {
-        application { module() }
+        application { module(testDatabase()) }
         val client = createClient { install(ContentNegotiation) { json() } }
         suspend fun post(path: String, email: String, password: String) = client.post(path) {
             contentType(ContentType.Application.Json)
@@ -50,5 +52,37 @@ class AuthTest {
 
         client.post("/auth/logout") { bearerAuth(token) }
         assertEquals(HttpStatusCode.Unauthorized, client.get("/auth/me") { bearerAuth(token) }.status)
+    }
+
+    @Test
+    fun profileIsSavedAndPasswordChangeEndsOtherSessions() = testApplication {
+        application { module(testDatabase()) }
+        val client = createClient { install(ContentNegotiation) { json() } }
+        suspend fun post(path: String, email: String, password: String) = client.post(path) {
+            contentType(ContentType.Application.Json)
+            setBody(Credentials(email, password))
+        }
+        val token = post("/auth/register", "ana@clinica.com", "secreto123").body<AuthResponse>().token
+        val other = post("/auth/login", "ana@clinica.com", "secreto123").body<AuthResponse>().token
+
+        assertEquals(Profile(email = "ana@clinica.com"), client.get("/auth/profile") { bearerAuth(token) }.body<Profile>())
+        suspend fun save(p: Profile) = client.put("/auth/profile") {
+            bearerAuth(token); contentType(ContentType.Application.Json); setBody(p)
+        }
+        assertEquals(HttpStatusCode.BadRequest, save(Profile(name = "a".repeat(81))).status)
+        // The e-mail in the body is ignored: it is the sign-in and can't change here.
+        val saved = save(Profile(email = "otra@x.com", name = " Ana  Torres ", title = "Odontóloga", phone = " ")).body<Profile>()
+        assertEquals(Profile(email = "ana@clinica.com", name = "Ana Torres", title = "Odontóloga"), saved)
+
+        suspend fun change(current: String, new: String) = client.post("/auth/password") {
+            bearerAuth(token); contentType(ContentType.Application.Json); setBody(PasswordChange(current, new))
+        }
+        assertEquals(HttpStatusCode.Forbidden, change("incorrecta", "nueva-clave-1").status)
+        assertEquals(HttpStatusCode.BadRequest, change("secreto123", "corta").status)
+        assertEquals(HttpStatusCode.OK, change("secreto123", "nueva-clave-1").status)
+        assertEquals(HttpStatusCode.OK, client.get("/auth/me") { bearerAuth(token) }.status) // this session stays
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/auth/me") { bearerAuth(other) }.status)
+        assertEquals(HttpStatusCode.Unauthorized, post("/auth/login", "ana@clinica.com", "secreto123").status)
+        assertEquals(HttpStatusCode.OK, post("/auth/login", "ana@clinica.com", "nueva-clave-1").status)
     }
 }

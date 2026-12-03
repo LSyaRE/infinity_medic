@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Infinity Clinic</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <meta name="theme-color" content="#0F6E6A">
     <link type="text/css" rel="stylesheet" href="styles.css">
 </head>
 <body style="text-align: center; align-content: center">
@@ -15,6 +17,15 @@
                           repeatCount="indefinite"/>
     </circle>
 </svg>
+<script>
+  // The language picked in Configuración: resources read navigator.languages, so it answers the chosen one.
+  (function () {
+    var original = Object.getOwnPropertyDescriptor(Navigator.prototype, "languages");
+    Object.defineProperty(Navigator.prototype, "languages", Object.assign({}, original, {
+      get: function () { return window.__customLocale ? [window.__customLocale] : original.get.apply(this); }
+    }));
+  })();
+</script>
 <script type="application/javascript" src="webApp.js"></script>
 </body>
 </html>

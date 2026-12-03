@@ -1,7 +1,9 @@
 package com.luminesway.infinityclinic.auth
 
+import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.apiCall
 import com.luminesway.infinityclinic.defaultHttpClient
-import com.luminesway.infinityclinic.getPlatform
+import com.luminesway.infinityclinic.currentServerUrl
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
@@ -16,12 +18,44 @@ sealed interface AuthResult {
 }
 
 class AuthApi(
-    private val baseUrl: String = getPlatform().serverUrl,
+    /** Read on every call, so a change in Settings applies at once. Sync passes the remote server's. */
+    private val server: () -> String = { currentServerUrl },
     private val client: HttpClient = defaultHttpClient,
 ) {
+    private val baseUrl get() = server()
+
     suspend fun login(email: String, password: String): AuthResult = send("/auth/login", email, password)
 
     suspend fun register(email: String, password: String): AuthResult = send("/auth/register", email, password)
+
+    /** Closes the account; [ApiResult.Rejected] means the password was wrong. */
+    suspend fun closeAccount(token: String, password: String): ApiResult<UserResponse> = apiCall {
+        client.post("$baseUrl/auth/delete-account") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(PasswordConfirmation(password))
+        }
+    }
+
+    suspend fun profile(token: String): ApiResult<Profile> = apiCall { client.get("$baseUrl/auth/profile") { bearerAuth(token) } }
+
+    /** [ApiResult.Rejected]: the server found it invalid (the form checks first, so rarely). */
+    suspend fun saveProfile(token: String, profile: Profile): ApiResult<Profile> = apiCall {
+        client.put("$baseUrl/auth/profile") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(profile)
+        }
+    }
+
+    /** [ApiResult.Rejected] means the current password was wrong. Other sessions of the account end. */
+    suspend fun changePassword(token: String, current: String, new: String): ApiResult<UserResponse> = apiCall {
+        client.post("$baseUrl/auth/password") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(PasswordChange(current, new))
+        }
+    }
 
     private suspend fun send(path: String, email: String, password: String): AuthResult = try {
         val response = client.post(baseUrl + path) {

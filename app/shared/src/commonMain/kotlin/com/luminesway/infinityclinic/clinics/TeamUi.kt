@@ -1,0 +1,317 @@
+package com.luminesway.infinityclinic.clinics
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.auth.AuthResponse
+import com.luminesway.infinityclinic.auth.normalizeEmail
+import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.EmptyState
+import com.luminesway.infinityclinic.ui.LoadingButton
+import com.luminesway.infinityclinic.auth.Profile
+import com.luminesway.infinityclinic.auth.ProfileAvatar
+import com.luminesway.infinityclinic.ui.MenuAction
+import com.luminesway.infinityclinic.ui.OverflowMenu
+import demo1.app.shared.generated.resources.*
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+
+val Role.label: StringResource
+    get() = when (this) {
+        Role.ADMIN -> Res.string.role_admin
+        Role.BRANCH_HEAD -> Res.string.role_branch_head
+        Role.WORKER -> Res.string.role_worker
+    }
+
+/**
+ * A small pill with the [role]'s name ("Administrador", "Jefe de sucursal", "Trabajador").
+ *
+ * Use it next to a person's name to show what they can do in the clinic. The administrator gets the
+ * primary tone so it stands out; heads and workers share the neutral secondary tone.
+ */
+@Composable
+fun RoleTag(role: Role, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = if (role == Role.ADMIN) colors.primaryContainer else colors.secondaryContainer,
+        contentColor = if (role == Role.ADMIN) colors.onPrimaryContainer else colors.onSecondaryContainer,
+        modifier = modifier,
+    ) {
+        Text(
+            stringResource(role.label),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/**
+ * "Equipo": who works in each branch. The administrator adds heads and workers to any branch; a branch head adds
+ * and removes the workers of theirs. People are added by e-mail and sign in with their own account.
+ * Only shown to accounts that manage a team ([Clinic.managesTeam]).
+ */
+@Composable
+fun TeamScreen(
+    session: AuthResponse,
+    clinic: Clinic,
+    snackbar: SnackbarHostState,
+    onEditClinic: () -> Unit,
+    onSessionExpired: () -> Unit,
+) {
+    val api = remember { ClinicApi() }
+    val scope = rememberCoroutineScope()
+    var members by remember(clinic.id) { mutableStateOf<List<Member>?>(null) }
+    var loadFailed by remember(clinic.id) { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
+    var removing by remember { mutableStateOf<Member?>(null) }
+    suspend fun notify(text: String, action: String? = null): SnackbarResult {
+        snackbar.currentSnackbarData?.dismiss()
+        return snackbar.showSnackbar(text, actionLabel = action, withDismissAction = true)
+    }
+
+    // The list stays up while it reloads, so adding someone doesn't flash a spinner.
+    LaunchedEffect(clinic.id, reload) {
+        loadFailed = false
+        when (val result = api.members(session.token, clinic.id)) {
+            is ApiResult.Ok -> members = result.value
+            ApiResult.SessionExpired -> onSessionExpired()
+            else -> loadFailed = true
+        }
+    }
+
+    // The branches this account manages: all for the administrator, their own for a head.
+    val branches = if (clinic.isAdmin) clinic.branches else clinic.branches.filter { it.id == clinic.myBranchId }
+    if (branches.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(bottom = 96.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyState(Res.drawable.ic_location, Res.string.team_no_branches_title, Res.string.team_no_branches_body)
+                if (clinic.isAdmin) {
+                    Spacer(Modifier.height(20.dp))
+                    Button(onClick = onEditClinic) { Text(stringResource(Res.string.clinic_edit)) }
+                }
+            }
+        }
+        return
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 96.dp)) {
+        Column(Modifier.widthIn(max = 720.dp)) {
+            Text(
+                if (clinic.isAdmin) stringResource(Res.string.team_intro_admin)
+                else stringResource(Res.string.team_intro_head, branches.single().name),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(24.dp))
+            AddMemberForm(clinic, branches) { member ->
+                when (val result = api.addMember(session.token, clinic.id, member)) {
+                    is ApiResult.Ok -> {
+                        reload++
+                        scope.launch { notify(getString(Res.string.team_added, result.value.email)) }
+                        null
+                    }
+                    ApiResult.Conflict -> Res.string.team_already
+                    ApiResult.Rejected -> Res.string.team_is_admin
+                    ApiResult.SessionExpired -> { onSessionExpired(); null }
+                    ApiResult.Failed -> { scope.launch { notify(getString(Res.string.team_add_failed)) }; null }
+                }
+            }
+            Spacer(Modifier.height(32.dp))
+            val list = members
+            when {
+                list == null && loadFailed -> Column {
+                    Text(stringResource(Res.string.team_load_failed), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+                }
+                list == null -> CircularProgressIndicator()
+                else -> Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                    branches.forEach { branch ->
+                        // Heads first, then workers, each in the order they were added.
+                        val people = list.filter { it.branchId == branch.id }.sortedBy { it.role != Role.BRANCH_HEAD }
+                        BranchTeam(branch, people, session.email, canRemove = { clinic.canManage(it.role, it.branchId) }) { removing = it }
+                    }
+                }
+            }
+        }
+    }
+
+    removing?.let { member ->
+        ConfirmDialog(
+            title = stringResource(Res.string.team_remove_title, member.email),
+            body = stringResource(Res.string.team_remove_body, clinic.name),
+            confirmLabel = stringResource(Res.string.team_remove),
+            onDismiss = { removing = null },
+            onConfirm = {
+                removing = null
+                scope.launch {
+                    when (api.removeMember(session.token, clinic.id, member.email)) {
+                        is ApiResult.Ok -> {
+                            members = members?.filter { it.email != member.email }
+                            val undo = notify(getString(Res.string.team_removed, member.email), getString(Res.string.action_undo))
+                            if (undo == SnackbarResult.ActionPerformed) {
+                                api.addMember(session.token, clinic.id, member)
+                                reload++
+                            }
+                        }
+                        ApiResult.SessionExpired -> onSessionExpired()
+                        else -> notify(getString(Res.string.team_remove_failed))
+                    }
+                }
+            },
+        )
+    }
+}
+
+/**
+ * E-mail, then role and branch only when there is a choice: a head always adds workers to their own branch.
+ * [onAdd] returns an error for the e-mail field, or null when it went through (or was reported elsewhere).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddMemberForm(clinic: Clinic, branches: List<Branch>, onAdd: suspend (Member) -> StringResource?) {
+    val scope = rememberCoroutineScope()
+    var email by remember(clinic.id) { mutableStateOf("") }
+    var role by remember(clinic.id) { mutableStateOf(Role.WORKER) }
+    var branchId by remember(clinic.id) { mutableStateOf(branches.first().id) }
+    var error by remember(clinic.id) { mutableStateOf<StringResource?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    val submit = submit@{
+        if (adding) return@submit
+        val member = Member(normalizeEmail(email), role, branchId)
+        if (MemberError.EMAIL_INVALID in member.validate(clinic)) {
+            error = Res.string.new_patient_email_invalid
+            return@submit
+        }
+        adding = true
+        scope.launch {
+            error = onAdd(member)
+            if (error == null) email = ""
+            adding = false
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerLowest,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)) {
+            Text(stringResource(Res.string.team_add_title), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it; error = null },
+                label = { Text(stringResource(Res.string.team_email)) },
+                singleLine = true,
+                isError = error != null,
+                supportingText = { Text(error?.let { stringResource(it) } ?: "") }, // reserved, so the form doesn't jump
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (clinic.isAdmin) {
+                ChoiceRow(Res.string.team_role) {
+                    listOf(Role.WORKER, Role.BRANCH_HEAD).forEach { value ->
+                        FilterChip(selected = role == value, onClick = { role = value }, label = { Text(stringResource(value.label)) })
+                    }
+                }
+                if (branches.size > 1) {
+                    ChoiceRow(Res.string.team_branch) {
+                        branches.forEach { branch ->
+                            FilterChip(selected = branchId == branch.id, onClick = { branchId = branch.id }, label = { Text(branch.name) })
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(Res.string.team_add_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(end = 16.dp),
+                )
+                LoadingButton(stringResource(Res.string.team_add), loading = adding, onClick = submit, enabled = email.isNotBlank())
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChoiceRow(label: StringResource, chips: @Composable FlowRowScope.() -> Unit) {
+    Spacer(Modifier.height(4.dp))
+    Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), content = chips)
+}
+
+/** A branch's people under its name, in one outlined list, like the branches in Clínicas. */
+@Composable
+private fun BranchTeam(branch: Branch, people: List<Member>, me: String, canRemove: (Member) -> Boolean, onRemove: (Member) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(Res.drawable.ic_location), contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(branch.name, style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (people.isEmpty()) {
+            Text(
+                stringResource(Res.string.team_empty_branch),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 26.dp),
+            )
+            return
+        }
+        Surface(shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, colors.outlineVariant), color = colors.surface) {
+            Column {
+                people.forEachIndexed { i, member ->
+                    if (i > 0) HorizontalDivider(color = colors.outlineVariant)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ProfileAvatar(Profile(email = member.email, name = member.name.orEmpty()), 36.dp)
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            // Their name once they have filled in their profile; the e-mail stays visible below it.
+                            Text(member.name ?: member.email, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val details = listOfNotNull(
+                                member.email.takeIf { member.name != null },
+                                member.title,
+                                stringResource(member.role.label),
+                                stringResource(Res.string.team_you).takeIf { member.email == me },
+                                stringResource(Res.string.team_pending).takeIf { !member.registered },
+                            )
+                            Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        OverflowMenu(
+                            if (member.email != me && canRemove(member)) listOf(MenuAction(Res.string.team_remove, destructive = true) { onRemove(member) })
+                            else emptyList(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

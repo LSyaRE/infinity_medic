@@ -5,6 +5,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import demo1.app.shared.generated.resources.Res
 import demo1.app.shared.generated.resources.server_connected
 import demo1.app.shared.generated.resources.server_disconnected
@@ -30,7 +33,7 @@ internal val defaultHttpClient by lazy {
 }
 
 /** True only if our own server answers, not just anything listening on the port. */
-suspend fun isServerUp(baseUrl: String = getPlatform().serverUrl, client: HttpClient = defaultHttpClient): Boolean =
+suspend fun isServerUp(baseUrl: String = currentServerUrl, client: HttpClient = defaultHttpClient): Boolean =
     try {
         val response = client.get("$baseUrl/health")
         response.status == HttpStatusCode.OK && response.body<HealthResponse>().service == SERVICE_NAME
@@ -41,14 +44,20 @@ suspend fun isServerUp(baseUrl: String = getPlatform().serverUrl, client: HttpCl
 
 private const val CHECK_INTERVAL_MS = 10_000L
 
+/** Last known server state, for the header's offline badge. null = not checked yet. One watcher per app. */
+var serverUp by mutableStateOf<Boolean?>(null)
+    private set
+
 /** Checks the server periodically and shows a snackbar whenever the connection state changes. */
 @Composable
 fun ServerStatusWatcher(snackbar: SnackbarHostState) {
-    LaunchedEffect(Unit) {
+    // Restarts when Settings › Server points somewhere else, so the new server is checked at once.
+    LaunchedEffect(currentServerUrl) {
         val retryNow = Channel<Unit>(Channel.CONFLATED)
         var lastUp: Boolean? = null
         while (true) {
             val up = isServerUp()
+            serverUp = up
             if (up != lastUp) {
                 lastUp = up
                 snackbar.currentSnackbarData?.dismiss()

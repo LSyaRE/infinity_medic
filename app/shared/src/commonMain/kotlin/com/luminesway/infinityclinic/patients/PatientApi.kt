@@ -1,0 +1,48 @@
+package com.luminesway.infinityclinic.patients
+
+import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.apiCall
+import com.luminesway.infinityclinic.defaultHttpClient
+import com.luminesway.infinityclinic.currentServerUrl
+import io.ktor.client.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+
+/** Patients of one clinic (plus those of the account's other sharing clinics, if it shares). */
+class PatientApi(
+    /** Read on every call, so a change in Settings applies at once. Sync passes the remote server's. */
+    private val server: () -> String = { currentServerUrl },
+    private val client: HttpClient = defaultHttpClient,
+) {
+    private val baseUrl get() = server()
+
+    suspend fun list(token: String, clinicId: Long): ApiResult<List<PatientSummary>> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/patients") { bearerAuth(token) }
+    }
+
+    suspend fun create(token: String, clinicId: Long, patient: PatientSummary): ApiResult<PatientSummary> = apiCall {
+        client.post("$baseUrl/clinics/$clinicId/patients") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(patient)
+        }
+    }
+
+    /** Replaces its details; the server keeps the version it replaces (R-12). Document and branch don't change. */
+    suspend fun update(token: String, clinicId: Long, patient: PatientSummary): ApiResult<PatientSummary> = apiCall {
+        client.put("$baseUrl/clinics/$clinicId/patients/${patient.document.encodeURLPathPart()}") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(patient)
+        }
+    }
+
+    /** Soft delete of a patient of [clinicId] (its own, not a shared one); [restore] undoes it. */
+    suspend fun delete(token: String, clinicId: Long, document: String): ApiResult<PatientSummary> = apiCall {
+        client.delete("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}") { bearerAuth(token) }
+    }
+
+    suspend fun restore(token: String, clinicId: Long, document: String): ApiResult<PatientSummary> = apiCall {
+        client.post("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/restore") { bearerAuth(token) }
+    }
+}

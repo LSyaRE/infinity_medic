@@ -11,7 +11,7 @@ class ApplicationTest {
     @Test
     fun testRoot() = testApplication {
         application {
-            module()
+            module(testDatabase())
         }
         val response = client.get("/")
         assertEquals(HttpStatusCode.OK, response.status)
@@ -21,7 +21,7 @@ class ApplicationTest {
     @Test
     fun healthIdentifiesTheService() = testApplication {
         application {
-            module()
+            module(testDatabase())
         }
         assertEquals("""{"service":"$SERVICE_NAME"}""", client.get("/health").bodyAsText())
     }

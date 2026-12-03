@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.luminesway.infinityclinic.ui.MenuAction
+import com.luminesway.infinityclinic.ui.OverflowMenu
 import demo1.app.shared.generated.resources.*
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
@@ -33,10 +35,11 @@ fun PatientOverview(
     patient: PatientSummary,
     onSectionClick: (PatientSection) -> Unit,
     onClose: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        PatientHeader(patient, onClose)
+        PatientHeader(patient, onClose, onDelete)
         Spacer(Modifier.height(24.dp))
         BoxWithConstraints {
             val columns = when {
@@ -59,7 +62,7 @@ fun PatientOverview(
 }
 
 @Composable
-private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit) {
+private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit, onDelete: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(56.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
@@ -74,17 +77,15 @@ private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
-            Spacer(Modifier.height(6.dp))
-            // Honest label: these patients are invented.
-            Text(
-                stringResource(Res.string.patients_sample_badge),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSecondaryContainer,
-                modifier = Modifier
-                    .background(colors.secondaryContainer, MaterialTheme.shapes.small)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            patient.branchName?.let {
+                Text(
+                    stringResource(Res.string.patient_branch, it),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
         }
+        OverflowMenu(listOfNotNull(onDelete?.let { MenuAction(Res.string.patient_delete, destructive = true, onClick = it) }))
         IconButton(onClick = onClose) {
             Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.patient_close))
         }

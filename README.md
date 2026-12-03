@@ -107,14 +107,72 @@ with shared models and validation in [`core/.../auth`](./core/src/commonMain/kot
 | `POST /auth/login`    | `{email, password}` → `200` with `{token, email}`; `401` if wrong. |
 | `GET /auth/me`        | Requires `Authorization: Bearer <token>`.                          |
 | `POST /auth/logout`   | Invalidates the token.                                             |
+| `GET /auth/profile` / `PUT /auth/profile` | The signed-in person's profile `{email, name, phone, title, license, photo}` (all but e-mail optional; photo Base64 PNG/JPEG ≤ 1 MB). `PUT` → `200` with what was stored, `400` if invalid; the e-mail can't change. |
+| `POST /auth/password` | `{current, new}` → `200` and the account's other sessions end; `403` wrong current password, `400` new one too short. |
+| `POST /auth/delete-account` | `{password}` → `200`: closes the account and ends its sessions; `403` if the password is wrong. |
 
 - Passwords are never stored in plain text: they are hashed with **PBKDF2-HMAC-SHA256** (600,000 iterations,
   random salt per password) and compared in constant time.
 - Passwords must be at least 8 characters; emails are stored lowercased.
-- **Current limitation:** users and sessions live in memory and are lost when the server restarts, until a
-  database is added. Use HTTPS in production.
-- During development the apps point to `http://localhost:8080` (`http://10.0.2.2:8080` on the Android emulator).
+- Users are stored in the database; **sessions live in memory**, so restarting the server signs everyone out.
+  Use HTTPS in production.
+- During development the apps point to `http://localhost:9090` (`http://10.0.2.2:9090` on the Android emulator).
   Start the server first with `./gradlew :server:run`.
+- **Test account (development only):** `demo@clinica.com` / `demo12345`. Created on startup when the server runs
+  in development mode (`./gradlew :server:run` or IntelliJ with `-Dio.ktor.development=true`), never otherwise.
+- **Closing an account** ends its sessions at once; its clinics, branches and patients are kept for
+  **365 days** (`ACCOUNT_RETENTION_DAYS`). Signing in again within that year reopens it with everything
+  (`restored: true` in the login response); otherwise it is erased for good, along with the account, which frees the e-mail.
+  The server checks at start-up and once a day (`purgeClosedAccounts`).
+
+## Clinics and patients
+
+Stored in **SQLite** through **Exposed** ([`server/.../Database.kt`](./server/src/main/kotlin/com/luminesway/infinityclinic/Database.kt)).
+Editing a patient (`PUT /clinics/{id}/patients/{document}`) keeps the replaced version in `patient_versions`,
+with who replaced it and when (R-12, R-11).
+
+The file is `./clinic.db` (override with the `CLINIC_DB` environment variable); tables are created on startup.
+`*.db` is git-ignored: it holds health data. Models and validation, shared by the app and the server:
+[`core/.../clinics/Clinic.kt`](./core/src/commonMain/kotlin/com/luminesway/infinityclinic/clinics/Clinic.kt) and
+[`core/.../patients/Patient.kt`](./core/src/commonMain/kotlin/com/luminesway/infinityclinic/patients/Patient.kt).
+
+| Endpoint                      | Description                                                                          |
+|-------------------------------|--------------------------------------------------------------------------------------|
+| `GET /clinics`                | The account's clinics, oldest first. Empty for a new account.                        |
+| `POST /clinics`               | `{name, logo?, sharePatients, taxId?, phone?, email?, branches?}` → `201` with the clinic; `400` with error codes. |
+| `PUT /clinics/{id}`           | Same body; updates it and returns it as stored. `404` if it isn't the account's.     |
+| `DELETE /clinics/{id}`        | **Logical delete** → `200` with the clinic as it was. It leaves every list, with its branches and patients (shared ones too), but nothing is erased. |
+| `POST /clinics/{id}/restore`  | Undoes the delete → `200` with the clinic; `404` if it isn't deleted or isn't the account's. |
+| `GET /clinics/{id}/members`   | The team: everyone for the administrator, their branch for a head; `403` for a worker. |
+| `POST /clinics/{id}/members`  | `{email, role, branchId}` → `201`; `403` if the caller can't add that role there; `400` (`EMAIL_INVALID`, `IS_ADMIN`); `409` if already in the clinic. |
+| `DELETE /clinics/{id}/members/{email}` | **Logical** removal → `200` with the member; `404` if the caller can't manage them. Adding the e-mail again brings them back. |
+| `GET /clinics/{id}/patients`  | The clinic's patients, newest first (plus the shared pool, see below).               |
+| `DELETE /clinics/{id}/patients/{document}` | **Logical delete** of a patient of that clinic (any role) → `200` with it; `404` otherwise. Its document stays taken. |
+| `POST /clinics/{id}/patients/{document}/restore` | Undoes it → `200` with the patient. |
+| `POST /clinics/{id}/patients` | Patient JSON → `201` with the stored (cleaned) patient; `400`; `409` if the document exists in that clinic. |
+
+- Everything requires `Authorization: Bearer <token>`. Another account's clinic answers `404`, like one that
+  doesn't exist.
+- **Roles** (`Role` in core): the creator is the clinic's **ADMIN** (edits and deletes it, its branches and the
+  whole team). A **BRANCH_HEAD** adds and removes the **WORKER**s of their own branch. Heads and workers work with
+  every patient of the clinic and the patients they register are recorded in their branch; they can't edit the
+  clinic. People are added **by e-mail**, before or after they register; `GET /clinics` lists the account's own
+  clinics and those it was added to, each with its `role` and `myBranchId`.
+- **Clinics** belong to the account that created them. `logo` is a PNG or JPEG in Base64, at most 1 MB (the app
+  shrinks it to 256 px before uploading).
+- **Patients** belong to one clinic; the same document may exist in two clinics. **Sharing is opt-in on both
+  sides:** a clinic with `sharePatients` on sees the patients of the account's other clinics that also have it on.
+- Required patient fields: name, ID document, birth date (not in the future), biological sex. Everything else
+  (contact, emergency contact, blood type, allergies, conditions, medication) is optional.
+- **Branches** (sucursales): `branches: [{id?, name, address, city?, phone?}]` on the clinic; name and address
+  required, names at most 80 characters and distinct. `taxId` (RUC), `phone` and `email` are the clinic's own,
+  optional contact data (`taxId` is 13 digits, `TAX_ID_INVALID` otherwise). A branch without `id` is added, one with an `id` is renamed; branches are never removed (their patients
+  point at them). Every branch sees all of the clinic's patients.
+- When the clinic has branches, a new patient must carry the `branchId` of one of them (`400 BRANCH_REQUIRED`
+  otherwise); the server returns it with `branchName`, so every patient shows where it was registered. Clinics
+  without branches ignore `branchId`. Patients from before branches keep `branchId` null.
+- Patients from before clinics existed are kept, untouched, in the `patients_before_clinics` table.
+- **Limitations:** no migrations yet (tables are only created if missing); no paging, no delete endpoints.
 
 ## Localization
 
@@ -134,6 +192,15 @@ Use the run configurations in your IDE or these commands:
 - Desktop:
     - Hot reload: `./gradlew :app:desktopApp:hotRun --auto`
     - Standard run: `./gradlew :app:desktopApp:run`
+    - Runs the server inside the app on `127.0.0.1:9090`, with its data in `%APPDATA%\InfinityClinic\clinic.db`
+      (`~/.infinityclinic/clinic.db` on macOS/Linux). If the port is taken (e.g. `:server:run` is open), it uses
+      that server instead.
+    - *Settings › Server* sets the **sync server**: the app keeps working on this computer and uploads the data
+      there (profile, owned clinics with branches and team, patients) on *Sync now* and every 5 minutes. The first
+      time it asks for the account's password on that server (creating the account if it doesn't exist).
+      A record changed on both sides becomes a conflict: a notice, then a dialog to pick each field's value.
+      State per server and account: `sync-*.json` next to `clinic.db`. Code: `app/shared/.../sync/`.
+    - On the other platforms *Settings › Server* is the server the app talks to.
 - Server: `./gradlew :server:run`
 - Web:
     - Wasm (faster, modern browsers): `./gradlew :app:webApp:wasmJsBrowserDevelopmentRun`

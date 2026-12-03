@@ -6,17 +6,25 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Credentials(val email: String, val password: String)
 
+/** [restored]: this sign-in reopened an account closed less than a year ago, so its data is no longer erased. */
 @Serializable
-data class AuthResponse(val token: String, val email: String)
+data class AuthResponse(val token: String, val email: String, val restored: Boolean = false)
 
 @Serializable
 data class UserResponse(val email: String)
+
+/** Body for `POST /auth/delete-account`: the password again, so an unattended session can't close the account. */
+@Serializable
+data class PasswordConfirmation(val password: String)
+
+/** How long a closed account's clinics, branches and patients are kept before they are erased for good. */
+const val ACCOUNT_RETENTION_DAYS = 365
 
 const val MIN_PASSWORD_LENGTH = 8
 
 enum class CredentialsError { INVALID_EMAIL, PASSWORD_TOO_SHORT }
 
-private val EMAIL_REGEX = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+internal val EMAIL_REGEX = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 
 fun normalizeEmail(email: String): String = email.trim().lowercase()
 

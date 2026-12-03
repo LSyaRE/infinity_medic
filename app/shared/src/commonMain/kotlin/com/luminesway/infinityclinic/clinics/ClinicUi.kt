@@ -1,0 +1,739 @@
+package com.luminesway.infinityclinic.clinics
+
+import com.luminesway.infinityclinic.ui.focusRing
+import com.luminesway.infinityclinic.ui.LoadingButton
+import com.luminesway.infinityclinic.ui.MenuAction
+import com.luminesway.infinityclinic.ui.OverflowMenu
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import demo1.app.shared.generated.resources.*
+import io.github.vinceglb.filekit.ImageFormat
+import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.dialogs.FileKitType
+import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
+import io.github.vinceglb.filekit.dialogs.compose.util.encodeToByteArray
+import io.github.vinceglb.filekit.dialogs.compose.util.toImageBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.decodeToImageBitmap
+import org.jetbrains.compose.resources.painterResource
+import com.luminesway.infinityclinic.appShortcutHint
+import com.luminesway.infinityclinic.ui.KeyHint
+import org.jetbrains.compose.resources.stringResource
+import com.luminesway.infinityclinic.patients.cleanName
+import kotlin.io.encoding.Base64
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private const val LOGO_PX = 256
+
+/**
+ * Reads the picked image and shrinks it to at most 256 px per side as PNG, so phone photos upload fast and fit
+ * the server's 1 MB limit. Null when the file isn't an image this platform can decode.
+ */
+internal suspend fun shrinkLogo(file: PlatformFile): ByteArray? = try {
+    val source = file.toImageBitmap()
+    val scale = minOf(1f, LOGO_PX.toFloat() / max(source.width, source.height))
+    val w = max(1, (source.width * scale).roundToInt())
+    val h = max(1, (source.height * scale).roundToInt())
+    val target = ImageBitmap(w, h)
+    Canvas(target).drawImageRect(
+        source,
+        srcOffset = IntOffset.Zero, srcSize = IntSize(source.width, source.height),
+        dstOffset = IntOffset.Zero, dstSize = IntSize(w, h),
+        paint = Paint().apply { filterQuality = FilterQuality.High },
+    )
+    target.encodeToByteArray(ImageFormat.PNG)
+} catch (e: Exception) {
+    if (e is CancellationException) throw e
+    null
+}
+
+/**
+ * The clinic's logo, or its initials on the brand color when it has none. Decorative: the name is always next to it.
+ * Bound by height: a wide logo (most clinic logos) keeps its proportions up to [maxWidth] instead of being squeezed
+ * into a square; square-ish logos get the rounded frame.
+ */
+@Composable
+fun ClinicLogo(clinic: Clinic, size: Dp, modifier: Modifier = Modifier, maxWidth: Dp = size * 4) {
+    val shape = RoundedCornerShape(size / 4)
+    val bitmap = rememberLogo(clinic)
+    val ratio = bitmap?.let { it.width.toFloat() / it.height } ?: 1f
+    when {
+        bitmap != null && ratio >= WIDE_LOGO -> Image(
+            bitmap, contentDescription = null, contentScale = ContentScale.Fit,
+            modifier = modifier.height(size).width(minOf(size * ratio, maxWidth)),
+        )
+        bitmap != null -> Image(
+            bitmap, contentDescription = null, contentScale = ContentScale.Fit,
+            modifier = modifier.size(size).clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+        )
+        else -> Box(modifier.size(size).background(MaterialTheme.colorScheme.primary, shape), contentAlignment = Alignment.Center) {
+            Text(
+                clinic.initials.ifEmpty { "?" },
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.labelLarge,
+                fontSize = (size.value * 0.36f).sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberLogo(clinic: Clinic): ImageBitmap? =
+    remember(clinic.logo) { clinic.logoBytes()?.let { runCatching { it.decodeToImageBitmap() }.getOrNull() } }
+
+/** Width/height above which a logo is shown unframed at full width. */
+private const val WIDE_LOGO = 1.25f
+
+/**
+ * The header's identity and main control: the active clinic's logo and name; a click opens the list of clinics to
+ * switch in one step, plus "Nueva clínica" and "Administrar clínicas". Opens the same way with a single clinic.
+ * The name shrinks before anything else in the header does; when cut, hovering shows it whole (desktop/web).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ClinicSwitcher(
+    active: Clinic,
+    clinics: List<Clinic>,
+    onSelect: (Clinic) -> Unit,
+    onNew: () -> Unit,
+    onManage: () -> Unit,
+    modifier: Modifier = Modifier,
+    logoMaxWidth: Dp = 112.dp,
+    compact: Boolean = false,
+) {
+    // On a phone a wide logo (usually the clinic's name as lettering) identifies it alone; the name would be cut
+    // to a few letters next to it. The full name stays in the tooltip, the menu and the accessibility label.
+    val logoOnly = compact && rememberLogo(active)?.let { it.width.toFloat() / it.height >= WIDE_LOGO } == true
+    var open by remember { mutableStateOf(false) }
+    var truncated by remember(active.name) { mutableStateOf(false) }
+    val label = stringResource(Res.string.clinic_switch_label, active.name)
+    Box(modifier) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = { if (truncated || logoOnly) PlainTooltip { Text(active.name) } },
+            state = rememberTooltipState(),
+            enableUserInput = truncated || logoOnly,
+        ) {
+            Row(
+                Modifier.focusRing(MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button, onClickLabel = label) { open = true }
+                    .semantics(mergeDescendants = true) { contentDescription = label }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ClinicLogo(active, 28.dp, maxWidth = logoMaxWidth)
+                if (!logoOnly) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        active.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { truncated = it.hasVisualOverflow },
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    painterResource(Res.drawable.ic_expand_more), contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.widthIn(min = 280.dp, max = 360.dp)) {
+            clinics.forEachIndexed { index, clinic ->
+                val isActive = clinic.id == active.id
+                val hint = if (index < 9) appShortcutHint("${index + 1}") else null
+                DropdownMenuItem(
+                    text = { Text(clinic.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    // Fixed slot so names line up whatever the logo's shape.
+                    leadingIcon = {
+                        Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) { ClinicLogo(clinic, 24.dp, maxWidth = 56.dp) }
+                    },
+                    trailingIcon = if (isActive) {
+                        {
+                            Icon(
+                                painterResource(Res.drawable.ic_check), stringResource(Res.string.clinic_active),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else hint?.let { { KeyHint(it) } },
+                    onClick = { open = false; if (!isActive) onSelect(clinic) },
+                )
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.clinic_new)) },
+                leadingIcon = { Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) { Icon(painterResource(Res.drawable.ic_add), contentDescription = null) } },
+                onClick = { open = false; onNew() },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.clinic_manage)) },
+                leadingIcon = { Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) { Icon(painterResource(Res.drawable.ic_hospital), contentDescription = null) } },
+                onClick = { open = false; onManage() },
+            )
+        }
+    }
+}
+
+private val ClinicError.message: StringResource
+    get() = when (this) {
+        ClinicError.NAME_REQUIRED, ClinicError.BRANCH_NAME_REQUIRED, ClinicError.BRANCH_ADDRESS_REQUIRED -> Res.string.new_patient_required
+        ClinicError.NAME_TOO_LONG, ClinicError.BRANCH_NAME_TOO_LONG,
+        ClinicError.CONTACT_TOO_LONG, ClinicError.BRANCH_FIELD_TOO_LONG -> Res.string.clinic_name_too_long
+        ClinicError.LOGO_TOO_BIG, ClinicError.LOGO_NOT_IMAGE -> Res.string.clinic_logo_invalid
+        ClinicError.EMAIL_INVALID -> Res.string.new_patient_email_invalid
+        ClinicError.TAX_ID_INVALID -> Res.string.clinic_tax_id_invalid
+        ClinicError.BRANCH_DUPLICATE -> Res.string.clinic_branch_duplicate
+    }
+
+/** Fields side by side from this width; stacked below it, so phone labels never get cut. */
+internal val TWO_COLUMNS = 560.dp
+
+/**
+ * One text field of the clinic form. The supporting line is always reserved, so a message appearing doesn't push
+ * the fields below, and fields in one row stay aligned whether or not one of them can fail.
+ */
+@Composable
+internal fun ClinicField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: StringResource,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(stringResource(label)) },
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        singleLine = true,
+        isError = error != null,
+        supportingText = { Text(error.orEmpty()) },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),
+        modifier = modifier,
+    )
+}
+
+/** Two fields in one row when there is room ([firstWeight] : 1), otherwise one under the other. */
+@Composable
+internal fun FieldPair(
+    wide: Boolean,
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit,
+    firstWeight: Float = 1f,
+) {
+    if (wide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            first(Modifier.weight(firstWeight))
+            second(Modifier.weight(1f))
+        }
+    } else {
+        first(Modifier.fillMaxWidth())
+        second(Modifier.fillMaxWidth())
+    }
+}
+
+/** A titled group of the form: more room above the title than below, a hairline separating it from the last one. */
+@Composable
+internal fun FormSection(
+    title: StringResource,
+    hint: StringResource? = null,
+    first: Boolean = false,
+    content: @Composable () -> Unit, // laid out in the form's column
+) {
+    if (!first) HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+    if (hint != null) {
+        Spacer(Modifier.height(2.dp))
+        Text(stringResource(hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Spacer(Modifier.height(16.dp))
+    content()
+}
+
+/**
+ * Identity, contact, branches and patient sharing, as titled sections. Used by the first-run screen and the
+ * new/edit clinic page. Saved branches can be edited but not removed (their patients point at them); new ones can
+ * be removed before saving. Errors show after the first save attempt, then update live.
+ * [onSubmit] gets a validated, cleaned clinic; the caller saves it and keeps the form up until the server answers.
+ * [onDirtyChange] reports whether anything differs from [initial], so the caller can guard leaving; each increment
+ * of [saveRequests] (e.g. Ctrl/⌘+S) acts like pressing the save button.
+ */
+@Composable
+fun ClinicForm(
+    initial: Clinic,
+    saving: Boolean,
+    submitLabel: StringResource,
+    onSubmit: (Clinic) -> Unit,
+    secondaryAction: @Composable RowScope.() -> Unit = {},
+    onDirtyChange: (Boolean) -> Unit = {},
+    saveRequests: Int = 0,
+) {
+    var name by remember { mutableStateOf(initial.name) }
+    var logo by remember { mutableStateOf(initial.logo) }
+    var share by remember { mutableStateOf(initial.sharePatients) }
+    var taxId by remember { mutableStateOf(initial.taxId.orEmpty()) }
+    var phone by remember { mutableStateOf(initial.phone.orEmpty()) }
+    var email by remember { mutableStateOf(initial.email.orEmpty()) }
+    var branches by remember { mutableStateOf(initial.branches) }
+    val newBranchFocus = remember { FocusRequester() }
+    var focusNewBranch by remember { mutableStateOf(false) }
+    var submitted by remember { mutableStateOf(false) }
+    var unreadableImage by remember { mutableStateOf(false) }
+    var readingImage by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val draft = initial.copy(
+        name = name, logo = logo, sharePatients = share, branches = branches,
+        taxId = taxId, phone = phone, email = email,
+    )
+    val errors = draft.validate()
+    // Compared cleaned, so a stray space or an emptied optional field doesn't count as a change.
+    val dirty = draft.cleaned() != initial.cleaned()
+    val canSave = !saving && !readingImage && (initial.id == 0L || dirty)
+    LaunchedEffect(dirty) { onDirtyChange(dirty) }
+    // Message for a field, only once the user has tried to save. [max] fills "Máximo %d caracteres".
+    @Composable
+    fun shown(found: ClinicError?, max: Int = MAX_CONTACT): String? =
+        found?.takeIf { submitted }?.let { stringResource(it.message, max) }
+    // One requester per place an error can be, so a failed save scrolls the first one into view.
+    val identityView = remember { BringIntoViewRequester() }
+    val contactView = remember { BringIntoViewRequester() }
+    val branchViews = remember(branches.size) { List(branches.size) { BringIntoViewRequester() } }
+    val submit = {
+        submitted = true
+        if (errors.isEmpty() && canSave) onSubmit(draft.cleaned())
+        else if (errors.isNotEmpty()) scope.launch {
+            val keys = branches.map { cleanName(it.name).lowercase() }
+            val firstBadBranch = branches.indices.firstOrNull { i ->
+                branches[i].validate().isNotEmpty() || (keys[i].isNotEmpty() && keys.indexOf(keys[i]) != i)
+            }
+            when {
+                errors.any { it == ClinicError.NAME_REQUIRED || it == ClinicError.NAME_TOO_LONG } -> identityView.bringIntoView()
+                errors.any { it == ClinicError.EMAIL_INVALID || it == ClinicError.CONTACT_TOO_LONG || it == ClinicError.TAX_ID_INVALID } ->
+                    contactView.bringIntoView()
+                firstBadBranch != null -> branchViews.getOrNull(firstBadBranch)?.bringIntoView()
+            }
+        }
+    }
+    // Only presses made while this form is open: the counter outlives each editor.
+    val requestsAtOpen = remember { saveRequests }
+    LaunchedEffect(saveRequests) { if (saveRequests > requestsAtOpen) submit() }
+
+    val picker = rememberFilePickerLauncher(type = FileKitType.Image) { file ->
+        if (file != null) scope.launch {
+            readingImage = true
+            val bytes = shrinkLogo(file)
+            readingImage = false
+            unreadableImage = bytes == null
+            if (bytes != null) logo = Base64.encode(bytes)
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wide = maxWidth >= TWO_COLUMNS
+        Column(Modifier.fillMaxWidth()) {
+            FormSection(Res.string.clinic_section_identity, Res.string.clinic_required_legend, first = true) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(contentAlignment = Alignment.Center) {
+                        ClinicLogo(draft.copy(name = name.ifBlank { "?" }), 72.dp, maxWidth = 200.dp)
+                        if (readingImage) CircularProgressIndicator(Modifier.size(32.dp))
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row {
+                            OutlinedButton(onClick = { picker.launch() }, enabled = !readingImage) {
+                                Text(stringResource(if (logo == null) Res.string.clinic_logo_pick else Res.string.clinic_logo_change))
+                            }
+                            if (logo != null) {
+                                Spacer(Modifier.width(8.dp))
+                                TextButton(onClick = { logo = null; unreadableImage = false }) {
+                                    Text(stringResource(Res.string.clinic_logo_remove))
+                                }
+                            }
+                        }
+                        val logoProblem = unreadableImage || ClinicError.LOGO_NOT_IMAGE in errors || ClinicError.LOGO_TOO_BIG in errors
+                        Text(
+                            stringResource(if (logoProblem) Res.string.clinic_logo_invalid else Res.string.clinic_logo_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (logoProblem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                ClinicField(
+                    name, { name = it }, Res.string.clinic_name, Modifier.fillMaxWidth().bringIntoViewRequester(identityView),
+                    error = shown(errors.firstOrNull { it == ClinicError.NAME_REQUIRED || it == ClinicError.NAME_TOO_LONG }, MAX_CLINIC_NAME),
+                )
+            }
+
+            FormSection(Res.string.clinic_section_contact, Res.string.clinic_section_contact_hint) {
+                Spacer(Modifier.bringIntoViewRequester(contactView))
+                val contactTooLong = ClinicError.CONTACT_TOO_LONG.takeIf { it in errors }
+                FieldPair(
+                    wide,
+                    // Filtered as typed: the RUC takes 13 digits, phones only what a phone number can hold.
+                    first = {
+                        ClinicField(
+                            taxId, { taxId = taxIdChars(it) }, Res.string.clinic_tax_id, it,
+                            shown(ClinicError.TAX_ID_INVALID.takeIf { it in errors }), KeyboardType.Number,
+                        )
+                    },
+                    second = {
+                        ClinicField(
+                            phone, { phone = phoneChars(it) }, Res.string.clinic_phone, it,
+                            shown(contactTooLong.takeIf { phone.trim().length > MAX_CONTACT }), KeyboardType.Phone,
+                        )
+                    },
+                )
+                ClinicField(
+                    email, { email = it }, Res.string.clinic_email, Modifier.fillMaxWidth(),
+                    error = shown(ClinicError.EMAIL_INVALID.takeIf { it in errors }), keyboardType = KeyboardType.Email,
+                )
+            }
+
+            FormSection(Res.string.clinic_branches, Res.string.clinic_branches_hint) {
+                val keys = branches.map { cleanName(it.name).lowercase() }
+                branches.forEachIndexed { index, branch ->
+                    val own = branch.validate()
+                    val duplicate = keys[index].isNotEmpty() && keys.indexOf(keys[index]) != index
+                    BranchEditor(
+                        branch = branch,
+                        wide = wide,
+                        nameError = shown(
+                            if (duplicate) ClinicError.BRANCH_DUPLICATE
+                            else own.firstOrNull { it == ClinicError.BRANCH_NAME_REQUIRED || it == ClinicError.BRANCH_NAME_TOO_LONG },
+                            MAX_CLINIC_NAME,
+                        ),
+                        addressError = shown(
+                            if (branch.address.isBlank()) ClinicError.BRANCH_ADDRESS_REQUIRED
+                            else ClinicError.BRANCH_FIELD_TOO_LONG.takeIf { branch.address.trim().length > MAX_ADDRESS },
+                            MAX_ADDRESS,
+                        ),
+                        onChange = { edited -> branches = branches.mapIndexed { i, b -> if (i == index) edited else b } },
+                        onRemove = if (branch.id == 0L) ({ branches = branches.filterIndexed { i, _ -> i != index } }) else null,
+                        nameModifier = if (index == branches.lastIndex) Modifier.focusRequester(newBranchFocus) else Modifier,
+                        modifier = branchViews.getOrNull(index)?.let { Modifier.bringIntoViewRequester(it) } ?: Modifier,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                LaunchedEffect(branches.size) {
+                    if (focusNewBranch) { focusNewBranch = false; runCatching { newBranchFocus.requestFocus() } }
+                }
+                OutlinedButton(
+                    onClick = { branches = branches + Branch(name = ""); focusNewBranch = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium, // wide: pills are only for small controls
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(painterResource(Res.drawable.ic_add), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(Res.string.clinic_branch_add))
+                }
+                if (branches.any { it.id != 0L }) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(Res.string.clinic_branch_kept),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+
+            FormSection(Res.string.clinic_section_patients) {
+                // The whole row is the control: one target, and the switch is announced with its label.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clip(MaterialTheme.shapes.small)
+                        .toggleable(value = share, role = Role.Switch, onValueChange = { share = it })
+                        .padding(vertical = 8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(Res.string.clinic_share), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(Res.string.clinic_share_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Switch(checked = share, onCheckedChange = null)
+                }
+            }
+
+            Spacer(Modifier.height(32.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                secondaryAction()
+                Spacer(Modifier.weight(1f))
+                if (dirty && initial.id != 0L) {
+                    Text(
+                        stringResource(Res.string.clinic_unsaved),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 16.dp),
+                    )
+                }
+                LoadingButton(stringResource(submitLabel), loading = saving, onClick = submit, enabled = canSave)
+            }
+        }
+    }
+}
+
+/**
+ * One branch inside the form: an outlined block with name | phone and address | city. The ✕ to remove it sits in the
+ * name field and is there only for unsaved branches ([onRemove] null), which is also why there is no title row:
+ * the name field already says which branch it is.
+ */
+@Composable
+private fun BranchEditor(
+    branch: Branch,
+    wide: Boolean,
+    nameError: String?,
+    addressError: String?,
+    onChange: (Branch) -> Unit,
+    onRemove: (() -> Unit)?,
+    nameModifier: Modifier,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerLowest,
+        border = BorderStroke(1.dp, if (nameError != null || addressError != null) colors.error else colors.outlineVariant),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
+            FieldPair(
+                wide,
+                first = {
+                    ClinicField(
+                        branch.name, { onChange(branch.copy(name = it)) }, Res.string.clinic_branch_name, it.then(nameModifier), nameError,
+                        trailingIcon = onRemove?.let { remove ->
+                            {
+                                IconButton(onClick = remove) {
+                                    Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.clinic_branch_remove))
+                                }
+                            }
+                        },
+                    )
+                },
+                second = {
+                    ClinicField(
+                        branch.phone.orEmpty(), { onChange(branch.copy(phone = phoneChars(it))) }, Res.string.clinic_phone, it,
+                        keyboardType = KeyboardType.Phone,
+                    )
+                },
+                firstWeight = 1.4f,
+            )
+            FieldPair(
+                wide,
+                first = {
+                    ClinicField(
+                        branch.address, { onChange(branch.copy(address = it)) }, Res.string.clinic_branch_address, it, addressError,
+                        leadingIcon = { Icon(painterResource(Res.drawable.ic_location), contentDescription = null, tint = colors.primary) },
+                    )
+                },
+                second = { ClinicField(branch.city.orEmpty(), { onChange(branch.copy(city = it)) }, Res.string.clinic_branch_city, it) },
+                firstWeight = 1.4f,
+            )
+        }
+    }
+}
+
+/** "Clínicas" section: every clinic with its contact data and branches, which one is active, and how to switch or edit. */
+@Composable
+fun ClinicsList(clinics: List<Clinic>, activeId: Long, onUse: (Clinic) -> Unit, onEdit: (Clinic) -> Unit, onDelete: (Clinic) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
+        val wide = maxWidth >= 600.dp
+        // Room for wide logos only when some clinic has a logo; initials alone don't need a 96dp gap.
+        val logoSlot = when {
+            clinics.none { it.logo != null } -> 40.dp
+            wide -> 96.dp
+            else -> 56.dp
+        }
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = colors.surfaceContainerLowest,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Column {
+                clinics.forEachIndexed { index, clinic ->
+                    if (index > 0) HorizontalDivider(color = colors.outlineVariant)
+                    ClinicRow(
+                        clinic, isActive = clinic.id == activeId, logoSlot,
+                        onUse = { onUse(clinic) }, onEdit = { onEdit(clinic) }, onDelete = { onDelete(clinic) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClinicRow(
+    clinic: Clinic, isActive: Boolean, logoSlot: Dp, onUse: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    // Its options behind ⋮, not a row of buttons: only what this account may do here.
+    val actions = buildList {
+        if (!isActive) add(MenuAction(Res.string.clinic_use, onClick = onUse))
+        if (clinic.isAdmin) {
+            add(MenuAction(Res.string.action_edit, onClick = onEdit))
+            add(MenuAction(Res.string.action_delete, destructive = true, onClick = onDelete))
+        }
+    }
+    // The whole row opens the editor, like a patient row opens the patient; the buttons stay as the explicit way.
+    // Only the administrator edits: for heads and workers the row is information, with "Usar esta clínica".
+    val editLabel = stringResource(Res.string.action_edit)
+    Column(
+        Modifier.fillMaxWidth()
+            .then(if (clinic.isAdmin) Modifier.clickable(onClickLabel = editLabel, onClick = onEdit) else Modifier)
+            .padding(20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            // Fixed slot, so names line up whether the logo is wide, square or initials.
+            Box(Modifier.width(logoSlot).heightIn(min = 40.dp), contentAlignment = Alignment.CenterStart) {
+                ClinicLogo(clinic, 40.dp, maxWidth = logoSlot)
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        clinic.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isActive) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(Res.string.clinic_active),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onPrimaryContainer,
+                            modifier = Modifier.background(colors.primaryContainer, MaterialTheme.shapes.small)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                val contact = listOfNotNull(
+                    clinic.taxId?.let { stringResource(Res.string.clinic_tax_id_value, it) }, clinic.phone, clinic.email,
+                ) + stringResource(if (clinic.sharePatients) Res.string.clinic_shares else Res.string.clinic_private)
+                // Someone else's clinic: say what the account is there, and where.
+                val place = clinic.branches.firstOrNull { it.id == clinic.myBranchId }?.name
+                if (!clinic.isAdmin && place != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        stringResource(Res.string.role_in_branch, stringResource(clinic.role.label), place),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.primary,
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(contact.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            OverflowMenu(actions, Modifier.offset(x = 8.dp, y = (-4).dp))
+        }
+        // Branches sit under the name, on the same axis, one line each: name, then where it is.
+        Column(Modifier.padding(start = logoSlot + 16.dp, top = 12.dp)) {
+            if (clinic.branches.isEmpty()) {
+                Text(stringResource(Res.string.clinic_branches_empty), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            clinic.branches.forEach { branch ->
+                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
+                    Icon(
+                        painterResource(Res.drawable.ic_location), contentDescription = null, tint = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 1.dp).size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(branch.name, style = MaterialTheme.typography.bodyMedium)
+                        val where = listOfNotNull(branch.address.ifBlank { null }, branch.city, branch.phone).joinToString(" · ")
+                        // Branches made before addresses existed: say so here, the edit page asks for it.
+                        if (branch.address.isBlank()) {
+                            Text(stringResource(Res.string.clinic_branch_no_address), style = MaterialTheme.typography.bodySmall, color = colors.error)
+                        } else {
+                            Text(where, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * New (id 0) or edit clinic as a page of the Clínicas section, not a modal: the form is long and deserves the room,
+ * and nothing is lost to a stray click. [onCancel] goes back to the list.
+ */
+@Composable
+fun ClinicEditor(
+    initial: Clinic,
+    saving: Boolean,
+    onCancel: () -> Unit,
+    onSave: (Clinic) -> Unit,
+    onDirtyChange: (Boolean) -> Unit,
+    saveRequests: Int,
+) {
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 24.dp, bottom = 96.dp)) {
+            Column(Modifier.widthIn(max = 720.dp)) {
+                ClinicForm(
+                    initial, saving, Res.string.clinic_save, onSave,
+                    secondaryAction = { TextButton(onClick = onCancel) { Text(stringResource(Res.string.action_cancel)) } },
+                    onDirtyChange = onDirtyChange,
+                    saveRequests = saveRequests,
+                )
+            }
+        }
+        // A hairline under the title once the form scrolls beneath it, instead of a hard cut.
+        if (scroll.value > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}

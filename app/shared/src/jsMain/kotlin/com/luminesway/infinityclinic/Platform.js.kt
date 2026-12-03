@@ -9,6 +9,9 @@ class JsPlatform : Platform {
     override val name: String = userAgent.findAnyOf(browserList, ignoreCase = true)
         ?.let { (startIndex) -> userAgent.substring(startIndex).substringBefore(" ") }
         ?: "Unknown"
+
+    override val commandKey: String? = webCommandKey(userAgent)
+    override val appKeyIsAlt = true
 }
 
 actual fun getPlatform(): Platform = JsPlatform()

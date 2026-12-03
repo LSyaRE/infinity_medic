@@ -18,7 +18,15 @@ dependencies {
     implementation(libs.ktor.serverContentNegotiation)
     implementation(libs.ktor.serverCors)
     implementation(libs.ktor.serializationKotlinxJson)
+    implementation(libs.exposed.core)
+    implementation(libs.exposed.jdbc)
+    implementation(libs.sqlite.jdbc)
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.kotlin.testJunit)
     testImplementation(libs.ktor.clientContentNegotiation)
+}
+
+// `gradlew :server:run` is for local development: enables auto-reload and the demo account. Packaged builds stay off.
+tasks.named<JavaExec>("run") {
+    systemProperty("io.ktor.development", "true")
 }

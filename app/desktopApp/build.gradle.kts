@@ -8,11 +8,15 @@ plugins {
 
 dependencies {
     implementation(project(":app:shared"))
+    implementation(project(":server")) // runs inside the app, so the desktop keeps its data on this computer
 
     implementation(libs.compose.ui)
     implementation(libs.kotlinx.coroutinesSwing)
 
     implementation(libs.compose.uiToolingPreview)
+
+    // SyncTest runs two real servers: this computer's and a remote one.
+    testImplementation(libs.kotlin.testJunit)
 }
 
 compose.desktop {
