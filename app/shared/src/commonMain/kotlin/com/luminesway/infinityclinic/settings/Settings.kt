@@ -54,7 +54,8 @@ class AppSettings(private val store: SettingsStore) {
 
     private fun applyServerUrl() {
         val platform = getPlatform()
-        currentServerUrl = serverUrl?.takeUnless { platform.hasLocalServer } ?: platform.serverUrl
+        // R-23: a plain http:// address saved by an older version is ignored, not used.
+        currentServerUrl = serverUrl?.takeUnless { platform.hasLocalServer || !isAllowedServerUrl(it) } ?: platform.serverUrl
     }
 
     fun updateLanguage(tag: String) { language = tag; store.set(LANGUAGE, tag) }
@@ -93,6 +94,21 @@ fun normalizeServerUrl(text: String): String? {
     val url = text.trim().trimEnd('/')
     val host = url.substringAfter("://", "").substringBefore('/')
     return url.takeIf { (it.startsWith("http://") || it.startsWith("https://")) && host.isNotBlank() && ' ' !in it }
+}
+
+/** Hosts that plain http:// may reach: this computer, and this computer seen from the Android emulator. */
+private val PLAIN_HTTP_HOSTS = setOf("localhost", "127.0.0.1", "10.0.2.2")
+
+/**
+ * Whether the app may talk to [url]. R-23: data travels encrypted, so it must be https://; plain http:// only to
+ * this computer (`localhost`, `127.0.0.1`) or to it from the Android emulator (`10.0.2.2`).
+ */
+fun isAllowedServerUrl(url: String): Boolean {
+    val normalized = normalizeServerUrl(url) ?: return false
+    if (normalized.startsWith("https://")) return true
+    // The host is what follows any "user:pass@", so "http://localhost:@evil.com" goes to evil.com.
+    val host = normalized.substringAfter("://").takeWhile { it !in "/?#" }.substringAfterLast('@').substringBefore(':')
+    return host.lowercase() in PLAIN_HTTP_HOSTS
 }
 
 /** "0F6E6A" for an opaque color. */

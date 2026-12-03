@@ -115,7 +115,10 @@ with shared models and validation in [`core/.../auth`](./core/src/commonMain/kot
   random salt per password) and compared in constant time.
 - Passwords must be at least 8 characters; emails are stored lowercased.
 - Users are stored in the database; **sessions live in memory**, so restarting the server signs everyone out.
-  Use HTTPS in production.
+- **HTTPS (R-23):** the server speaks plain HTTP on port `9090`; in production put it behind a reverse proxy
+  that terminates TLS (Caddy, nginx, a cloud load balancer) and expose only the `https://` address. The apps
+  refuse any `http://` server that isn't this computer (`localhost`, `127.0.0.1`) or the Android emulator's
+  `10.0.2.2`: Settings › Server won't save it and sync stops with an error.
 - During development the apps point to `http://localhost:9090` (`http://10.0.2.2:9090` on the Android emulator).
   Start the server first with `./gradlew :server:run`.
 - The server listens on the `PORT` environment variable, or 9090 if it isn't set. The desktop app always uses 9090,
