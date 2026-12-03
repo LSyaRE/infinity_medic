@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.patients.DocumentType
+import com.luminesway.infinityclinic.patients.PatientError.DOCUMENT_INVALID
 import com.luminesway.infinityclinic.patients.PatientError.REPRESENTATIVE_DOCUMENT_INVALID
 import com.luminesway.infinityclinic.patients.PatientError.REPRESENTATIVE_REQUIRED
 import com.luminesway.infinityclinic.patients.PatientSummary
@@ -33,6 +35,17 @@ class PatientTest {
         assertEquals(emptySet(), minor.copy(birthDate = LocalDate(2008, 12, 2)).errors()) // 18 today
         assertTrue(minor.missingRepresentative(today))
         assertFalse(representative.missingRepresentative(today))
+    }
+
+    @Test
+    fun aPatientWithoutDocumentHasATemporary17DigitCode() {
+        // R-02: exactly 17 digits for SIN_DOCUMENTO; the same number is a valid passport too.
+        val none = adult.copy(document = " 12345678901234567 ", documentType = DocumentType.SIN_DOCUMENTO)
+        assertEquals(emptySet(), none.errors())
+        for (bad in listOf("1234567890123456", "123456789012345678", "1234567890123456X", "AB1")) {
+            assertEquals(setOf(DOCUMENT_INVALID), none.copy(document = bad).errors(), bad)
+        }
+        assertEquals(emptySet(), none.copy(documentType = DocumentType.PASAPORTE).errors())
     }
 
     @Test

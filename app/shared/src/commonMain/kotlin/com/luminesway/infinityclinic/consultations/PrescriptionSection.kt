@@ -12,6 +12,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.confidentialFileName
+import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.CheckboxRow
@@ -34,7 +35,7 @@ import org.jetbrains.compose.resources.stringResource
  *
  * @param prescriptions every prescription of the patient; the section keeps those of [consultationIds].
  * @param consultationIds the versions of the consultation; new prescriptions hang from [currentId].
- * @param document the patient's document; a temporary code refuses a controlled prescription (R-43).
+ * @param documentType the patient's; [DocumentType.SIN_DOCUMENTO] refuses a controlled prescription (R-02, R-43).
  * @param hasDiagnosis whether [currentId] has a CIE‑10 diagnosis, which a controlled prescription needs.
  * @param myEmail the signed-in account; with [isClinicAdmin], who may void or reissue ([mayBeReplacedBy]).
  * @param onChanged runs after one is issued or voided, to reload the list.
@@ -44,6 +45,7 @@ internal fun PrescriptionSection(
     token: String,
     clinicId: Long,
     document: String,
+    documentType: DocumentType?,
     prescriptions: List<Prescription>,
     consultationIds: Set<Long>,
     currentId: Long,
@@ -110,7 +112,7 @@ internal fun PrescriptionSection(
     }
 
     draft?.let { initial ->
-        PrescriptionDialog(initial, document, hasDiagnosis, saving, onDismiss = { draft = null }, onSave = { send(it, Res.string.prescription_issued) })
+        PrescriptionDialog(initial, documentType, hasDiagnosis, saving, onDismiss = { draft = null }, onSave = { send(it, Res.string.prescription_issued) })
     }
     voiding?.let { p ->
         ConfirmDialog(
@@ -211,7 +213,7 @@ private val PrescriptionError.message get() = when (this) {
 @Composable
 private fun PrescriptionDialog(
     initial: PrescriptionDraft,
-    document: String,
+    documentType: DocumentType?,
     hasDiagnosis: Boolean,
     saving: Boolean,
     onDismiss: () -> Unit,
@@ -219,7 +221,7 @@ private fun PrescriptionDialog(
 ) {
     var d by remember { mutableStateOf(initial) }
     var attempted by remember { mutableStateOf(false) }
-    val errors = d.toPrescription().validate(document).map { it.message } +
+    val errors = d.toPrescription().validate(documentType).map { it.message } +
         listOfNotNull(Res.string.prescription_error_diagnosis.takeIf { d.controlled && !hasDiagnosis })
     fun setItem(index: Int, item: ItemDraft) { d = d.copy(items = d.items.toMutableList().also { it[index] = item }) }
 

@@ -16,6 +16,7 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
+import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.display
 import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
@@ -41,7 +42,8 @@ import kotlin.time.Clock
  * [specialty] (the signed-in profile's) and the typology of the branch where it took place. Certificates are listed
  * under their consultation.
  * Each consultation lists its prescriptions ([PrescriptionSection], R-43); [canPrescribe] staff may issue them, and
- * their author ([myEmail]) or the clinic's administrator void or reissue them.
+ * their author ([myEmail]) or the clinic's administrator void or reissue them; a controlled one is refused for a
+ * [documentType] of [DocumentType.SIN_DOCUMENTO] (R-02, R-43).
  * And its informed consents ([ConsentSection], R-15), which the same professionals record and revoke;
  * [missingRepresentative] blocks them for a minor or incapable patient without a representative on record (R-06).
  */
@@ -58,6 +60,7 @@ fun ConsultationsScreen(
     myEmail: String,
     modifier: Modifier = Modifier,
     missingRepresentative: Boolean = false,
+    documentType: DocumentType? = null,
 ) {
     val clinicId = clinic.id
     val api = remember { ConsultationApi() }
@@ -141,7 +144,7 @@ fun ConsultationsScreen(
                             )
                         }
                         PrescriptionSection(
-                            token, clinicId, document, prescriptions, chain.map { it.id }.toSet(), current.id,
+                            token, clinicId, document, documentType, prescriptions, chain.map { it.id }.toSet(), current.id,
                             current.diagnoses.isNotEmpty(), canPrescribe, myEmail, clinic.isAdmin, snackbar, onChanged = { reload++ }, onSessionExpired,
                         )
                         ConsentSection(

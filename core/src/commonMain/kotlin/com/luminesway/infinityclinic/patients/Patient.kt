@@ -12,10 +12,18 @@ import kotlin.time.Clock
 enum class Sex { FEMALE, MALE }
 
 /**
- * R-02: the kind of ID [PatientSummary.document] is. Only a [CEDULA] has a check digit to validate ([isValidCedula]).
- * "No document" and its temporary 17-digit code are left out: their format (AM 4934) hasn't been read.
+ * R-02: the kind of ID [PatientSummary.document] is. A [CEDULA] must pass its check digit ([isValidCedula]); a patient
+ * [SIN_DOCUMENTO] (without an ID document) gets a temporary code of exactly 17 digits instead ([isTemporaryCode]).
+ * R-43: a controlled prescription is refused for a [SIN_DOCUMENTO] patient.
  */
-enum class DocumentType { CEDULA, PASAPORTE, REFUGIADO }
+enum class DocumentType { CEDULA, PASAPORTE, REFUGIADO, SIN_DOCUMENTO }
+
+/**
+ * R-02 (AM 115 art. 10): whether [document] has the shape of the temporary code of a patient without an ID document:
+ * exactly 17 digits. Only checked for a [DocumentType.SIN_DOCUMENTO] patient; the number alone doesn't tell the type.
+ */
+// ponytail: only length and digits are checked; the code's internal structure (AM 4934) isn't validated until that text is read.
+fun isTemporaryCode(document: String): Boolean = document.length == 17 && document.all { it in '0'..'9' }
 
 val BLOOD_TYPES = listOf("O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-")
 
@@ -181,7 +189,7 @@ enum class PatientError {
  * Shared by the app (instant feedback, every problem at once) and the server (the real gate).
  * R-01: first surname and first name are required, each name part at most [MAX_NAME_PART] long. A patient whose
  * name still [needs review][PatientSummary.nameNeedsReview] only needs [firstName], so it stays editable and syncable.
- * R-02: a [DocumentType.CEDULA] must pass [isValidCedula]. A null [documentType] (from before R-02) isn't checked,
+ * R-02: a [DocumentType.CEDULA] must pass [isValidCedula], a [DocumentType.SIN_DOCUMENTO] [isTemporaryCode]. A null [documentType] (from before R-02) isn't checked,
  * for the same reason; the form always sends one.
  * R-06: when [needsRepresentative], the representative's four fields are required, also when editing in the app
  * (C24). [representativeRequired] false is only for records from before R-06, which stay valid until someone edits
@@ -221,6 +229,7 @@ fun validateNewPatient(
     when {
         document.isBlank() -> add(PatientError.DOCUMENT_REQUIRED)
         documentType == DocumentType.CEDULA && !isValidCedula(document.trim()) -> add(PatientError.DOCUMENT_INVALID)
+        documentType == DocumentType.SIN_DOCUMENTO && !isTemporaryCode(document.trim()) -> add(PatientError.DOCUMENT_INVALID)
         document.trim() in existingDocuments -> add(PatientError.DOCUMENT_TAKEN)
     }
     when {

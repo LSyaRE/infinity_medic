@@ -177,13 +177,15 @@ class PrescriptionRoutesTest {
         val logged = admin.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first()
         assertEquals(AccessAction.CREATE to "admin@clinica.com", logged.action to logged.email)
 
-        // R-43 (C09, decision 5): a controlled prescription with a passport is fine; without a document, refused.
+        // R-43 (C09, decision 5): a controlled prescription with a passport is fine; without a document, refused. C34: it
+        // goes by the stored type, so a 17-digit passport passes and a SIN_DOCUMENTO patient doesn't.
         val controlled = Prescription(0, listOf(item.copy(genericName = "Clonazepam", brandName = null)), controlled = true)
         for ((document, type, status) in listOf(
             Triple("AB123456", DocumentType.PASAPORTE, HttpStatusCode.Created),
-            Triple("12345678901234567", null, HttpStatusCode.BadRequest),
+            Triple("12345678901234567", DocumentType.PASAPORTE, HttpStatusCode.Created),
+            Triple("76543210987654321", DocumentType.SIN_DOCUMENTO, HttpStatusCode.BadRequest),
         )) {
-            admin.json("/clinics/${clinic.id}/patients", patient(document, type))
+            assertEquals(HttpStatusCode.Created, admin.json("/clinics/${clinic.id}/patients", patient(document, type)).status, document)
             val base = "/clinics/${clinic.id}/patients/$document"
             val c = admin.json("$base/consultations", Consultation(reason = "Ansiedad", diagnoses = dx)).body<Consultation>()
             val response = admin.json("$base/prescriptions", controlled.copy(consultationId = c.id))

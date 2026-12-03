@@ -13,6 +13,7 @@ import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.owner
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
+import com.luminesway.infinityclinic.patients.documentLabel
 import com.luminesway.infinityclinic.patients.establishment
 import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.pdf.branchZone
@@ -64,6 +65,13 @@ class PrescriptionService(private val db: Database) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
         logAccess(by, clinicId, document, AccessAction.READ)
         toPrescriptions(rowsOf(clinicId, document))
+    }
+
+    /** R-02/R-43: the stored document type of a live patient among [clinicIds]; null if none, or from before R-02. */
+    fun documentType(clinicIds: List<Long>, document: String): DocumentType? = transaction(db) {
+        Patients.selectAll()
+            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
+            .firstOrNull()?.get(Patients.documentType)?.let(DocumentType::valueOf)
     }
 
     /**
@@ -144,7 +152,7 @@ class PrescriptionService(private val db: Database) {
             establishment(clinic, row)
             heading("Paciente")
             field("Nombre", patient.displayLabel) // R-08: the document for a catastrophic disease
-            field(if (patient.documentType == DocumentType.CEDULA) "Cédula" else "Documento", patient.document)
+            field(patient.documentType?.let(::documentLabel) ?: "Documento", patient.document)
             field("Historia clínica n.º", patient.document) // R-03: the document is the record number
             val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toKotlinLocalDate()
             field("Edad", "${patient.ageOn(today)} años")
@@ -206,7 +214,7 @@ internal fun toPrescriptions(rows: List<ResultRow>): List<Prescription> {
  * update or delete. R-21: reading and printing need clinical access; issuing or reissuing needs a prescribing staff type
  * (LOS art. 168, [prescribes]), else 403. R-43: voiding or reissuing is for the original's author or the clinic's
  * administrator (who still needs clinical access to void), others get 403; a controlled prescription for a patient
- * without a document is a 400 CONTROLLED_NO_DOCUMENT. A clinic the account isn't in, or a patient it doesn't see, 404.
+ * stored as [DocumentType.SIN_DOCUMENTO] (R-02; by type, not by the number) is a 400 CONTROLLED_NO_DOCUMENT. A clinic the account isn't in, or a patient it doesn't see, 404.
  * R-46: nothing here sends the prescription to the patient.
  */
 fun Route.prescriptionRoutes(service: PrescriptionService, clinics: ClinicService) {
@@ -229,7 +237,7 @@ fun Route.prescriptionRoutes(service: PrescriptionService, clinics: ClinicServic
                 if (!clinic.seesClinical || (!voiding && !clinic.myStaffType.prescribes)) return@post call.respond(HttpStatusCode.Forbidden)
                 val syncedAt = call.syncedCreatedAt(sent.authorEmail)
                 val document = call.parameters["document"].orEmpty()
-                val errors = sent.validate(document)
+                val errors = sent.validate(service.documentType(clinics.visibleIds(clinic), document))
                 if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
                 when (val outcome = service.create(clinics.visibleIds(clinic), document, sent, call.owner, syncedAt, clinic.isAdmin)) {
                     is PrescriptionService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.prescription)
