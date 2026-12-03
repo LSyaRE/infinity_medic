@@ -76,6 +76,8 @@
     <string name="new_patient_name_too_long">At most 60 characters.</string>
     <string name="patient_name_needs_review">Name to review: split surnames and names as on the ID card.</string>
     <string name="patient_document_type_missing">Document type missing: complete it in the record.</string>
+    <string name="patient_representative">Legal representative: %1$s</string>
+    <string name="patient_representative_missing">Legal representative missing: the patient is a minor or marked as incapable.</string>
     <string name="new_patient_document">ID document *</string>
     <string name="new_patient_birth_date">Date of birth *</string>
     <string name="new_patient_phone">Phone</string>
@@ -110,6 +112,13 @@
     <string name="new_patient_emergency_name">Name</string>
     <string name="new_patient_emergency_relation">Relationship</string>
     <string name="new_patient_emergency_phone">Phone</string>
+    <string name="new_patient_step_representative">Legal representative</string>
+    <string name="new_patient_step_representative_hint">Who signs for the patient: a minor, or someone unable to decide for themselves.</string>
+    <string name="new_patient_legally_incapable">Legally incapable (needs a legal representative)</string>
+    <string name="new_patient_representative_name">Representative’s name *</string>
+    <string name="new_patient_representative_document">Representative’s cédula *</string>
+    <string name="new_patient_representative_relation">Relationship *</string>
+    <string name="new_patient_representative_phone">Phone *</string>
     <string name="new_patient_blood_type">Blood type</string>
     <string name="new_patient_allergies">Allergies (medicines, food, other)</string>
     <string name="new_patient_conditions">Chronic conditions</string>
@@ -395,6 +404,11 @@
     <string name="sync_field_emergencyName">Emergency contact</string>
     <string name="sync_field_emergencyRelation">Relationship</string>
     <string name="sync_field_emergencyPhone">Emergency phone</string>
+    <string name="sync_field_legallyIncapable">Legal incapacity</string>
+    <string name="sync_field_representativeName">Legal representative</string>
+    <string name="sync_field_representativeDocument">Representative’s cédula</string>
+    <string name="sync_field_representativeRelation">Representative’s relationship</string>
+    <string name="sync_field_representativePhone">Representative’s phone</string>
     <string name="sync_field_bloodType">Blood type</string>
     <string name="sync_field_allergies">Allergies</string>
     <string name="sync_field_conditions">Chronic conditions</string>

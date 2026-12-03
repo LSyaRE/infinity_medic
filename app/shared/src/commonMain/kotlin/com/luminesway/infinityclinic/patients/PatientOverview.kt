@@ -95,6 +95,10 @@ private fun PatientHeader(
             if (patient.documentType == null) {
                 Text(stringResource(Res.string.patient_document_type_missing), style = MaterialTheme.typography.bodyMedium, color = colors.error)
             }
+            // R-06: a minor or legally incapable patient without (all of) their representative, e.g. from before R-06.
+            if (patient.missingRepresentative(today())) {
+                Text(stringResource(Res.string.patient_representative_missing), style = MaterialTheme.typography.bodyMedium, color = colors.error)
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 stringResource(Res.string.patient_meta, patient.document, patient.age),
@@ -104,6 +108,17 @@ private fun PatientHeader(
             patient.branchName?.let {
                 Text(
                     stringResource(Res.string.patient_branch, it),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            // R-06: who signs for the patient.
+            val representative = listOfNotNull(
+                patient.representativeName, patient.representativeRelation?.let { "($it)" }, patient.representativeDocument, patient.representativePhone,
+            )
+            if (representative.isNotEmpty()) {
+                Text(
+                    stringResource(Res.string.patient_representative, representative.joinToString(" · ")),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )

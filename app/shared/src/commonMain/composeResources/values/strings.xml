@@ -77,6 +77,8 @@
     <string name="new_patient_name_too_long">Máximo 60 caracteres.</string>
     <string name="patient_name_needs_review">Nombre por revisar: separa apellidos y nombres como en la cédula.</string>
     <string name="patient_document_type_missing">Falta el tipo de documento: complétalo en la ficha.</string>
+    <string name="patient_representative">Representante legal: %1$s</string>
+    <string name="patient_representative_missing">Falta el representante legal: es menor de edad o está marcado como incapaz.</string>
     <string name="new_patient_document">Documento de identidad *</string>
     <string name="new_patient_birth_date">Fecha de nacimiento *</string>
     <string name="new_patient_phone">Teléfono</string>
@@ -111,6 +113,13 @@
     <string name="new_patient_emergency_name">Nombre</string>
     <string name="new_patient_emergency_relation">Parentesco</string>
     <string name="new_patient_emergency_phone">Teléfono</string>
+    <string name="new_patient_step_representative">Representante legal</string>
+    <string name="new_patient_step_representative_hint">Quien firma por el paciente: es menor de edad o no puede decidir por sí mismo.</string>
+    <string name="new_patient_legally_incapable">Declarado incapaz (necesita representante legal)</string>
+    <string name="new_patient_representative_name">Nombre del representante *</string>
+    <string name="new_patient_representative_document">Cédula del representante *</string>
+    <string name="new_patient_representative_relation">Parentesco *</string>
+    <string name="new_patient_representative_phone">Teléfono *</string>
     <string name="new_patient_blood_type">Grupo sanguíneo</string>
     <string name="new_patient_allergies">Alergias (medicamentos, alimentos, otras)</string>
     <string name="new_patient_conditions">Enfermedades crónicas</string>
@@ -396,6 +405,11 @@
     <string name="sync_field_emergencyName">Contacto de emergencia</string>
     <string name="sync_field_emergencyRelation">Parentesco</string>
     <string name="sync_field_emergencyPhone">Teléfono de emergencia</string>
+    <string name="sync_field_legallyIncapable">Incapacidad legal</string>
+    <string name="sync_field_representativeName">Representante legal</string>
+    <string name="sync_field_representativeDocument">Cédula del representante</string>
+    <string name="sync_field_representativeRelation">Parentesco del representante</string>
+    <string name="sync_field_representativePhone">Teléfono del representante</string>
     <string name="sync_field_bloodType">Grupo sanguíneo</string>
     <string name="sync_field_allergies">Alergias</string>
     <string name="sync_field_conditions">Enfermedades crónicas</string>

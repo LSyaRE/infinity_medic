@@ -266,6 +266,11 @@ private fun fieldLabel(field: String): StringResource = when (field) {
     "emergencyName" -> Res.string.sync_field_emergencyName
     "emergencyRelation" -> Res.string.sync_field_emergencyRelation
     "emergencyPhone" -> Res.string.sync_field_emergencyPhone
+    "legallyIncapable" -> Res.string.sync_field_legallyIncapable
+    "representativeName" -> Res.string.sync_field_representativeName
+    "representativeDocument" -> Res.string.sync_field_representativeDocument
+    "representativeRelation" -> Res.string.sync_field_representativeRelation
+    "representativePhone" -> Res.string.sync_field_representativePhone
     "bloodType" -> Res.string.sync_field_bloodType
     "allergies" -> Res.string.sync_field_allergies
     "conditions" -> Res.string.sync_field_conditions
