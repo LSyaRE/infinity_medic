@@ -81,6 +81,7 @@ class LocalBackupsTest {
         val backups = LocalBackups(source, key, dir)
         val before = backups.backUp().file!!
         transaction(db) { logAccess("a@b.c", clinic, "0102030405", AccessAction.READ, 2) }
+        transaction(db) { logAccess("a@b.c", clinic, "", AccessAction.MEMBER_UPDATE, 3, member = "m@b.c") } // C14: the member is hashed, so it must travel
         assertTrue(PatientService(db).eraseContact(clinic, "0102030405", "a@b.c") != null)
         val written = transaction(db) { AccessLogTable.selectAll().map { it[AccessLogTable.hash] } }
 
@@ -89,7 +90,7 @@ class LocalBackupsTest {
         val restored = connectDatabase(source, key)
         val rows = transaction(restored) { AccessLogTable.selectAll().orderBy(AccessLogTable.id).toList() }
         assertEquals(written, rows.take(written.size).map { it[AccessLogTable.hash] }) // same lines, same hashes
-        assertEquals(listOf("CREATE", "READ", "ERASE_CONTACT", "RESTORE"), rows.map { it[AccessLogTable.action] })
+        assertEquals(listOf("CREATE", "READ", "MEMBER_UPDATE", "ERASE_CONTACT", "RESTORE"), rows.map { it[AccessLogTable.action] })
         assertEquals("system", rows.last()[AccessLogTable.email])
         assertTrue(verifyAccessLog(restored))
     }

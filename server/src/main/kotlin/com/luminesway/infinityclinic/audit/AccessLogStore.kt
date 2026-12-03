@@ -56,7 +56,7 @@ fun logAccess(
 fun carryOverAccessLog(db: Database, current: List<ResultRow>, by: String, at: Long = System.currentTimeMillis()) = transaction(db) {
     val known = AccessLogTable.selectAll().map { it[AccessLogTable.hash] }.toSet()
     val carried = current.sortedBy { it[AccessLogTable.id] }.filter { it[AccessLogTable.hash] !in known }.map(::toEntry)
-    for (e in carried) logAccess(e.email, e.clinicId, e.document, e.action, e.at)
+    for (e in carried) logAccess(e.email, e.clinicId, e.document, e.action, e.at, e.member)
     // Clinics of the restored copy plus those only the replaced database had, whose data the restore took away.
     val clinics = (Clinics.selectAll().map { it[Clinics.id] } + carried.map { it.clinicId }).distinct()
     for (clinicId in clinics) logAccess(by, clinicId, "", AccessAction.RESTORE, at)
