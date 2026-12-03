@@ -1,6 +1,9 @@
 package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.MemberChange
+import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.verifyAccessLog
 import com.luminesway.infinityclinic.patients.PatientService
@@ -81,7 +84,7 @@ class LocalBackupsTest {
         val backups = LocalBackups(source, key, dir)
         val before = backups.backUp().file!!
         transaction(db) { logAccess("a@b.c", clinic, "0102030405", AccessAction.READ, 2) }
-        transaction(db) { logAccess("a@b.c", clinic, "", AccessAction.MEMBER_UPDATE, 3, member = "m@b.c") } // C14: the member is hashed, so it must travel
+        transaction(db) { logAccess("a@b.c", clinic, "", AccessAction.MEMBER_UPDATE, 3, member = "m@b.c", change = MemberChange(Role.ADMIN, oldRole = Role.WORKER)) } // C14, C19: hashed, so they must travel
         assertTrue(PatientService(db).eraseContact(clinic, "0102030405", "a@b.c") != null)
         val written = transaction(db) { AccessLogTable.selectAll().map { it[AccessLogTable.hash] } }
 
@@ -92,6 +95,7 @@ class LocalBackupsTest {
         assertEquals(written, rows.take(written.size).map { it[AccessLogTable.hash] }) // same lines, same hashes
         assertEquals(listOf("CREATE", "READ", "MEMBER_UPDATE", "ERASE_CONTACT", "RESTORE"), rows.map { it[AccessLogTable.action] })
         assertEquals("admin@b.c", rows.last()[AccessLogTable.email]) // C27: who asked, not "system"
+        assertEquals(MemberChange(Role.ADMIN, oldRole = Role.WORKER), accessLogOf(restored, clinic).entries.single { it.member != null }.change)
         assertTrue(verifyAccessLog(restored))
     }
 

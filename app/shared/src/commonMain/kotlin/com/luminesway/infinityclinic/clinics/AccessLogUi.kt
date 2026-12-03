@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.MemberChange
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.sync.displayTime
 import demo1.app.shared.generated.resources.*
@@ -32,6 +33,16 @@ private val AccessAction.label: StringResource
         AccessAction.MEMBER_REMOVE -> Res.string.access_action_member_remove
         AccessAction.LOG_BROKEN -> Res.string.access_action_log_broken
     }
+
+/** R-21: what a team change gave the member, e.g. "Rol: Trabajador → Jefe de sucursal · Tipo de personal: Enfermería". */
+@Composable
+private fun MemberChange.describe(): String = listOfNotNull(
+    role?.let { stringResource(Res.string.team_role) + ": " + listOfNotNull(oldRole, it).map { r -> stringResource(r.label) }.joinToString(" → ") },
+    branch?.let { stringResource(Res.string.team_branch) + ": " + listOfNotNull(oldBranch, it).joinToString(" → ") },
+    staffType?.let {
+        stringResource(Res.string.team_staff_type) + ": " + listOfNotNull(oldStaffType, it).map { t -> stringResource(t.label) }.joinToString(" → ")
+    },
+).joinToString(" · ")
 
 /** How many lines are drawn. ponytail: the newest ones only; add paging if admins need to scroll further back. */
 private const val SHOWN_ENTRIES = 200
@@ -90,6 +101,9 @@ internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionEx
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    entry.change?.let { change ->
+                                        Text(change.describe(), style = MaterialTheme.typography.bodyMedium)
+                                    }
                                     Text(
                                         "${displayTime(entry.at)} · ${entry.email}",
                                         style = MaterialTheme.typography.bodySmall,

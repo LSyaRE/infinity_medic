@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.MemberChange
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.eraseAccessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
@@ -133,6 +134,15 @@ class AccessLogTest {
         assertTrue(log.intact)
         assertEquals(listOf(AccessAction.MEMBER_REMOVE, AccessAction.MEMBER_UPDATE, AccessAction.MEMBER_ADD), log.entries.map { it.action })
         assertTrue(log.entries.all { it.email == "doc@clinica.com" && it.member == "ana@clinica.com" && it.document == "" && it.at >= before })
+        // C19, R-21: what they were given; on an edit only what changed, with its old value.
+        assertEquals(
+            listOf(null, MemberChange(staffType = StaffType.ENFERMERIA, oldStaffType = StaffType.RECEPCION), MemberChange(Role.WORKER, "Centro", StaffType.RECEPCION)),
+            log.entries.map { it.change },
+        )
+        transaction(db) { exec("UPDATE access_log SET member_change = REPLACE(member_change, 'ENFERMERIA', 'MEDICINA')") }
+        assertFalse(verifyAccessLog(db)) // the change is part of the hash
+        transaction(db) { exec("UPDATE access_log SET member_change = REPLACE(member_change, 'MEDICINA', 'ENFERMERIA')") }
+        assertTrue(verifyAccessLog(db))
         transaction(db) { exec("UPDATE access_log SET member = 'otro@clinica.com' WHERE action = 'MEMBER_UPDATE'") }
         assertFalse(verifyAccessLog(db)) // the member is part of the hash
     }

@@ -280,7 +280,9 @@ class ExportService(private val db: Database) {
             consentimientos-adjuntos.json  Escaneo firmado de cada consentimiento (consentId): PNG, JPEG o PDF en
                                       Base64 (data), con quién lo subió (uploadedBy) y cuándo (uploadedAt).
             bitacora.json             Bitácora de accesos: quién abrió o cambió qué historia y cuándo. "intact" indica
-                                      si la cadena de verificación estaba íntegra al exportar.
+                                      si la cadena de verificación estaba íntegra al exportar. En los cambios del
+                                      equipo, member es la persona y change lo que se le dio: rol (role), sucursal
+                                      (branch) y tipo de personal (staffType), con el valor anterior en old… al editar.
         """.trimIndent() + "\n"
     }
 }

@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Members
 import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.MemberChange
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.auth.normalizeEmail
 import io.ktor.http.*
@@ -27,7 +28,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 /**
  * A clinic's team: heads and workers by branch. Permissions are checked by the routes, with Clinic.canManage.
  * Every change is logged with who made it ([by]) in the access log, as a MEMBER_ action ([AccessAction]): a role or
- * staff type decides who sees clinical records (R-21, R-22).
+ * staff type decides who sees clinical records (R-21, R-22), so the line also keeps what they were given ([MemberChange]).
  */
 class MemberService(private val db: Database) {
 
@@ -57,12 +58,15 @@ class MemberService(private val db: Database) {
             it[staffType] = m.staffType.name
             it[createdAt] = System.currentTimeMillis()
             it[deletedAt] = null
-        } == 1).also { if (it) logAccess(by, clinicId, "", AccessAction.MEMBER_ADD, member = m.email) }
+        } == 1).also {
+            if (it) logAccess(by, clinicId, "", AccessAction.MEMBER_ADD, member = m.email, change = MemberChange(m.role, branchName(m.branchId), m.staffType))
+        }
     }
 
     /**
      * Changes a live member's role, branch and staff type (R-21); the e-mail stays. False if there is no such member.
-     * Logged as MEMBER_UPDATE only if one of them changed, as a patient save that changes nothing isn't logged either.
+     * Logged as MEMBER_UPDATE only if one of them changed, as a patient save that changes nothing isn't logged either,
+     * with the old and new value of each field that did (R-21, R-22).
      */
     fun update(clinicId: Long, m: Member, by: String): Boolean = transaction(db) {
         val where = { (Members.clinicId eq clinicId) and (Members.email eq m.email) and Members.deletedAt.isNull() }
@@ -75,7 +79,15 @@ class MemberService(private val db: Database) {
             it[branchId] = m.branchId
             it[staffType] = m.staffType.name
         }
-        logAccess(by, clinicId, "", AccessAction.MEMBER_UPDATE, member = m.email)
+        val oldRole = Role.valueOf(row[Members.role]).takeIf { it != m.role }
+        val oldBranch = row[Members.branchId].takeIf { it != m.branchId }
+        val oldStaffType = StaffType.valueOf(row[Members.staffType]).takeIf { it != m.staffType }
+        val change = MemberChange(
+            role = m.role.takeIf { oldRole != null }, branch = oldBranch?.let { branchName(m.branchId) },
+            staffType = m.staffType.takeIf { oldStaffType != null },
+            oldRole = oldRole, oldBranch = oldBranch?.let(::branchName), oldStaffType = oldStaffType,
+        )
+        logAccess(by, clinicId, "", AccessAction.MEMBER_UPDATE, member = m.email, change = change)
         true
     }
 
@@ -87,6 +99,8 @@ class MemberService(private val db: Database) {
             it[deletedAt] = System.currentTimeMillis()
         } == 1).also { if (it) logAccess(by, clinicId, "", AccessAction.MEMBER_REMOVE, member = email) }
     }
+
+    private fun branchName(id: Long) = Branches.selectAll().where { Branches.id eq id }.single()[Branches.name]
 
     private fun toMember(r: ResultRow, registered: Boolean, name: String? = null, title: String? = null) = Member(
         email = r[Members.email],
