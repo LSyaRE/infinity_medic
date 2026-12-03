@@ -44,6 +44,7 @@ enum class PatientSection(val title: StringResource, val description: StringReso
  * @param onShowName called from the «Show name» button, offered while a catastrophic patient's name is hidden.
  * @param onToggleCatastrophic marks or unmarks the catastrophic disease; null for staff outside the health chain (R-21).
  * @param onEraseContact the «Data erasure request» option (R-32), called before any confirmation; null for all but the administrator.
+ * @param onShowVersions opens the change history (R-12, [PatientVersionsDialog]) from the ⋮ menu.
  */
 @Composable
 fun PatientOverview(
@@ -58,10 +59,11 @@ fun PatientOverview(
     onShowName: (() -> Unit)? = null,
     onToggleCatastrophic: (() -> Unit)? = null,
     onEraseContact: (() -> Unit)? = null,
+    onShowVersions: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        PatientHeader(patient, onClose, onDelete, onExport, onDownloadPdf, nameShown, onShowName, onToggleCatastrophic, onEraseContact)
+        PatientHeader(patient, onClose, onDelete, onExport, onDownloadPdf, nameShown, onShowName, onToggleCatastrophic, onEraseContact, onShowVersions)
         Spacer(Modifier.height(24.dp))
         BoxWithConstraints {
             val columns = when {
@@ -94,6 +96,7 @@ private fun PatientHeader(
     onShowName: (() -> Unit)?,
     onToggleCatastrophic: (() -> Unit)?,
     onEraseContact: (() -> Unit)?,
+    onShowVersions: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -150,6 +153,7 @@ private fun PatientHeader(
             listOfNotNull(
                 onDownloadPdf?.let { MenuAction(Res.string.patient_download_pdf, onClick = it) },
                 onExport?.let { MenuAction(Res.string.patient_export, onClick = it) },
+                onShowVersions?.let { MenuAction(Res.string.patient_versions, onClick = it) },
                 onToggleCatastrophic?.let {
                     MenuAction(if (patient.catastrophic) Res.string.patient_unmark_catastrophic else Res.string.patient_mark_catastrophic, onClick = it)
                 },

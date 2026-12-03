@@ -226,6 +226,15 @@ fun MainScreen(
             else -> notify(getString(Res.string.patient_show_name_failed))
         }
     }
+    // R-12: the selected patient's change history, once loaded; the server logs the READ (R-22) and hides what R-21 hides.
+    var versionsShown by remember(selectedPatient?.document) { mutableStateOf<List<PatientVersion>?>(null) }
+    fun showVersions(p: PatientSummary) = scope.launch {
+        when (val result = api.versions(session.token, clinic.id, p.document)) {
+            is ApiResult.Ok -> versionsShown = result.value
+            ApiResult.SessionExpired -> sessionExpired()
+            else -> notify(getString(Res.string.patient_versions_failed))
+        }
+    }
     // R-08: only the health chain marks it (R-21); the server keeps the replaced value (R-12).
     fun toggleCatastrophic(p: PatientSummary) = scope.launch {
         when (val result = api.update(session.token, p.clinicId, p.copy(catastrophic = !p.catastrophic))) {
@@ -517,7 +526,9 @@ fun MainScreen(
                         onShowName = { revealName(patient) },
                         onToggleCatastrophic = if (clinic.myStaffType.seesClinical) ({ toggleCatastrophic(patient) }) else null,
                         onEraseContact = if (clinic.isAdmin && patient.clinicId == clinic.id) ({ patientToErase = patient }) else null,
+                        onShowVersions = { showVersions(patient) },
                     )
+                    versionsShown?.let { PatientVersionsDialog(it, patient, nameShownFor == patient.document, onDismiss = { versionsShown = null }) }
                 }
             }
         }

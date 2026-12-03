@@ -62,7 +62,7 @@ val PatientError.message: StringResource
         else -> Res.string.new_patient_required
     }
 
-private val DocumentType.label: StringResource
+internal val DocumentType.label: StringResource
     get() = when (this) {
         DocumentType.CEDULA -> Res.string.document_type_cedula
         DocumentType.PASAPORTE -> Res.string.document_type_pasaporte
