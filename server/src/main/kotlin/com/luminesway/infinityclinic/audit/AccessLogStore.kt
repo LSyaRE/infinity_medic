@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.audit
 
 import com.luminesway.infinityclinic.AccessLogTable
+import com.luminesway.infinityclinic.Clinics
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
@@ -30,6 +31,28 @@ fun logAccess(email: String, clinicId: Long, document: String, action: AccessAct
         it[prevHash] = prev
         it[hash] = hashOf(prev, entry)
     }
+}
+
+/**
+ * R-22, R-23: after a backup is restored into [db], appends the lines of [current] (rows of [AccessLogTable] read from
+ * the database being replaced) that [db] lacks, then one [AccessAction.RESTORE] line by [by] per clinic, with an
+ * empty document like other clinic-wide lines. So a restore neither drops log lines written after the backup (the
+ * READs, UPDATEs, the ERASE_CONTACT of a request [com.luminesway.infinityclinic.patients.reapplyErasures] answers
+ * again) nor goes unseen.
+ *
+ * A line counts as present when its hash is in [db]. The backup's log is normally a prefix of the current one, so the
+ * carried lines link to it and get back the very hashes they had; otherwise (a backup from another history) they are
+ * chained again after [db]'s own lines, keeping their time. Either way [verifyAccessLog] passes.
+ * ponytail: a current log that was already tampered with is re-chained clean here; the `before-restore-*` copy keeps
+ * the evidence. Check [verifyAccessLog] on it first if a broken chain must stop the restore.
+ */
+fun carryOverAccessLog(db: Database, current: List<ResultRow>, by: String, at: Long = System.currentTimeMillis()) = transaction(db) {
+    val known = AccessLogTable.selectAll().map { it[AccessLogTable.hash] }.toSet()
+    val carried = current.sortedBy { it[AccessLogTable.id] }.filter { it[AccessLogTable.hash] !in known }.map(::toEntry)
+    for (e in carried) logAccess(e.email, e.clinicId, e.document, e.action, e.at)
+    // Clinics of the restored copy plus those only the replaced database had, whose data the restore took away.
+    val clinics = (Clinics.selectAll().map { it[Clinics.id] } + carried.map { it.clinicId }).distinct()
+    for (clinicId in clinics) logAccess(by, clinicId, "", AccessAction.RESTORE, at)
 }
 
 /** Whether every row still matches its hash and links to the one before it (R-22). */

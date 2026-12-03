@@ -1,8 +1,10 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.audit.carryOverAccessLog
 import com.luminesway.infinityclinic.backup.BackupStatus
 import com.luminesway.infinityclinic.backup.Backups
 import com.luminesway.infinityclinic.patients.reapplyErasures
+import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.io.File
@@ -65,6 +67,9 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
      * (see [reapplyErasures]), so a backup older than a request doesn't bring the contact back. The backups themselves
      * aren't changed: one taken before a request keeps the contact until it is dropped (only the newest [KEEP] stay),
      * and so does a `before-restore-*` copy taken before a request, which is never dropped.
+     *
+     * R-22: the access log isn't rolled back either. Lines the backup lacks are carried over from the current database
+     * and the restore itself is logged, by [RESTORED_BY] (see [carryOverAccessLog]).
      */
     fun applyPendingRestore() {
         val name = pendingFile.takeIf { it.exists() }?.readText()?.trim() ?: return
@@ -73,7 +78,9 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         val db = File(dbPath)
         val current = File(dir, "before-restore-${STAMP.format(LocalDateTime.now())}$SUFFIX")
         // Read before anything changes: if the current database can't be read, the restore stops here.
-        val erasures = if (db.exists()) transaction(connectDatabase(dbPath, key)) { ErasureRequests.selectAll().toList() } else emptyList()
+        val (erasures, log) = if (db.exists()) {
+            transaction(connectDatabase(dbPath, key)) { ErasureRequests.selectAll().toList() to AccessLogTable.selectAll().toList() }
+        } else emptyList<ResultRow>() to emptyList()
         if (db.exists()) {
             open(dbPath).use { it.patients() } // rolls back a hot journal left by a crash, so the copy is whole
             db.copyTo(current)
@@ -81,7 +88,9 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         val restored = File(dir, "$name.restoring").apply { delete() }
         try {
             backup.copyTo(restored)
-            reapplyErasures(connectDatabase(restored.path, key), erasures)
+            val restoredDb = connectDatabase(restored.path, key)
+            reapplyErasures(restoredDb, erasures)
+            carryOverAccessLog(restoredDb, log, RESTORED_BY)
             open(restored.path).use { it.patients() }
             Files.move(restored.toPath(), db.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } finally {
@@ -134,6 +143,8 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         const val PREFIX = "clinic-"
         const val SUFFIX = ".db.enc"
         const val KEEP = 30
+        /** Who the access log names for a restore: it runs on start, before anyone signs in, and the request doesn't say who. */
+        const val RESTORED_BY = "system"
         val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss")
     }
 }

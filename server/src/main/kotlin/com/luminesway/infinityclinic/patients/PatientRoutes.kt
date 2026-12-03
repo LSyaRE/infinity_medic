@@ -61,8 +61,9 @@ internal fun clearContact(clinicId: Long, document: String, at: Long) {
 /**
  * R-32, R-23: after a backup is restored, answers again every erasure request in [requests] (rows of
  * [ErasureRequests] read from the database being replaced), so a backup taken before a request doesn't bring the
- * contact back. Requests missing from [db] are copied into it, so the next restore carries them too. Nothing is added
- * to the access log: the copied request is the proof (R-22).
+ * contact back. Requests missing from [db] are copied into it, so the next restore carries them too. Nothing new is
+ * logged: the request's own ERASE_CONTACT line is carried over with the rest of the log (R-22,
+ * [com.luminesway.infinityclinic.audit.carryOverAccessLog]).
  */
 internal fun reapplyErasures(db: Database, requests: List<ResultRow>) = transaction(db) {
     for (r in requests.sortedBy { it[ErasureRequests.at] }) {

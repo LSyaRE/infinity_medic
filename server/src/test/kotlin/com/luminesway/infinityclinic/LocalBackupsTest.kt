@@ -1,5 +1,8 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.audit.verifyAccessLog
 import com.luminesway.infinityclinic.patients.PatientService
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.update
@@ -66,6 +69,29 @@ class LocalBackupsTest {
         assertEquals(null to null, row[Patients.phone] to row[Patients.email])
         assertTrue(row[Patients.contactErasedAt] != null)
         assertEquals(1L, transaction(connectDatabase(source, key)) { ErasureRequests.selectAll().count() }) // carried over
+    }
+
+    @Test
+    fun restoringKeepsTheAccessLogWrittenAfterTheBackup() { // R-22
+        val source = File(root, "logged.db").path
+        addPatient(source, "0102030405")
+        val db = connectDatabase(source, key)
+        val clinic = transaction(db) { Patients.selectAll().single()[Patients.clinicId] }
+        transaction(db) { logAccess("a@b.c", clinic, "0102030405", AccessAction.CREATE, 1) }
+        val backups = LocalBackups(source, key, dir)
+        val before = backups.backUp().file!!
+        transaction(db) { logAccess("a@b.c", clinic, "0102030405", AccessAction.READ, 2) }
+        assertTrue(PatientService(db).eraseContact(clinic, "0102030405", "a@b.c") != null)
+        val written = transaction(db) { AccessLogTable.selectAll().map { it[AccessLogTable.hash] } }
+
+        backups.restoreOnNextStart(before)
+        backups.applyPendingRestore()
+        val restored = connectDatabase(source, key)
+        val rows = transaction(restored) { AccessLogTable.selectAll().orderBy(AccessLogTable.id).toList() }
+        assertEquals(written, rows.take(written.size).map { it[AccessLogTable.hash] }) // same lines, same hashes
+        assertEquals(listOf("CREATE", "READ", "ERASE_CONTACT", "RESTORE"), rows.map { it[AccessLogTable.action] })
+        assertEquals("system", rows.last()[AccessLogTable.email])
+        assertTrue(verifyAccessLog(restored))
     }
 
     @Test
