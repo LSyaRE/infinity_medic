@@ -171,12 +171,12 @@
     <string name="clinic_restore_failed">No se pudo recuperar la clínica. Revisa la conexión e inténtalo de nuevo.</string>
     <string name="account_delete">Eliminar cuenta</string>
     <string name="account_delete_title">¿Eliminar tu cuenta?</string>
-    <string name="account_delete_body">Se cerrará tu sesión. Los datos de tus clínicas, sucursales y pacientes se guardan un año: si vuelves a entrar con %1$s antes, todo se recupera; si no, se borran para siempre.</string>
+    <string name="account_delete_body">Se cerrará tu sesión. Si vuelves a entrar con %1$s antes de un año, todo se recupera; si no, se borran tu cuenta y tu perfil. Tus clínicas, sucursales y pacientes no se borran: la ley obliga a conservar las historias clínicas.</string>
     <string name="account_delete_password">Tu contraseña, para confirmar</string>
     <string name="account_delete_wrong_password">La contraseña no es correcta.</string>
     <string name="account_delete_failed">No se pudo eliminar la cuenta. Revisa la conexión e inténtalo de nuevo.</string>
-    <string name="account_deleted">Tu cuenta se eliminó. Si vuelves a entrar antes del %1$s, se recupera con todos sus datos; después se borran para siempre.</string>
-    <string name="account_restored">Recuperamos tu cuenta. Sus datos ya no se borrarán.</string>
+    <string name="account_deleted">Tu cuenta se eliminó. Si vuelves a entrar antes del %1$s, se recupera con todos sus datos; después se borran tu cuenta y tu perfil (las historias clínicas se conservan).</string>
+    <string name="account_restored">Recuperamos tu cuenta. Ya no se borrará.</string>
     <string name="nav_team">Equipo</string>
     <string name="role_admin">Administración</string>
     <string name="role_branch_head">Jefe de sucursal</string>

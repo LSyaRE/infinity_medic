@@ -112,14 +112,14 @@ class PatientTest {
     }
 
     @Test
-    fun closedAccountsCantSignInAndTheirDataIsErasedAYearLater() = testApplication {
+    fun closedAccountsCantSignInAndAreErasedAYearLaterKeepingTheirClinics() = testApplication {
         val db = testDatabase()
         application { module(db) }
         val doc = signUp("doc@clinica.com")
         val keep = signUp("otro@clinica.com")
         val norte = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
         doc.newPatient(norte.id, ana.copy(branchId = norte.branches.single().id))
-        doc.send(HttpMethod.Delete, "/clinics/${doc.newClinic(Clinic(name = "Vieja")).body<Clinic>().id}") // deleted ones go too
+        doc.send(HttpMethod.Delete, "/clinics/${doc.newClinic(Clinic(name = "Vieja")).body<Clinic>().id}") // deleted ones are kept too
         val other = keep.newClinic(Clinic(name = "Ajena")).body<Clinic>()
 
         suspend fun close(password: String) = doc.send(HttpMethod.Post, "/auth/delete-account", PasswordConfirmation(password)).status
@@ -134,19 +134,24 @@ class PatientTest {
             listOf(
                 Users.selectAll().where { Users.email eq "doc@clinica.com" }.count(),
                 Clinics.selectAll().where { Clinics.ownerEmail eq "doc@clinica.com" }.count(),
+                Clinics.selectAll().where { Clinics.formerOwnerEmail eq "doc@clinica.com" }.count(),
                 Branches.selectAll().where { Branches.clinicId eq norte.id }.count(),
                 Patients.selectAll().where { Patients.clinicId eq norte.id }.count(),
             )
         }
         val now = System.currentTimeMillis()
         assertEquals(0, purgeClosedAccounts(db, now + 364.days.inWholeMilliseconds)) // kept for a year...
-        assertEquals(listOf(1L, 2L, 1L, 1L), stored())
-        assertEquals(1, purgeClosedAccounts(db, now + 366.days.inWholeMilliseconds)) // ...then erased for good
-        assertEquals(listOf(0L, 0L, 0L, 0L), stored())
+        assertEquals(listOf(1L, 2L, 0L, 1L, 1L), stored())
+        assertEquals(1, purgeClosedAccounts(db, now + 366.days.inWholeMilliseconds)) // ...then the account goes
+        // R-31: the clinics, their branches and patients stay, under an owner no one can sign in as.
+        assertEquals(listOf(0L, 0L, 2L, 1L, 1L), stored())
         assertEquals(listOf(other), keep.clinics()) // other accounts untouched
-        // The e-mail is free again.
+        // The e-mail is free again, but whoever takes it doesn't inherit the old clinics.
         val again = doc.client.post("/auth/register") { contentType(ContentType.Application.Json); setBody(Credentials("doc@clinica.com", "secreto123")) }
         assertEquals(HttpStatusCode.Created, again.status)
+        val newcomer = Api(doc.client, again.body<AuthResponse>().token)
+        assertEquals(emptyList(), newcomer.clinics())
+        assertEquals(HttpStatusCode.NotFound, newcomer.send(HttpMethod.Post, "/clinics/${norte.id}/restore").status)
     }
 
     @Test

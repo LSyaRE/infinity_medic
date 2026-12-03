@@ -15,7 +15,8 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Asks for the password before closing the account, and says what happens to the data: kept a year, then erased.
+ * Asks for the password before closing the account, and says what happens to the data: the account can be reopened
+ * for a year, then it is erased; its clinics and patients are kept (R-31).
  * [onClosed] runs once the server has closed it; a wrong password stays here with its error.
  */
 @Composable

@@ -51,8 +51,8 @@ class AuthService(private val db: Database) {
     }
 
     /**
-     * Closes the account if [password] is right: it can't sign in any more, its sessions end, and its data is
-     * erased by purgeClosedAccounts a year later. Returns false (and changes nothing) if the password is wrong.
+     * Closes the account if [password] is right: it can't sign in any more, its sessions end, and the account
+     * (not its clinics, R-31) is erased by purgeClosedAccounts a year later. Returns false (and changes nothing) if the password is wrong.
      */
     fun closeAccount(email: String, password: String): Boolean {
         if (verifiedUser(email, password) == null) return false

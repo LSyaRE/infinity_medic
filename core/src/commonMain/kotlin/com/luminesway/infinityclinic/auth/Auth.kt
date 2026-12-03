@@ -17,7 +17,10 @@ data class UserResponse(val email: String)
 @Serializable
 data class PasswordConfirmation(val password: String)
 
-/** How long a closed account's clinics, branches and patients are kept before they are erased for good. */
+/**
+ * How long a closed account can be reopened before the account itself (credentials and profile) is erased.
+ * R-31: its clinics, branches and patients are never erased with it; they belong to the clinic.
+ */
 const val ACCOUNT_RETENTION_DAYS = 365
 
 const val MIN_PASSWORD_LENGTH = 8
