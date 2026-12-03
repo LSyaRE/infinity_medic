@@ -113,8 +113,9 @@ suspend fun connectRemote(remoteUrl: String, email: String, password: String): S
 }
 
 /**
- * Uploads one account's data from this computer's server to a remote one: profile, the clinics it owns with their
- * branches and team, and their patients. Local first: this computer is never changed except to apply a merge.
+ * Syncs one account's data between this computer's server and a remote one: profile, the clinics it owns with their
+ * branches and team, and their patients. Local first: what's here goes up, then what was created on the server from
+ * another device comes down. Something synced before and missing on one side was deleted there and isn't brought back.
  * Records changed on both sides become [SyncConflict]s instead of being overwritten.
  * ponytail: one pass over everything per run; send only what changed since [SyncState.lastSync] past a few thousand patients.
  */
@@ -163,10 +164,14 @@ class SyncEngine(
             clinicMap[lc.id] = rid
             remoteClinics = remote.ownClinics()
             val rc = remoteClinics.firstOrNull { it.id == rid } ?: continue // deleted on the server: not brought back
-            syncRecord(SyncTarget(SyncKind.CLINIC, lc.id), lc.name, encode(Clinic.serializer(), lc), encode(Clinic.serializer(), rc))
-            syncBranches(lc, rid)
-            syncMembers(lc.id, rid)
-            done = syncPatients(lc.id, rid) { progress(done + it, total) } + done
+            done = syncClinic(lc, rc) { progress(done + it, total) } + done
+        }
+        // Created on the server from another device: comes down. Deleted here ones already left clinicMap and the server.
+        for (rc in remote.ownClinics().filter { it.id !in clinicMap.values }) {
+            val lc = local.clinics.save(localToken, rc.copy(id = 0, branches = emptyList())).ok(false)
+            clinicMap[lc.id] = rc.id
+            base[SyncTarget(SyncKind.CLINIC, lc.id).key] = encode(Clinic.serializer(), lc)
+            syncClinic(lc, rc) {}
         }
         lastSync = Clock.System.now().toEpochMilliseconds()
         progress(total, total)
@@ -181,8 +186,17 @@ class SyncEngine(
         conflicts.removeAll { it.target == conflict.target }
     }
 
-    private suspend fun syncBranches(lc: Clinic, rid: Long) {
-        var rc = remote.clinic(rid) ?: return
+    /** One clinic mapped on both sides, its branches, team and patients. Returns how many local patients it went through. */
+    private suspend fun syncClinic(lc: Clinic, rc: Clinic, progress: (Int) -> Unit): Int {
+        val here = syncBranches(lc, rc.id) // first, so the clinic's base has the branches that came down
+        syncRecord(SyncTarget(SyncKind.CLINIC, lc.id), here.name, encode(Clinic.serializer(), here), encode(Clinic.serializer(), rc))
+        syncMembers(lc.id, rc.id)
+        return syncPatients(lc.id, rc.id, progress)
+    }
+
+    /** Returns the local clinic as it is afterwards. */
+    private suspend fun syncBranches(lc: Clinic, rid: Long): Clinic {
+        var rc = remote.clinic(rid) ?: return lc
         val missing = lc.branches.filter { lb ->
             val match = branchMap[lb.id]?.let { id -> rc.branches.firstOrNull { it.id == id } }
                 ?: rc.branches.firstOrNull { rb -> rb.id !in branchMap.values && cleanName(rb.name).equals(cleanName(lb.name), true) }
@@ -196,15 +210,31 @@ class SyncEngine(
                 base[SyncTarget(SyncKind.BRANCH, branchId = lb.id).key] = encode(Branch.serializer(), lb)
             }
         }
-        for (lb in lc.branches) {
+        // Created on the server: comes down. A branch deleted here stays in branchMap, so it isn't brought back.
+        val created = rc.branches.filter { it.id !in branchMap.values }
+        var here = lc
+        if (created.isNotEmpty()) {
+            val now = local.clinic(lc.id) ?: return lc
+            here = local.clinics.save(localToken, now.copy(branches = now.branches + created.map { it.copy(id = 0) })).ok(false)
+            for (rb in created) {
+                val lb = here.branches.firstOrNull { it.id !in branchMap.keys && cleanName(it.name).equals(cleanName(rb.name), true) } ?: continue
+                branchMap[lb.id] = rb.id
+                base[SyncTarget(SyncKind.BRANCH, branchId = lb.id).key] = encode(Branch.serializer(), lb)
+            }
+        }
+        for (lb in here.branches) {
             val rb = rc.branches.firstOrNull { it.id == branchMap[lb.id] } ?: continue
             syncRecord(SyncTarget(SyncKind.BRANCH, lc.id, lb.id), lb.name, encode(Branch.serializer(), lb), encode(Branch.serializer(), rb))
         }
+        return here
     }
 
-    /** Team: additions and removals made here go up. People are only added or removed, never edited, so nothing conflicts. */
+    /**
+     * Team: additions and removals made here go up, people added on the server come down. People are only added or
+     * removed, never edited, so nothing conflicts.
+     */
     private suspend fun syncMembers(lid: Long, rid: Long) {
-        val mine = local.clinics.members(localToken, lid).ok(false)
+        val mine = local.clinics.members(localToken, lid).ok(false).toMutableList()
         val theirs = remote.clinics.members(remoteToken, rid).ok(true)
         fun key(email: String) = "member:$lid:$email"
         for (m in mine) {
@@ -213,6 +243,12 @@ class SyncEngine(
             val branch = branchMap[m.branchId] ?: continue
             // Not there but synced before: removed on the server, not brought back.
             if (!there && !known) remote.clinics.addMember(remoteToken, rid, m.copy(branchId = branch)).ok(true)
+            base[key(m.email)] = JsonObject(emptyMap())
+        }
+        for (m in theirs) {
+            if (key(m.email) in base || mine.any { it.email == m.email }) continue // removed here: the loop below removes it there
+            val branch = branchMap.entries.firstOrNull { it.value == m.branchId }?.key ?: continue
+            mine += local.clinics.addMember(localToken, lid, m.copy(branchId = branch)).ok(false)
             base[key(m.email)] = JsonObject(emptyMap())
         }
         for (k in base.keys.filter { it.startsWith(key("")) }) {
@@ -226,8 +262,9 @@ class SyncEngine(
 
     /** Returns how many patients it went through. */
     private suspend fun syncPatients(lid: Long, rid: Long, progress: (Int) -> Unit): Int {
-        val mine = local.patientsOf(lid)
+        val mine = local.patientsOf(lid).toMutableList()
         val theirs = remote.patientsOf(rid).associateBy { it.document }
+        val uploaded = mine.size
         mine.forEachIndexed { i, p ->
             val target = SyncTarget(SyncKind.PATIENT, lid, document = p.document)
             val r = theirs[p.document]
@@ -245,6 +282,20 @@ class SyncEngine(
             }
             progress(i + 1)
         }
+        // Created on the server: comes down, in the local branch. In the base but not here: deleted here, removed below.
+        for (r in theirs.values) {
+            val target = SyncTarget(SyncKind.PATIENT, lid, document = r.document)
+            if (target.key in base || mine.any { it.document == r.document }) continue
+            val branch = r.branchId?.let { id -> branchMap.entries.firstOrNull { it.value == id }?.key }
+            when (val result = local.patients.create(localToken, lid, r.copy(branchId = branch, branchName = null, clinicId = 0))) {
+                is ApiResult.Ok -> {
+                    mine += result.value
+                    base[target.key] = encode(PatientSummary.serializer(), result.value)
+                }
+                ApiResult.Conflict -> {} // document taken here, by a deleted patient or another clinic's (R-03): left for the user
+                else -> result.ok(false)
+            }
+        }
         val prefix = SyncTarget(SyncKind.PATIENT, lid).key
         for (k in base.keys.filter { it.startsWith(prefix) }) {
             val document = k.removePrefix(prefix)
@@ -253,7 +304,7 @@ class SyncEngine(
                 base -= k
             }
         }
-        return mine.size
+        return uploaded
     }
 
     /** Merges one record; writes the result where it differs, or files a conflict. Open conflicts wait for the user. */
