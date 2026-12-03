@@ -32,6 +32,8 @@ import com.luminesway.infinityclinic.ui.ShortcutsDialog
 import com.luminesway.infinityclinic.ui.WithTooltip
 import com.luminesway.infinityclinic.Destination
 import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.confidentialFileName
+import com.luminesway.infinityclinic.rememberFileSaver
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.CloseAccountDialog
 import com.luminesway.infinityclinic.auth.AuthApi
@@ -159,6 +161,15 @@ fun MainScreen(
         snackbar.showSnackbar(text, withDismissAction = true)
     }
     fun sessionExpired() = onSessionExpired() // App shows the notice: this screen is about to leave
+    // R-40: the server builds the PDF; saved under a random name, never the patient's (confidentialFileName).
+    val savePdf = rememberFileSaver { saved -> if (saved) scope.launch { notify(getString(Res.string.patient_pdf_saved)) } }
+    fun downloadPdf(p: PatientSummary) = scope.launch {
+        when (val result = api.historyPdf(session.token, clinic.id, p.document)) {
+            is ApiResult.Ok -> savePdf(result.value, confidentialFileName("historia"))
+            ApiResult.SessionExpired -> sessionExpired()
+            else -> notify(getString(Res.string.patient_pdf_failed))
+        }
+    }
     // R-50: on opening a clinic, its administrator hears about any ACESS permit expiring within 30 days or expired.
     LaunchedEffect(clinic.id) {
         val due = clinic.branches.firstOrNull { clinic.isAdmin && it.permitNeedsRenewal(today()) } ?: return@LaunchedEffect
@@ -448,6 +459,8 @@ fun MainScreen(
                         onClose = { selectedPatient = null },
                         onDelete = if (patient.clinicId == clinic.id) ({ patientToDelete = patient }) else null,
                         showClinical = clinic.myStaffType.seesClinical,
+                        // R-21: the history is clinical data; the server refuses it to the rest too.
+                        onDownloadPdf = if (clinic.myStaffType.seesClinical) ({ downloadPdf(patient) }) else null,
                     )
                 }
             }

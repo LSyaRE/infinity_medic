@@ -282,6 +282,9 @@
     <string name="access_action_reveal_name">Saw the name</string>
     <string name="action_more">More options</string>
     <string name="patient_delete">Delete patient</string>
+    <string name="patient_download_pdf">Download history (PDF)</string>
+    <string name="patient_pdf_saved">History saved.</string>
+    <string name="patient_pdf_failed">Couldn’t download the history. Try again.</string>
     <string name="patient_delete_title">Delete %1$s?</string>
     <string name="patient_delete_body">They’ll no longer show in the lists or search of any branch. You can undo it right after.</string>
     <string name="patient_deleted">%1$s was deleted.</string>

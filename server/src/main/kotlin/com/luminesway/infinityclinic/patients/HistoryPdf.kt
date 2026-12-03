@@ -1,0 +1,180 @@
+package com.luminesway.infinityclinic.patients
+
+import com.luminesway.infinityclinic.Branches
+import com.luminesway.infinityclinic.Clinics
+import com.luminesway.infinityclinic.Consultations
+import com.luminesway.infinityclinic.Patients
+import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.auth.AUTH_BEARER
+import com.luminesway.infinityclinic.auth.Profession
+import com.luminesway.infinityclinic.clinics.ClinicService
+import com.luminesway.infinityclinic.clinics.Typology
+import com.luminesway.infinityclinic.clinics.owner
+import com.luminesway.infinityclinic.consultations.Consultation
+import com.luminesway.infinityclinic.consultations.DiagnosisKind
+import com.luminesway.infinityclinic.consultations.Vitals
+import com.luminesway.infinityclinic.consultations.toConsultations
+import com.luminesway.infinityclinic.pdf.PDF_ZONE
+import com.luminesway.infinityclinic.pdf.PdfWriter
+import com.luminesway.infinityclinic.pdf.confidentialPdf
+import com.luminesway.infinityclinic.pdf.pdfDate
+import com.luminesway.infinityclinic.pdf.respondPdf
+import io.ktor.http.*
+import io.ktor.server.auth.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
+import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+
+/**
+ * R-40: one patient's clinical history as a [confidentialPdf]: the clinic and branch, the identification, the clinical
+ * data (R-14) and every consultation in the order the patient was seen, corrected ones included and marked as
+ * versions (R-12), each with its author's professional details (R-11, R-42).
+ */
+class HistoryPdfService(private val db: Database) {
+    private val patients = PatientService(db)
+
+    /**
+     * The PDF of a live patient among [clinicIds], logged as a PRINT by [by] under the patient's own clinic in the
+     * same transaction (R-22). Null, and nothing logged, if there is no such patient.
+     */
+    fun render(clinicIds: List<Long>, document: String, by: String, now: Long = System.currentTimeMillis()): ByteArray? = transaction(db) {
+        val row = patients.patientRows.selectAll()
+            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
+            .firstOrNull() ?: return@transaction null
+        val patient = patients.toPatient(row)
+        // The patient's own clinic: with shared patients it may not be the one asking.
+        val clinic = Clinics.selectAll().where { Clinics.id eq patient.clinicId }.single()
+        val consultations = toConsultations(
+            Consultations.selectAll()
+                .where { (Consultations.clinicId eq patient.clinicId) and (Consultations.document eq document) }
+                .orderBy(Consultations.attendedAt to SortOrder.ASC, Consultations.id to SortOrder.ASC).toList(),
+        )
+        val authors = Users.selectAll().where { Users.email inList consultations.map { it.authorEmail }.distinct() }
+            .associateBy { it[Users.email] }
+        logAccess(by, patient.clinicId, document, AccessAction.PRINT, now)
+        confidentialPdf("Historia clínica", now) {
+            title("Historia clínica")
+            establishment(clinic, row)
+            identification(patient, now)
+            heading("Datos clínicos")
+            if (!patient.hasClinical) text("Sin datos registrados.")
+            field("Grupo sanguíneo", patient.bloodType)
+            field("Alergias", patient.allergies)
+            field("Antecedentes", patient.conditions)
+            field("Medicación", patient.medications)
+            heading("Consultas")
+            if (consultations.isEmpty()) text("Sin consultas registradas.")
+            consultations.forEach { consultation(it, authors[it.authorEmail]) }
+        }
+    }
+}
+
+private fun PdfWriter.establishment(clinic: ResultRow, patient: ResultRow) {
+    heading("Establecimiento")
+    field("Clínica", clinic[Clinics.name])
+    field("RUC", clinic[Clinics.taxId])
+    field("Teléfono", clinic[Clinics.phone])
+    field("Correo", clinic[Clinics.email])
+    field("Sucursal", patient.getOrNull(Branches.name))
+    field("Dirección", listOfNotNull(patient.getOrNull(Branches.address), patient.getOrNull(Branches.city)).filter { it.isNotBlank() }.joinToString(", "))
+    field("Tipología", patient.getOrNull(Branches.typology)?.let { Typology.valueOf(it).code })
+    field("Unicódigo RUES", patient.getOrNull(Branches.ruesCode))
+}
+
+private fun PdfWriter.identification(p: PatientSummary, now: Long) {
+    heading("Identificación del paciente")
+    field("Historia clínica n.º", p.document) // R-03: the document is the record number
+    field("Apellidos", listOfNotNull(p.firstSurname, p.secondSurname).joinToString(" "))
+    field("Nombres", listOfNotNull(p.firstName, p.middleName).joinToString(" "))
+    field("Documento", "${p.documentType?.let(::documentLabel) ?: "Documento"} ${p.document}")
+    val today = Instant.ofEpochMilli(now).atZone(PDF_ZONE).toLocalDate().toKotlinLocalDate()
+    field("Fecha de nacimiento", "${p.birthDate.toJavaLocalDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))} (${p.ageOn(today)} años)")
+    field("Sexo", p.sex?.let { if (it == Sex.FEMALE) "Femenino" else "Masculino" })
+    field("Teléfono", p.phone)
+    field("Correo", p.email)
+    field("Dirección", p.address)
+    field("Contacto de emergencia", listOfNotNull(p.emergencyName, p.emergencyRelation?.let { "($it)" }, p.emergencyPhone).joinToString(" "))
+}
+
+private fun PdfWriter.consultation(c: Consultation, author: ResultRow?) {
+    subheading("Consulta n.º ${c.id} · ${pdfDate(c.attendedAt ?: c.createdAt)}")
+    // R-12: corrections are new versions; both stay, each saying which is which.
+    c.replacesId?.let { text("Corrección de la consulta n.º $it.") }
+    c.replacedById?.let { text("CORREGIDA: la versión vigente es la consulta n.º $it.") }
+    field("Atendido por", authorLine(c, author))
+    if (c.transcribedFromPaper) text("Transcrita del registro en papel el ${pdfDate(c.createdAt)}.")
+    field("Motivo", c.reason)
+    field("Antecedentes", c.history)
+    field("Enfermedad actual", c.currentIllness)
+    field("Signos vitales", vitalsLine(c.vitals))
+    field("Examen físico", c.exam)
+    c.diagnoses.forEach { d ->
+        field("Diagnóstico", "${d.code} ${d.description} (${if (d.kind == DiagnosisKind.PRESUNTIVO) "presuntivo" else "definitivo"}, ${d.system} ${d.version})")
+    }
+    field("Plan", c.plan)
+}
+
+/** R-11, R-42: who wrote it, with their professional details when their profile has them. */
+private fun authorLine(c: Consultation, author: ResultRow?): String = listOfNotNull(
+    c.authorName ?: c.authorEmail,
+    author?.get(Users.profession)?.let { professionLabel(Profession.valueOf(it)) },
+    author?.get(Users.specialty),
+    author?.get(Users.cedula)?.let { "cédula $it" },
+    author?.get(Users.acessRegistration)?.let { "registro ACESS $it" },
+).filter { it.isNotBlank() }.joinToString(" · ")
+
+private fun vitalsLine(v: Vitals): String = listOfNotNull(
+    if (v.systolic != null && v.diastolic != null) "PA ${v.systolic}/${v.diastolic} mmHg" else null,
+    v.heartRate?.let { "FC $it lpm" },
+    v.respiratoryRate?.let { "FR $it rpm" },
+    v.temperature?.let { "T $it °C" },
+    v.oxygenSaturation?.let { "SatO2 $it %" },
+    v.weightKg?.let { "Peso $it kg" },
+    v.heightCm?.let { "Talla $it cm" },
+).joinToString(", ")
+
+private fun documentLabel(type: DocumentType) = when (type) {
+    DocumentType.CEDULA -> "Cédula"
+    DocumentType.PASAPORTE -> "Pasaporte"
+    DocumentType.REFUGIADO -> "Documento de refugiado"
+}
+
+private fun professionLabel(p: Profession) = when (p) {
+    Profession.MEDICINE -> "Medicina"
+    Profession.DENTISTRY -> "Odontología"
+    Profession.OBSTETRICS -> "Obstetricia"
+    Profession.NURSING -> "Enfermería"
+    Profession.PSYCHOLOGY -> "Psicología"
+    Profession.OTHER -> null
+}
+
+/**
+ * `GET /clinics/{id}/patients/{document}/pdf` (R-40). R-21: clinical data, so staff who don't see it get 403; a
+ * clinic the account isn't in, or a patient it doesn't see, 404.
+ */
+fun Route.historyPdfRoutes(service: HistoryPdfService, clinics: ClinicService) {
+    authenticate(AUTH_BEARER) {
+        get("/clinics/{id}/patients/{document}/pdf") {
+            val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
+                ?: return@get call.respond(HttpStatusCode.NotFound)
+            if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
+            val pdf = service.render(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), call.owner)
+                ?: return@get call.respond(HttpStatusCode.NotFound)
+            call.respondPdf(pdf, "historia")
+        }
+    }
+}
