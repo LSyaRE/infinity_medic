@@ -81,7 +81,7 @@ private fun GeneralSettings() {
 
 /**
  * The server URL. Applied on Save, not while typing, so a half-typed address never takes over the session.
- * R-23: data must travel over TLS, so a plain http:// address outside this computer gets a warning.
+ * R-23: data must travel over TLS, so a plain http:// address outside this computer can't be saved ([isAllowedServerUrl]).
  */
 @Composable
 private fun ServerSettings() {
@@ -93,8 +93,7 @@ private fun ServerSettings() {
     var draft by rememberSaveable(settings.serverUrl) { mutableStateOf(settings.serverUrl ?: default.orEmpty()) }
     val normalized = normalizeServerUrl(draft)
     val invalid = normalized == null && draft.isNotBlank()
-    val insecure = normalized != null && normalized.startsWith("http://") &&
-        normalized.substringAfter("://").substringBefore('/').substringBefore(':') !in listOf("localhost", "127.0.0.1")
+    val insecure = normalized != null && !isAllowedServerUrl(normalized)
     Section(
         if (desktop) Res.string.settings_sync_server else Res.string.settings_server_url,
         if (desktop) Res.string.settings_sync_server_body else Res.string.settings_server_body,
@@ -104,7 +103,7 @@ private fun ServerSettings() {
             onValueChange = { draft = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            isError = invalid,
+            isError = invalid || insecure,
             label = { Text(stringResource(Res.string.settings_server_url)) },
             supportingText = {
                 when {
@@ -117,7 +116,7 @@ private fun ServerSettings() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { settings.updateServerUrl(normalized.takeIf { it != default }) },
-                enabled = normalized != null && normalized != (settings.serverUrl ?: default),
+                enabled = normalized != null && !insecure && normalized != (settings.serverUrl ?: default),
             ) { Text(stringResource(Res.string.settings_server_save)) }
             TextButton(
                 onClick = { settings.updateServerUrl(null) },

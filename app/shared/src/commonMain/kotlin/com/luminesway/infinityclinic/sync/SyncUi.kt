@@ -225,6 +225,7 @@ private val SyncError.message: StringResource get() = when (this) {
     SyncError.REMOTE_SESSION -> Res.string.sync_error_remote
     SyncError.WRONG_PASSWORD -> Res.string.sync_error_password
     SyncError.REJECTED -> Res.string.sync_error_rejected
+    SyncError.INSECURE -> Res.string.sync_error_insecure
 }
 
 private val SyncKind.label: StringResource get() = when (this) {

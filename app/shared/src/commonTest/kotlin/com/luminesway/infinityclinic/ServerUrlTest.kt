@@ -1,9 +1,18 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.settings.isAllowedServerUrl
 import com.luminesway.infinityclinic.settings.normalizeServerUrl
+import com.luminesway.infinityclinic.sync.SyncEngine
+import com.luminesway.infinityclinic.sync.SyncError
+import com.luminesway.infinityclinic.sync.SyncFailure
+import com.luminesway.infinityclinic.sync.SyncState
+import com.luminesway.infinityclinic.sync.requireAllowedServer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ServerUrlTest {
     @Test
@@ -14,5 +23,26 @@ class ServerUrlTest {
         assertNull(normalizeServerUrl("https://"))
         assertNull(normalizeServerUrl("ftp://clinica.ec"))
         assertNull(normalizeServerUrl("https://clin ica.ec"))
+    }
+
+    /** R-23: https anywhere, plain http only to this computer or the Android emulator's view of it. */
+    @Test
+    fun allowsHttpOnlyToThisComputer() {
+        listOf(
+            "https://clinica.ec", "https://192.168.1.5:9090/", "http://localhost:9090", "http://127.0.0.1",
+            "http://10.0.2.2:9090", "http://LOCALHOST:9090/api",
+        ).forEach { assertTrue(isAllowedServerUrl(it), it) }
+        listOf(
+            "http://clinica.ec", "http://192.168.1.5:9090", "http://localhost.evil.com", "http://localhost:@evil.com",
+            "http://localhost@evil.com", "clinica.ec", "",
+        ).forEach { assertFalse(isAllowedServerUrl(it), it) }
+    }
+
+    /** Sync (connect and every pass) stops with [SyncError.INSECURE] before sending anything over remote http. */
+    @Test
+    fun syncRefusesRemoteHttp() {
+        assertEquals(SyncError.INSECURE, assertFailsWith<SyncFailure> { requireAllowedServer("http://clinica.ec") }.error)
+        assertEquals(SyncError.INSECURE, assertFailsWith<SyncFailure> { SyncEngine("http://clinica.ec", "l", "r", SyncState()) }.error)
+        requireAllowedServer("https://clinica.ec")
     }
 }

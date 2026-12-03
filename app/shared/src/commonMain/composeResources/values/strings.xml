@@ -247,7 +247,7 @@
     <string name="settings_server_body">Dirección del servidor donde se guardan los pacientes y la clínica. Si la cambias, tendrás que volver a iniciar sesión.</string>
     <string name="settings_server_default">Predeterminado: %1$s</string>
     <string name="settings_server_invalid">Escribe una dirección que empiece con http:// o https://</string>
-    <string name="settings_server_https">Fuera de este equipo usa https:// para que los datos viajen cifrados.</string>
+    <string name="settings_server_https">Fuera de esta computadora la dirección debe empezar con https://, para que los datos viajen cifrados.</string>
     <string name="settings_server_save">Guardar</string>
     <string name="settings_server_reset">Usar el predeterminado</string>
     <string name="settings_sync_remove">Quitar servidor</string>
@@ -266,6 +266,7 @@
     <string name="sync_error_remote">La sesión en el servidor terminó. Vuelve a conectar.</string>
     <string name="sync_error_password">Contraseña incorrecta para esa cuenta en el servidor.</string>
     <string name="sync_error_rejected">El servidor rechazó algunos datos. Revisa que estén completos.</string>
+    <string name="sync_error_insecure">El servidor de sincronización debe usar https://. Cambia la dirección en Ajustes › Servidor.</string>
     <string name="sync_password_title">Conectar con el servidor</string>
     <string name="sync_password_body">Escribe la contraseña de %1$s en el servidor. Si la cuenta aún no existe allí, se crea con esta contraseña.</string>
     <string name="sync_password">Contraseña</string>

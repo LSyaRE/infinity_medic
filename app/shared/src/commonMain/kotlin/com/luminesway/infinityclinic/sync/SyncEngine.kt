@@ -12,6 +12,7 @@ import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.patients.PatientApi
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.cleanName
+import com.luminesway.infinityclinic.settings.isAllowedServerUrl
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -50,7 +51,16 @@ data class SyncState(
 )
 
 /** Why a sync stopped. Everything uploaded before it is kept, so the next one picks up from there. */
-enum class SyncError { NETWORK, LOCAL_SESSION, REMOTE_SESSION, WRONG_PASSWORD, REJECTED }
+enum class SyncError {
+    NETWORK, LOCAL_SESSION, REMOTE_SESSION, WRONG_PASSWORD, REJECTED,
+    /** R-23: the remote server is plain http:// outside this computer ([isAllowedServerUrl]); nothing is sent. */
+    INSECURE,
+}
+
+/** R-23: stops before anything, password included, goes to a server that isn't [isAllowedServerUrl]. */
+internal fun requireAllowedServer(remoteUrl: String) {
+    if (!isAllowedServerUrl(remoteUrl)) throw SyncFailure(SyncError.INSECURE)
+}
 
 class SyncFailure(val error: SyncError) : Exception(error.name)
 
@@ -91,6 +101,7 @@ private fun <T> ApiResult<T>.ok(remote: Boolean): T = when (this) {
  * [password] must be the remote one, so nobody takes over an account on the server from a computer of their own.
  */
 suspend fun connectRemote(remoteUrl: String, email: String, password: String): String {
+    requireAllowedServer(remoteUrl)
     val api = AuthApi(server = { remoteUrl })
     val result = api.register(email, password).let { if (it is AuthResult.EmailTaken) api.login(email, password) else it }
     return when (result) {
@@ -113,6 +124,8 @@ class SyncEngine(
     initial: SyncState,
     localUrl: () -> String = { currentServerUrl },
 ) {
+    init { requireAllowedServer(remoteUrl) }
+
     private val local = Side(AuthApi(server = localUrl), ClinicApi(server = localUrl), PatientApi(server = localUrl), localToken, remote = false)
     private val remote = Side(
         AuthApi(server = { remoteUrl }), ClinicApi(server = { remoteUrl }), PatientApi(server = { remoteUrl }), remoteToken, remote = true,
