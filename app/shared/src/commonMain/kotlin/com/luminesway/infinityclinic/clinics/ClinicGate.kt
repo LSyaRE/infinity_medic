@@ -143,6 +143,10 @@ fun SignedInApp(
             onLogout = onLogout,
             onSessionExpired = onSessionExpired,
             onDeleteClinic = ::deleteClinic,
+            onClinicTerminated = { gone ->
+                clinics = list.filter { it.id != gone.id }
+                if (activeId == gone.id) activeId = null // the first remaining one, or the "create your clinic" screen
+            },
             onAccountClosed = onAccountClosed,
             )
         }

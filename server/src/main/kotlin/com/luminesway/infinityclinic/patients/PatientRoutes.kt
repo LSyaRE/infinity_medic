@@ -145,8 +145,8 @@ class PatientService(private val db: Database) {
     /** [clinicId]'s access log (R-22); who may read it is the route's call. */
     fun accessLog(clinicId: Long): AccessLog = accessLogOf(db, clinicId)
 
-    /** Patients with their branch and, joined from [PatientClinical], their clinical data (R-14). */
-    private val patientRows
+    /** Patients with their branch and, joined from [PatientClinical], their clinical data (R-14). Also used by the export (R-33). */
+    internal val patientRows
         get() = Patients.join(Branches, JoinType.LEFT, Patients.branchId, Branches.id)
             .join(PatientClinical, JoinType.LEFT, additionalConstraint = {
                 (Patients.clinicId eq PatientClinical.clinicId) and (Patients.document eq PatientClinical.document)
@@ -209,7 +209,7 @@ class PatientService(private val db: Database) {
         this[Patients.nameNeedsReview] = p.nameNeedsReview
     }
 
-    private fun toPatient(r: ResultRow) = PatientSummary(
+    internal fun toPatient(r: ResultRow) = PatientSummary(
         firstSurname = r[Patients.firstSurname],
         secondSurname = r[Patients.secondSurname],
         firstName = r[Patients.firstName],

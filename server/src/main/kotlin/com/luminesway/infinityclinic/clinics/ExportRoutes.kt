@@ -1,0 +1,215 @@
+package com.luminesway.infinityclinic.clinics
+
+import com.luminesway.infinityclinic.AccessLogTable
+import com.luminesway.infinityclinic.Branches
+import com.luminesway.infinityclinic.Clinics
+import com.luminesway.infinityclinic.ConsultationDiagnoses
+import com.luminesway.infinityclinic.Consultations
+import com.luminesway.infinityclinic.Members
+import com.luminesway.infinityclinic.PatientClinical
+import com.luminesway.infinityclinic.PatientClinicalVersions
+import com.luminesway.infinityclinic.PatientVersions
+import com.luminesway.infinityclinic.Patients
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.auth.AUTH_BEARER
+import com.luminesway.infinityclinic.consultations.toConsultations
+import com.luminesway.infinityclinic.patients.PatientService
+import com.luminesway.infinityclinic.patients.today
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.auth.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import kotlinx.serialization.json.Json
+import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * R-33 (Reglamento LOPDP art. 46): when the contract ends, the clinic gets **all** its data, and only then are the
+ * copies erased. Who may call this (the administrator) is the route's check.
+ */
+class ExportService(private val db: Database) {
+
+    sealed interface Termination {
+        data object Done : Termination
+        data object NameMismatch : Termination
+        /** No export yet, or something changed after the last one: the clinic would lose data. */
+        data object NotExported : Termination
+    }
+
+    private val patients = PatientService(db)
+
+    /**
+     * The ZIP of every record of [clinic] (deleted patients and corrected consultations included), with a LEEME.txt.
+     * Logs an EXPORT by [by] (R-22) and stamps [Clinics.exportedAt], in the same transaction.
+     */
+    fun export(clinic: Clinic, by: String, now: Long = System.currentTimeMillis()): ByteArray = transaction(db) {
+        val id = clinic.id
+        logAccess(by, id, "", AccessAction.EXPORT, now)
+        Clinics.update({ Clinics.id eq id }) { it[exportedAt] = now }
+        val row = Clinics.selectAll().where { Clinics.id eq id }.single()
+        val patientRows = patients.patientRows.selectAll()
+            .where { Patients.clinicId eq id }.orderBy(Patients.createdAt, SortOrder.ASC)
+            .map { ExportedPatient(patients.toPatient(it), it[Patients.version], it[Patients.createdAt], it[Patients.deletedAt]) }
+        val versions = PatientVersions.selectAll().where { PatientVersions.clinicId eq id }
+            .orderBy(PatientVersions.document to SortOrder.ASC, PatientVersions.version to SortOrder.ASC)
+            .map {
+                ExportedPatientVersion(
+                    it[PatientVersions.document], it[PatientVersions.version], it[PatientVersions.replacedBy],
+                    it[PatientVersions.replacedAt], json.parseToJsonElement(it[PatientVersions.data]),
+                )
+            }
+        val clinicalVersions = PatientClinicalVersions.selectAll().where { PatientClinicalVersions.clinicId eq id }
+            .orderBy(PatientClinicalVersions.document to SortOrder.ASC, PatientClinicalVersions.version to SortOrder.ASC)
+            .map {
+                ExportedClinicalVersion(
+                    it[PatientClinicalVersions.document], it[PatientClinicalVersions.version],
+                    it[PatientClinicalVersions.bloodType], it[PatientClinicalVersions.allergies],
+                    it[PatientClinicalVersions.conditions], it[PatientClinicalVersions.medications],
+                    it[PatientClinicalVersions.replacedBy], it[PatientClinicalVersions.replacedAt],
+                )
+            }
+        val consultations = toConsultations(
+            Consultations.selectAll().where { Consultations.clinicId eq id }.orderBy(Consultations.id, SortOrder.ASC).toList(),
+        )
+        zip(
+            "LEEME.txt" to README,
+            "clinica.json" to json.encodeToString(
+                ExportedClinic(clinic.copy(branches = emptyList()), row[Clinics.ownerEmail], row[Clinics.createdAt], now),
+            ),
+            "sucursales.json" to json.encodeToString(clinic.branches),
+            "equipo.json" to json.encodeToString(MemberService(db).list(id)),
+            "pacientes.json" to json.encodeToString(patientRows),
+            "versiones-pacientes.json" to json.encodeToString(versions),
+            "versiones-clinicas.json" to json.encodeToString(clinicalVersions),
+            "consultas.json" to json.encodeToString(consultations),
+            "bitacora.json" to json.encodeToString(accessLogOf(db, id)),
+        )
+    }
+
+    /**
+     * Erases [clinic] and everything in it, physically: the only purge of clinical records there is, asked for by the
+     * clinic itself after receiving its data (R-33). Needs [typedName] to be its name and an export at or after its
+     * last change. The access log stays: it is hash-chained across clinics (R-22), so a line can't go without breaking it.
+     */
+    fun terminate(clinic: Clinic, typedName: String, by: String): Termination = transaction(db) {
+        val id = clinic.id
+        if (typedName.trim() != clinic.name) return@transaction Termination.NameMismatch
+        val exportedAt = Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.exportedAt]
+        if (exportedAt == null || exportedAt < lastChange(id)) return@transaction Termination.NotExported
+        val consultationIds = Consultations.selectAll().where { Consultations.clinicId eq id }.map { it[Consultations.id] }
+        ConsultationDiagnoses.deleteWhere { ConsultationDiagnoses.consultationId inList consultationIds }
+        // Newest first: a correction always comes after what it corrects and still points at it.
+        for (cid in consultationIds.sortedDescending()) Consultations.deleteWhere { Consultations.id eq cid }
+        PatientVersions.deleteWhere { PatientVersions.clinicId eq id }
+        // R-14: clinical data lives apart from Patients (same key, no foreign key); versions first, then the live rows.
+        PatientClinicalVersions.deleteWhere { PatientClinicalVersions.clinicId eq id }
+        PatientClinical.deleteWhere { PatientClinical.clinicId eq id }
+        Patients.deleteWhere { Patients.clinicId eq id }
+        Members.deleteWhere { Members.clinicId eq id }
+        // ponytail: if a sharing clinic stored a consultation with one of these branches, the foreign key fails here
+        // and the whole transaction rolls back (nothing lost, a 500). That record is another clinic's (R-12) and isn't
+        // rewritten; answer a clear conflict if clinics that share patients ever need to terminate one by one.
+        Branches.deleteWhere { Branches.clinicId eq id }
+        Clinics.deleteWhere { Clinics.id eq id }
+        logAccess(by, id, "", AccessAction.DELETE)
+        Termination.Done
+    }
+
+    /**
+     * The newest write to the clinic's data: every patient and consultation write is in the access log (R-22), team
+     * changes carry their own dates, and editing the clinic or its branches clears [Clinics.exportedAt] instead.
+     */
+    private fun lastChange(id: Long): Long {
+        val writes = listOf(AccessAction.CREATE, AccessAction.UPDATE, AccessAction.DELETE, AccessAction.RESTORE).map { it.name }
+        val logged = AccessLogTable.selectAll().where { (AccessLogTable.clinicId eq id) and (AccessLogTable.action inList writes) }
+            .map { it[AccessLogTable.at] }
+        val team = Members.selectAll().where { Members.clinicId eq id }.flatMap { listOfNotNull(it[Members.createdAt], it[Members.deletedAt]) }
+        val branches = Branches.selectAll().where { Branches.clinicId eq id }.map { it[Branches.createdAt] }
+        return (logged + team + branches).maxOrNull() ?: 0
+    }
+
+    private fun zip(vararg files: Pair<String, String>): ByteArray = ByteArrayOutputStream().also { out ->
+        ZipOutputStream(out).use { zip ->
+            for ((name, text) in files) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(text.toByteArray())
+                zip.closeEntry()
+            }
+        }
+    }.toByteArray()
+
+    private companion object {
+        val json = Json { prettyPrint = true; encodeDefaults = true }
+
+        val README = """
+            Exportación completa de la clínica (Infinity Clinic)
+            ====================================================
+
+            Todos los datos de la clínica al momento de exportar (Reglamento a la LOPDP, art. 46).
+            Texto en UTF-8; cada archivo .json es JSON estándar. Fechas y horas como milisegundos desde
+            1970-01-01 UTC; fechas de calendario como AAAA-MM-DD.
+
+            clinica.json              La clínica: datos de identificación y contacto, correo del administrador
+                                      (adminEmail), fecha de creación (createdAt) y de esta exportación (exportedAt).
+            sucursales.json           Sucursales: dirección, tipología, código RUES y vencimiento del permiso ACESS.
+            equipo.json               Personas del equipo: correo, rol, sucursal y tipo de personal.
+            pacientes.json            Todos los pacientes, también los eliminados (deletedAt no nulo). "patient" es la
+                                      versión vigente, con sus datos clínicos (grupo sanguíneo, alergias,
+                                      antecedentes y medicación), y "version" el número de su identificación.
+            versiones-pacientes.json  Versiones anteriores de la identificación de cada paciente ("data"), con quién
+                                      las reemplazó (replacedBy) y cuándo (replacedAt).
+            versiones-clinicas.json   Versiones anteriores de los datos clínicos de cada paciente (bloodType,
+                                      allergies, conditions, medications), con quién las reemplazó y cuándo.
+            consultas.json            Consultas con sus diagnósticos CIE-10. Una corrección es otra consulta cuyo
+                                      replacesId apunta a la que corrige; la original sigue aquí y su replacedById
+                                      apunta a la corrección.
+            bitacora.json             Bitácora de accesos: quién abrió o cambió qué historia y cuándo. "intact" indica
+                                      si la cadena de verificación estaba íntegra al exportar.
+        """.trimIndent() + "\n"
+    }
+}
+
+/**
+ * `GET /clinics/{id}/export` and `POST /clinics/{id}/terminate`, for the clinic's administrator only (R-33); anyone
+ * else gets 404, as for the access log. Terminating answers 400 for a wrong name and 409 without a fresh export.
+ */
+fun Route.exportRoutes(service: ExportService, clinics: ClinicService) {
+    authenticate(AUTH_BEARER) {
+        route("/clinics/{id}") {
+            val adminClinic = { call: ApplicationCall ->
+                call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }?.takeIf { it.isAdmin }
+            }
+            get("/export") {
+                val clinic = adminClinic(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+                val zip = service.export(clinic, call.owner)
+                call.response.header(
+                    HttpHeaders.ContentDisposition,
+                    ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, exportFileName(today())).toString(),
+                )
+                call.respondBytes(zip, ContentType.Application.Zip)
+            }
+            post("/terminate") {
+                val clinic = adminClinic(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+                when (service.terminate(clinic, call.receive<TerminateRequest>().clinicName, call.owner)) {
+                    ExportService.Termination.Done -> call.respond(clinic)
+                    ExportService.Termination.NameMismatch -> call.respond(HttpStatusCode.BadRequest, listOf("NAME_MISMATCH"))
+                    ExportService.Termination.NotExported -> call.respond(HttpStatusCode.Conflict, listOf("NOT_EXPORTED"))
+                }
+            }
+        }
+    }
+}

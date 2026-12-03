@@ -827,7 +827,7 @@ private fun ClinicRow(
 
 /**
  * New (id 0) or edit clinic as a page of the Clínicas section, not a modal: the form is long and deserves the room,
- * and nothing is lost to a stray click. [onCancel] goes back to the list.
+ * and nothing is lost to a stray click. [onCancel] goes back to the list. [footer] goes under the form (the danger zone).
  */
 @Composable
 fun ClinicEditor(
@@ -837,6 +837,7 @@ fun ClinicEditor(
     onSave: (Clinic) -> Unit,
     onDirtyChange: (Boolean) -> Unit,
     saveRequests: Int,
+    footer: @Composable () -> Unit = {},
 ) {
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
@@ -848,6 +849,7 @@ fun ClinicEditor(
                     onDirtyChange = onDirtyChange,
                     saveRequests = saveRequests,
                 )
+                footer()
             }
         }
         // A hairline under the title once the form scrolls beneath it, instead of a hard cut.
