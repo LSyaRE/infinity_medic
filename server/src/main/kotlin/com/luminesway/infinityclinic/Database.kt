@@ -138,6 +138,46 @@ object PatientVersions : Table("patient_versions") {
     override val primaryKey = PrimaryKey(clinicId, document, version)
 }
 
+/**
+ * R-10: consultations (form 002), apart from the patient's identification (R-14). R-12: rows are only inserted, never
+ * updated or deleted; a correction is a new row whose [replacesId] points at the one it corrects (unique, so a version
+ * is corrected once and the history stays a single line). No foreign key to users: purging an account keeps them (R-31).
+ */
+object Consultations : Table("consultations") {
+    val id = long("id").autoIncrement()
+    val clinicId = long("clinic_id").references(Clinics.id)
+    val document = varchar("document", 32)
+    val branchId = long("branch_id").references(Branches.id).nullable()
+    val authorEmail = varchar("author_email", 320) // R-11: from the token
+    val createdAt = long("created_at") // server clock
+    val attendedAt = long("attended_at") // R-26: when the patient was seen; createdAt unless typed in from paper
+    val transcribedFromPaper = bool("transcribed_from_paper").default(false)
+    val reason = text("reason")
+    val history = text("history").nullable()
+    val currentIllness = text("current_illness").nullable()
+    val vitals = text("vitals") // Vitals JSON
+    val exam = text("exam").nullable()
+    val plan = text("plan").nullable()
+    val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
+    override val primaryKey = PrimaryKey(id)
+
+    init {
+        index(false, clinicId, document)
+    }
+}
+
+/** R-13: each consultation's diagnoses, in the order given, with code system and version. Insert-only, like [Consultations]. */
+object ConsultationDiagnoses : Table("consultation_diagnoses") {
+    val consultationId = long("consultation_id").references(Consultations.id)
+    val position = integer("position")
+    val code = varchar("code", 16)
+    val description = text("description")
+    val system = varchar("system", 16)
+    val version = varchar("version", 16)
+    val kind = varchar("kind", 16)
+    override val primaryKey = PrimaryKey(consultationId, position)
+}
+
 /** R-25: breach notices from the operator to the clinics they affect (see core Incident). */
 object Incidents : Table("incidents") {
     val id = long("id").autoIncrement()
@@ -203,7 +243,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         // Patients created before clinics existed have no clinic: keep them aside instead of deleting them.
         val patientColumns = columnsOf("patients")
         if (patientColumns.isNotEmpty() && "clinic_id" !in patientColumns) exec("ALTER TABLE patients RENAME TO patients_before_clinics")
-        SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, Incidents, IncidentAcks, AccessLogTable)
+        SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
         // Patients from before branches keep an unknown (null) branch.
         addMissing(
             "patients",

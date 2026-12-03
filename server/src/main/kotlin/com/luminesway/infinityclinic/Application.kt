@@ -3,6 +3,7 @@ package com.luminesway.infinityclinic
 import com.luminesway.infinityclinic.auth.AuthService
 import com.luminesway.infinityclinic.auth.authRoutes
 import com.luminesway.infinityclinic.auth.installBearer
+import com.luminesway.infinityclinic.consultations.ConsultationService
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.MemberService
@@ -77,7 +78,7 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
             call.respond(HealthResponse(SERVICE_NAME))
         }
         authRoutes(authService)
-        clinicRoutes(ClinicService(db), PatientService(db), MemberService(db))
+        clinicRoutes(ClinicService(db), PatientService(db), MemberService(db), ConsultationService(db))
         incidentRoutes(IncidentService(db), ClinicService(db), operatorToken)
     }
 }
