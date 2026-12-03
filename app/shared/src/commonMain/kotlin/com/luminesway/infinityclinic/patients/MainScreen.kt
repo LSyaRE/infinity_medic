@@ -427,6 +427,7 @@ fun MainScreen(
                         },
                         onClose = { selectedPatient = null },
                         onDelete = if (patient.clinicId == clinic.id) ({ patientToDelete = patient }) else null,
+                        showClinical = clinic.myStaffType.seesClinical,
                     )
                 }
             }
@@ -477,6 +478,7 @@ fun MainScreen(
             val branches = if (clinic.isAdmin) clinic.branches else clinic.branches.filter { it.id == clinic.myBranchId }
             NewPatientDialog(
                 branches = branches,
+                showClinical = clinic.myStaffType.seesClinical,
                 // The branch used last in this clinic, or the only one: usually the desk the user sits at.
                 initialBranchId = lastBranchId?.takeIf { id -> branches.any { it.id == id } }
                     ?: branches.singleOrNull()?.id,

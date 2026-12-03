@@ -42,11 +42,13 @@ class MemberService(private val db: Database) {
             it[email] = m.email
             it[role] = m.role.name
             it[branchId] = m.branchId
+            it[staffType] = m.staffType.name
             it[createdAt] = System.currentTimeMillis()
         }.insertedCount == 1
         inserted || Members.update({ (Members.clinicId eq clinicId) and (Members.email eq m.email) and Members.deletedAt.isNotNull() }) {
             it[role] = m.role.name
             it[branchId] = m.branchId
+            it[staffType] = m.staffType.name
             it[createdAt] = System.currentTimeMillis()
             it[deletedAt] = null
         } == 1
@@ -69,6 +71,7 @@ class MemberService(private val db: Database) {
         registered = registered,
         name = name,
         title = title,
+        staffType = StaffType.valueOf(r[Members.staffType]),
     )
 }
 

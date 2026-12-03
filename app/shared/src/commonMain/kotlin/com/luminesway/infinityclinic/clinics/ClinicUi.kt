@@ -329,6 +329,7 @@ fun ClinicForm(
     var name by remember { mutableStateOf(initial.name) }
     var logo by remember { mutableStateOf(initial.logo) }
     var share by remember { mutableStateOf(initial.sharePatients) }
+    var staffType by remember { mutableStateOf(initial.myStaffType) }
     var taxId by remember { mutableStateOf(initial.taxId.orEmpty()) }
     var phone by remember { mutableStateOf(initial.phone.orEmpty()) }
     var email by remember { mutableStateOf(initial.email.orEmpty()) }
@@ -341,7 +342,7 @@ fun ClinicForm(
     val scope = rememberCoroutineScope()
 
     val draft = initial.copy(
-        name = name, logo = logo, sharePatients = share, branches = branches,
+        name = name, logo = logo, sharePatients = share, branches = branches, myStaffType = staffType,
         taxId = taxId, phone = phone, email = email,
     )
     val errors = draft.validate()
@@ -517,6 +518,8 @@ fun ClinicForm(
                     Spacer(Modifier.width(16.dp))
                     Switch(checked = share, onCheckedChange = null)
                 }
+                // R-21: the administrator's own type, picked once when creating the clinic.
+                if (initial.id == 0L) StaffTypeChips(staffType, { staffType = it }, Res.string.clinic_my_staff_type)
             }
 
             Spacer(Modifier.height(32.dp))

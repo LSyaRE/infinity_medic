@@ -19,23 +19,30 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Sections of a patient's record. Each one will open its own screen; none exist yet. */
-enum class PatientSection(val title: StringResource, val description: StringResource, val icon: DrawableResource) {
-    PERSONAL(Res.string.option_personal_title, Res.string.option_personal_desc, Res.drawable.ic_person),
-    HISTORY(Res.string.option_history_title, Res.string.option_history_desc, Res.drawable.ic_description),
-    APPOINTMENTS(Res.string.option_appointments_title, Res.string.option_appointments_desc, Res.drawable.ic_event),
-    PRESCRIPTIONS(Res.string.option_prescriptions_title, Res.string.option_prescriptions_desc, Res.drawable.ic_pharmacy),
-    EXAMS(Res.string.option_exams_title, Res.string.option_exams_desc, Res.drawable.ic_science),
-    ALLERGIES(Res.string.option_allergies_title, Res.string.option_allergies_desc, Res.drawable.ic_warning),
+/**
+ * Sections of a patient's record. Each one will open its own screen; none exist yet.
+ * [clinical] ones are only for the health chain (R-21).
+ */
+enum class PatientSection(val title: StringResource, val description: StringResource, val icon: DrawableResource, val clinical: Boolean) {
+    PERSONAL(Res.string.option_personal_title, Res.string.option_personal_desc, Res.drawable.ic_person, false),
+    HISTORY(Res.string.option_history_title, Res.string.option_history_desc, Res.drawable.ic_description, true),
+    APPOINTMENTS(Res.string.option_appointments_title, Res.string.option_appointments_desc, Res.drawable.ic_event, false),
+    PRESCRIPTIONS(Res.string.option_prescriptions_title, Res.string.option_prescriptions_desc, Res.drawable.ic_pharmacy, true),
+    EXAMS(Res.string.option_exams_title, Res.string.option_exams_desc, Res.drawable.ic_science, true),
+    ALLERGIES(Res.string.option_allergies_title, Res.string.option_allergies_desc, Res.drawable.ic_warning, true),
 }
 
-/** Selected patient: identity header plus one button per record section. */
+/**
+ * Selected patient: identity header plus one button per record section.
+ * Without [showClinical] (R-21: reception and administration) the clinical sections aren't offered.
+ */
 @Composable
 fun PatientOverview(
     patient: PatientSummary,
     onSectionClick: (PatientSection) -> Unit,
     onClose: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    showClinical: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
@@ -48,7 +55,7 @@ fun PatientOverview(
                 else -> 1
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PatientSection.entries.chunked(columns).forEach { row ->
+                PatientSection.entries.filter { showClinical || !it.clinical }.chunked(columns).forEach { row ->
                     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { section ->
                             SectionButton(section, { onSectionClick(section) }, Modifier.weight(1f).fillMaxHeight())

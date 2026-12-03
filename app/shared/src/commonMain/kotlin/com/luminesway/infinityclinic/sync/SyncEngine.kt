@@ -212,7 +212,7 @@ class SyncEngine(
             val there = theirs.any { it.email == m.email }
             val branch = branchMap[m.branchId] ?: continue
             // Not there but synced before: removed on the server, not brought back.
-            if (!there && !known) remote.clinics.addMember(remoteToken, rid, Member(m.email, m.role, branch)).ok(true)
+            if (!there && !known) remote.clinics.addMember(remoteToken, rid, m.copy(branchId = branch)).ok(true)
             base[key(m.email)] = JsonObject(emptyMap())
         }
         for (k in base.keys.filter { it.startsWith(key("")) }) {

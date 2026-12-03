@@ -45,7 +45,11 @@ class ClinicService(private val db: Database) {
             .selectAll().where { (Members.email eq user) and Members.deletedAt.isNull() and Clinics.deletedAt.isNull() }
             .orderBy(Members.createdAt, SortOrder.ASC)
             .filter { it[Clinics.ownerEmail] !in closed }
-            .map { toClinic(it).copy(role = Role.valueOf(it[Members.role]), myBranchId = it[Members.branchId]) }
+            .map {
+                toClinic(it).copy(
+                    role = Role.valueOf(it[Members.role]), myBranchId = it[Members.branchId], myStaffType = StaffType.valueOf(it[Members.staffType]),
+                )
+            }
         withBranches(own + joined)
     }
 
@@ -75,6 +79,7 @@ class ClinicService(private val db: Database) {
             it[taxId] = c.taxId
             it[phone] = c.phone
             it[email] = c.email
+            it[ownerStaffType] = c.myStaffType.name
             it[createdAt] = System.currentTimeMillis()
         }[Clinics.id]
         // Its creator is its administrator, whatever role the body carried.
@@ -160,6 +165,7 @@ class ClinicService(private val db: Database) {
         taxId = r[Clinics.taxId],
         phone = r[Clinics.phone],
         email = r[Clinics.email],
+        myStaffType = StaffType.valueOf(r[Clinics.ownerStaffType]),
     )
 }
 
