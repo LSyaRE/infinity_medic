@@ -25,4 +25,11 @@ class ApplicationTest {
         }
         assertEquals("""{"service":"$SERVICE_NAME"}""", client.get("/health").bodyAsText())
     }
+
+    @Test
+    fun portComesFromEnvironmentOrDefault() {
+        assertEquals(9091, serverPort("9091"))
+        assertEquals(SERVER_PORT, serverPort(null))
+        assertEquals(SERVER_PORT, serverPort("abc"))
+    }
 }

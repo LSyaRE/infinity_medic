@@ -23,9 +23,15 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.days
 
 fun main() {
-    embeddedServer(Netty, port = SERVER_PORT, host = "0.0.0.0", module = Application::module)
+    embeddedServer(Netty, port = serverPort(System.getenv("PORT")), host = "0.0.0.0", module = Application::module)
         .start(wait = true)
 }
+
+/**
+ * The central server's port: [env] (the `PORT` environment variable) if it holds a number, else [SERVER_PORT].
+ * Lets it run next to the desktop app, which keeps [SERVER_PORT], to try sync on one computer.
+ */
+internal fun serverPort(env: String?): Int = env?.trim()?.toIntOrNull() ?: SERVER_PORT
 
 /**
  * Starts the server inside another program (the desktop app) on this computer only, with its SQLite file at
