@@ -24,7 +24,8 @@ enum class Vital(val label: StringResource, val decimal: Boolean) {
 /**
  * What the consultation form holds while typing: vitals as text, so a half-typed value isn't lost.
  * [replaces] is the version being corrected (R-12), null for a new consultation. [attendedAt] is when the patient was
- * seen (R-11), null for now; see [withAttendedOn].
+ * seen (R-11), null for now; see [withAttendedOn]. [transcribedFromPaper] marks a visit first written on paper while
+ * the system was down and typed in later (R-26); it applies to today too, the usual case of an outage.
  */
 data class ConsultationDraft(
     val reason: String = "",
@@ -36,6 +37,7 @@ data class ConsultationDraft(
     val plan: String = "",
     val replaces: Consultation? = null,
     val attendedAt: Long? = null,
+    val transcribedFromPaper: Boolean = false,
 ) {
     /**
      * R-11: the patient was seen on [day], to record a past visit. Only the day is asked, so a past one is stored at its
@@ -53,7 +55,7 @@ data class ConsultationDraft(
 
     /**
      * What is sent. A correction starts from the original's [attendedAt][Consultation.attendedAt] (see [toDraft]) and
-     * keeps its paper mark (R-26): the patient was seen then, only the record changes. Unreadable vitals become null; [errors] reports them.
+     * its paper mark (R-26): the patient was seen then, only the record changes. Unreadable vitals become null; [errors] reports them.
      */
     fun toConsultation(): Consultation = Consultation(
         reason = reason, history = history, currentIllness = currentIllness,
@@ -64,7 +66,7 @@ data class ConsultationDraft(
         ),
         exam = exam, diagnoses = diagnoses, plan = plan,
         replacesId = replaces?.id, attendedAt = attendedAt,
-        transcribedFromPaper = replaces?.transcribedFromPaper ?: false,
+        transcribedFromPaper = transcribedFromPaper,
     ).cleaned()
 
     /** The server's own checks ([validate]) for instant feedback, plus vitals that aren't numbers. */
@@ -91,6 +93,7 @@ fun Consultation.toDraft(): ConsultationDraft {
             Vital.WEIGHT to vitals.weightKg.text(), Vital.HEIGHT to vitals.heightCm.text(),
         ),
         exam = exam.orEmpty(), diagnoses = diagnoses, plan = plan.orEmpty(), replaces = this, attendedAt = attendedAt,
+        transcribedFromPaper = transcribedFromPaper,
     )
 }
 

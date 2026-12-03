@@ -12,6 +12,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.patients.display
 import com.luminesway.infinityclinic.patients.today
+import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
@@ -130,20 +131,14 @@ internal fun RestCertificateDialog(
                 )
                 Text(stringResource(Res.string.rest_certificate_range, cert.from.display(), cert.to.display()), style = MaterialTheme.typography.bodyMedium)
                 // R-44 (IESS instructions, point 8): admission and discharge; for maternity also the birth.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(hospitalized, { hospitalized = it })
-                    Text(stringResource(Res.string.rest_certificate_hospitalized))
-                }
+                CheckboxRow(hospitalized, { hospitalized = it }, stringResource(Res.string.rest_certificate_hospitalized))
                 if (hospitalized) {
                     DateField(admitted, { admitted = it }, stringResource(Res.string.rest_certificate_admitted), Modifier.fillMaxWidth(), max = today)
                     DateField(
                         discharged, { discharged = it }, stringResource(Res.string.rest_certificate_discharged), Modifier.fillMaxWidth(),
                         error = hospitalizationError.takeIf { !maternity }, min = admitted, max = today,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(maternity, { maternity = it })
-                        Text(stringResource(Res.string.rest_certificate_maternity))
-                    }
+                    CheckboxRow(maternity, { maternity = it }, stringResource(Res.string.rest_certificate_maternity))
                     if (maternity) {
                         DateField(
                             delivered, { delivered = it }, stringResource(Res.string.rest_certificate_delivered), Modifier.fillMaxWidth(),
@@ -153,10 +148,7 @@ internal fun RestCertificateDialog(
                 }
                 OutlinedTextField(employer, { employer = it }, label = { Text(stringResource(Res.string.rest_certificate_employer)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(jobTitle, { jobTitle = it }, label = { Text(stringResource(Res.string.rest_certificate_job)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(symptomatic, { symptomatic = it })
-                    Text(stringResource(Res.string.rest_certificate_symptomatic))
-                }
+                CheckboxRow(symptomatic, { symptomatic = it }, stringResource(Res.string.rest_certificate_symptomatic))
             }
         },
         confirmButton = {

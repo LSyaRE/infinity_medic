@@ -531,6 +531,7 @@
     <string name="consultation_attended_on">Fecha de atención</string>
     <string name="consultation_attended_hint">Para registrar una atención pasada, elige el día en que se atendió.</string>
     <string name="consultation_attended_future">La fecha de atención no puede ser futura</string>
+    <string name="consultation_transcribed">Transcrita de un registro en papel (el sistema no estaba disponible)</string>
     <string name="consultation_replaced">Reemplazada el %1$s</string>
     <string name="consultation_show_versions">Ver versiones anteriores (%1$d)</string>
     <string name="consultation_hide_versions">Ocultar versiones anteriores (%1$d)</string>

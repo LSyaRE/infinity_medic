@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.clinics.Branch
+import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.StepDialog
@@ -271,10 +272,7 @@ fun NewPatientDialog(
                         }
                 }
                 // R-06: an adult unable to decide for themselves also needs a representative.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(legallyIncapable, { legallyIncapable = it })
-                    Text(stringResource(Res.string.new_patient_legally_incapable), style = MaterialTheme.typography.bodyMedium)
-                }
+                CheckboxRow(legallyIncapable, { legallyIncapable = it }, stringResource(Res.string.new_patient_legally_incapable))
                 if (branches.isNotEmpty()) {
                     ChipField(stringResource(Res.string.new_patient_branch), errorOf(PatientError.BRANCH_REQUIRED)) {
                         branches.forEach { branch ->
@@ -356,10 +354,7 @@ fun NewPatientDialog(
                 FormField(conditions, { conditions = it }, stringResource(Res.string.new_patient_conditions), singleLine = false)
                 FormField(medications, { medications = it }, stringResource(Res.string.new_patient_medications), singleLine = false)
                 // R-08: lists and documents will show the document instead of the name.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(catastrophic, { catastrophic = it })
-                    Text(stringResource(Res.string.new_patient_catastrophic), style = MaterialTheme.typography.bodyMedium)
-                }
+                CheckboxRow(catastrophic, { catastrophic = it }, stringResource(Res.string.new_patient_catastrophic))
             }
         }
     }
