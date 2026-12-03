@@ -2,6 +2,8 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.consultations.IssuerColumns
 import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
+import com.luminesway.infinityclinic.clinics.ClinicService
+import com.luminesway.infinityclinic.clinics.ExportService
 import com.luminesway.infinityclinic.patients.DocumentType
 import org.jetbrains.exposed.v1.core.DatabaseConfig
 import org.jetbrains.exposed.v1.core.inList
@@ -9,7 +11,9 @@ import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.statements.api.ExposedBlob
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import kotlin.time.Duration.Companion.days
@@ -360,8 +364,22 @@ object IncidentAcks : Table("incident_acks") {
 }
 
 /**
+ * R-33 (C06): the export the account purge takes of each clinic before handing it to a `purged:<id>` owner, as nobody
+ * is left who could download one. Inside the database so it is encrypted with it (R-23); erased when the clinic is
+ * terminated. No foreign key, like the access log.
+ */
+object ClinicExports : Table("clinic_exports") {
+    val id = long("id").autoIncrement()
+    val clinicId = long("clinic_id").index()
+    val createdAt = long("created_at")
+    val zip = blob("zip")
+    override val primaryKey = PrimaryKey(id)
+}
+
+/**
  * R-22: who did what with which patient's record, and when. Append-only and hash-chained: see
- * [com.luminesway.infinityclinic.audit.logAccess]. No foreign keys, so purging a clinic never has to touch it.
+ * [com.luminesway.infinityclinic.audit.logAccess]. No foreign keys, so the account purge never has to touch it; a
+ * terminated clinic's lines are erased with it (R-33, see [com.luminesway.infinityclinic.audit.eraseAccessLogOf]).
  */
 object AccessLogTable : Table("access_log") {
     val id = long("id").autoIncrement()
@@ -409,7 +427,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
         SchemaUtils.create(RestCertificates, Prescriptions)
         SchemaUtils.create(Consents, ConsentAttachments)
-        SchemaUtils.create(ErasureRequests)
+        SchemaUtils.create(ErasureRequests, ClinicExports)
         val hadDocumentType = "document_type" in columnsOf("patients")
         // Patients from before branches keep an unknown (null) branch.
         addMissing(
@@ -518,11 +536,26 @@ private fun encryptPlainDatabase(path: String, key: String, props: Properties) {
  * R-31: its clinics, branches, teams, patients and their versions are kept: they belong to the clinic. The clinics
  * are soft-deleted and handed to a `purged:<id>` owner no one can sign in as (it is not an e-mail), with the old
  * e-mail in [Clinics.formerOwnerEmail], so whoever registers that e-mail later doesn't inherit them.
+ *
+ * R-33 (C06): with the owner gone nobody is the clinics' administrator, so nobody could export them any more. Each one
+ * (deleted ones too) is exported first, logged by [PURGED_BY], and kept in [ClinicExports]; if that fails, nothing is
+ * purged and the next run tries again.
+ * ponytail: the team isn't told: no in-app notice reaches members of a clinic whose owner closed the account, and
+ * there is no e-mail service yet (C05). Notify them from here when one exists, without clinical data (R-46).
  */
 fun purgeClosedAccounts(db: Database, now: Long = System.currentTimeMillis()): Int = transaction(db) {
     val cutoff = now - ACCOUNT_RETENTION_DAYS.days.inWholeMilliseconds
     val emails = Users.selectAll().where { Users.deletedAt lessEq cutoff }.map { it[Users.email] }
     if (emails.isEmpty()) return@transaction 0
+    val exports = ExportService(db)
+    for (clinic in emails.flatMap { ClinicService(db).allOwnedBy(it) }) {
+        val zip = exports.export(clinic, PURGED_BY, now)
+        ClinicExports.insert {
+            it[clinicId] = clinic.id
+            it[createdAt] = now
+            it[ClinicExports.zip] = ExposedBlob(zip)
+        }
+    }
     Clinics.update({ (Clinics.ownerEmail inList emails) and Clinics.deletedAt.isNull() }) { it[deletedAt] = now }
     for (row in Clinics.selectAll().where { Clinics.ownerEmail inList emails }.toList()) {
         val id = row[Clinics.id]
@@ -534,3 +567,6 @@ fun purgeClosedAccounts(db: Database, now: Long = System.currentTimeMillis()): I
     Members.deleteWhere { Members.email inList emails } // its places in other clinics; its own clinics' teams stay
     Users.deleteWhere { Users.email inList emails }
 }
+
+/** Who the access log names for what [purgeClosedAccounts] does on its own, like a restore's `system`. */
+const val PURGED_BY = "system"

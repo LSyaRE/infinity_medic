@@ -56,6 +56,11 @@ class ClinicService(private val db: Database) {
     /** The clinic as the account sees it (with its role), or null if it can't: missing, deleted, or not its own or joined. */
     fun get(user: String, id: Long): Clinic? = transaction(db) { list(user).firstOrNull { it.id == id } }
 
+    /** Every clinic [owner] owns, deleted ones too, with its branches: what the account purge exports (R-33, C06). */
+    internal fun allOwnedBy(owner: String): List<Clinic> = transaction(db) {
+        withBranches(Clinics.selectAll().where { Clinics.ownerEmail eq owner }.orderBy(Clinics.id, SortOrder.ASC).map(::toClinic))
+    }
+
     fun ownerOf(id: Long): String? = transaction(db) {
         Clinics.selectAll().where { Clinics.id eq id }.singleOrNull()?.get(Clinics.ownerEmail)
     }
