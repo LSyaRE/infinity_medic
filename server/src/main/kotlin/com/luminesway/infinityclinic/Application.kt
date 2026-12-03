@@ -8,6 +8,8 @@ import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.MemberService
 import com.luminesway.infinityclinic.clinics.clinicRoutes
+import com.luminesway.infinityclinic.clinics.ExportService
+import com.luminesway.infinityclinic.clinics.exportRoutes
 import com.luminesway.infinityclinic.incidents.IncidentService
 import com.luminesway.infinityclinic.incidents.incidentRoutes
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -80,6 +82,7 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
         authRoutes(authService)
         clinicRoutes(ClinicService(db), PatientService(db), MemberService(db), ConsultationService(db))
         incidentRoutes(IncidentService(db), ClinicService(db), operatorToken)
+        exportRoutes(ExportService(db), ClinicService(db))
     }
 }
 

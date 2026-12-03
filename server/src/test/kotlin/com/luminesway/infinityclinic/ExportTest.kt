@@ -1,0 +1,161 @@
+package com.luminesway.infinityclinic
+
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.verifyAccessLog
+import com.luminesway.infinityclinic.auth.AuthResponse
+import com.luminesway.infinityclinic.auth.Credentials
+import com.luminesway.infinityclinic.clinics.Branch
+import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.ExportedClinic
+import com.luminesway.infinityclinic.clinics.ExportedPatient
+import com.luminesway.infinityclinic.clinics.ExportedPatientVersion
+import com.luminesway.infinityclinic.clinics.Member
+import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.clinics.StaffType
+import com.luminesway.infinityclinic.clinics.TerminateRequest
+import com.luminesway.infinityclinic.consultations.Consultation
+import com.luminesway.infinityclinic.consultations.Diagnosis
+import com.luminesway.infinityclinic.consultations.DiagnosisKind
+import com.luminesway.infinityclinic.patients.PatientSummary
+import com.luminesway.infinityclinic.patients.Sex
+import io.ktor.client.*
+import io.ktor.client.call.*
+import io.ktor.client.plugins.*
+import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.*
+import io.ktor.server.testing.*
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.util.zip.ZipInputStream
+import kotlin.test.*
+
+/** R-33: the administrator exports everything, and only an exported clinic can be terminated (erased). */
+class ExportTest {
+    private suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
+        val client = createClient { install(ContentNegotiation) { json() } }
+        val token = client.post("/auth/register") {
+            contentType(ContentType.Application.Json)
+            setBody(Credentials(email, "secreto123"))
+        }.body<AuthResponse>().token
+        return createClient {
+            install(ContentNegotiation) { json() }
+            defaultRequest { bearerAuth(token) }
+        }
+    }
+
+    private fun unzip(bytes: ByteArray): Map<String, String> = buildMap {
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) put((zip.nextEntry ?: break).name, zip.readBytes().decodeToString())
+        }
+    }
+
+    private suspend fun HttpClient.terminate(clinicId: Long, name: String) = post("/clinics/$clinicId/terminate") {
+        contentType(ContentType.Application.Json)
+        setBody(TerminateRequest(name))
+    }
+
+    @Test
+    fun exportsEverythingAndTerminatesOnlyAfterAFreshExport() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        val centro = clinic.branches.single()
+        admin.post("/clinics/${clinic.id}/members") {
+            contentType(ContentType.Application.Json)
+            setBody(Member("medico@clinica.com", Role.WORKER, centro.id, staffType = StaffType.MEDICINA))
+        }
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = centro.id)
+        val luis = ana.copy(firstName = "Luis", document = "1700000002")
+        for (p in listOf(ana, luis)) admin.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(p) }
+        admin.put("/clinics/${clinic.id}/patients/1700000001") { contentType(ContentType.Application.Json); setBody(ana.copy(phone = "0991234567")) }
+        admin.delete("/clinics/${clinic.id}/patients/1700000002") // deleted patients are still the clinic's data
+        val url = "/clinics/${clinic.id}/patients/1700000001/consultations"
+        val original = admin.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(Consultation(reason = "Tos", diagnoses = listOf(Diagnosis("J06.9", "", DiagnosisKind.PRESUNTIVO))))
+        }.body<Consultation>()
+        admin.post(url) { contentType(ContentType.Application.Json); setBody(Consultation(reason = "Tos seca", replacesId = original.id)) }
+
+        // Only the administrator: a member and a stranger get 404, and can't terminate either.
+        for (other in listOf(signUp("medico@clinica.com"), signUp("otro@clinica.com"))) {
+            assertEquals(HttpStatusCode.NotFound, other.get("/clinics/${clinic.id}/export").status)
+            assertEquals(HttpStatusCode.NotFound, other.terminate(clinic.id, "Norte").status)
+        }
+        // Not exported yet.
+        assertEquals(HttpStatusCode.Conflict, admin.terminate(clinic.id, "Norte").status)
+
+        val response = admin.get("/clinics/${clinic.id}/export")
+        assertEquals(HttpStatusCode.OK, response.status)
+        // R-40: no name of the clinic or a patient in the file name.
+        val disposition = response.headers[HttpHeaders.ContentDisposition].orEmpty()
+        assertTrue(Regex("""infinity-clinic-export-\d{4}-\d{2}-\d{2}\.zip""").containsMatchIn(disposition), disposition)
+        val files = unzip(response.body<ByteArray>())
+        assertEquals(
+            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "versiones-pacientes.json", "consultas.json", "bitacora.json"),
+            files.keys,
+        )
+        val json = Json { ignoreUnknownKeys = true }
+        val exported = json.decodeFromString<ExportedClinic>(files.getValue("clinica.json"))
+        assertEquals("Norte", exported.clinic.name)
+        assertEquals("admin@clinica.com", exported.adminEmail)
+        assertEquals(listOf("Centro"), json.decodeFromString<List<Branch>>(files.getValue("sucursales.json")).map { it.name })
+        assertEquals(listOf("medico@clinica.com"), json.decodeFromString<List<Member>>(files.getValue("equipo.json")).map { it.email })
+        val patients = json.decodeFromString<List<ExportedPatient>>(files.getValue("pacientes.json"))
+        assertEquals(listOf("1700000001", "1700000002"), patients.map { it.patient.document })
+        assertEquals("0991234567", patients[0].patient.phone)
+        assertEquals(listOf(null, true), patients.map { p -> p.deletedAt?.let { it > 0 } })
+        val version = json.decodeFromString<List<ExportedPatientVersion>>(files.getValue("versiones-pacientes.json")).single()
+        assertEquals("admin@clinica.com", version.replacedBy)
+        assertNull(json.decodeFromJsonElement<PatientSummary>(version.data).phone) // the version before the edit
+        val consultations = json.decodeFromString<List<Consultation>>(files.getValue("consultas.json"))
+        assertEquals(listOf("Tos", "Tos seca"), consultations.map { it.reason })
+        assertEquals(consultations[1].id, consultations[0].replacedById)
+        assertEquals("J06.9", consultations[0].diagnoses.single().code)
+        val log = json.decodeFromString<AccessLog>(files.getValue("bitacora.json"))
+        assertTrue(log.intact)
+        assertTrue(AccessAction.CREATE in log.entries.map { it.action })
+        assertTrue(files.getValue("LEEME.txt").contains("consultas.json"))
+
+        // R-22: the export itself is logged, by whom.
+        val export = admin.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first()
+        assertEquals(AccessAction.EXPORT, export.action)
+        assertEquals("admin@clinica.com", export.email)
+
+        // A change after the export makes it stale again.
+        admin.put("/clinics/${clinic.id}/patients/1700000001") { contentType(ContentType.Application.Json); setBody(ana.copy(phone = "0990000000")) }
+        assertEquals(HttpStatusCode.Conflict, admin.terminate(clinic.id, "Norte").status)
+        admin.get("/clinics/${clinic.id}/export")
+        assertEquals(HttpStatusCode.BadRequest, admin.terminate(clinic.id, "Sur").status)
+
+        assertEquals(HttpStatusCode.OK, admin.terminate(clinic.id, "Norte").status)
+        assertEquals(emptyList(), admin.get("/clinics").body<List<Clinic>>())
+        // Erased for real: no row of it is left, and the access log is still whole.
+        transaction(db) {
+            for (table in listOf("clinics", "branches", "members", "patients", "patient_versions", "consultations", "consultation_diagnoses")) {
+                var count = -1
+                exec("SELECT count(*) FROM $table") { rs -> rs.next(); count = rs.getInt(1) }
+                assertEquals(0, count, table)
+            }
+        }
+        assertTrue(verifyAccessLog(db))
+    }
+
+    @Test
+    fun editingTheClinicAfterExportingNeedsAnotherExport() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        admin.get("/clinics/${clinic.id}/export")
+        admin.put("/clinics/${clinic.id}") { contentType(ContentType.Application.Json); setBody(clinic.copy(name = "Sur")) }
+        assertEquals(HttpStatusCode.Conflict, admin.terminate(clinic.id, "Sur").status)
+    }
+}

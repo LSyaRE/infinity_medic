@@ -49,20 +49,8 @@ class ConsultationService(private val db: Database) {
         val rows = Consultations.selectAll()
             .where { (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
             .orderBy(Consultations.attendedAt to SortOrder.ASC, Consultations.id to SortOrder.ASC).toList()
-        val diagnoses = ConsultationDiagnoses.selectAll()
-            .where { ConsultationDiagnoses.consultationId inList rows.map { it[Consultations.id] } }
-            .orderBy(ConsultationDiagnoses.position)
-            .groupBy({ it[ConsultationDiagnoses.consultationId] }) {
-                Diagnosis(
-                    it[ConsultationDiagnoses.code], it[ConsultationDiagnoses.description],
-                    DiagnosisKind.valueOf(it[ConsultationDiagnoses.kind]),
-                    it[ConsultationDiagnoses.system], it[ConsultationDiagnoses.version],
-                )
-            }
-        // R-12: "replaced" is derived from the correction pointing back, so the original row is never touched.
-        val replacedBy = rows.mapNotNull { r -> r[Consultations.replacesId]?.let { it to r[Consultations.id] } }.toMap()
         logAccess(by, clinicId, document, AccessAction.READ)
-        rows.map { toConsultation(it, diagnoses[it[Consultations.id]].orEmpty(), replacedBy[it[Consultations.id]]) }
+        toConsultations(rows)
     }
 
     /**
@@ -117,27 +105,48 @@ class ConsultationService(private val db: Database) {
         Patients.selectAll()
             .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
             .firstOrNull()?.get(Patients.clinicId)
-
-    private fun toConsultation(r: ResultRow, diagnoses: List<Diagnosis>, replacedById: Long?) = Consultation(
-        reason = r[Consultations.reason],
-        history = r[Consultations.history],
-        currentIllness = r[Consultations.currentIllness],
-        vitals = Json.decodeFromString(r[Consultations.vitals]),
-        exam = r[Consultations.exam],
-        diagnoses = diagnoses,
-        plan = r[Consultations.plan],
-        replacesId = r[Consultations.replacesId],
-        attendedAt = r[Consultations.attendedAt],
-        transcribedFromPaper = r[Consultations.transcribedFromPaper],
-        id = r[Consultations.id],
-        clinicId = r[Consultations.clinicId],
-        document = r[Consultations.document],
-        branchId = r[Consultations.branchId],
-        authorEmail = r[Consultations.authorEmail],
-        createdAt = r[Consultations.createdAt],
-        replacedById = replacedById,
-    )
 }
+
+/**
+ * [rows] of [Consultations] with their diagnoses, in the same order, each knowing which row corrects it. Every version
+ * of a corrected consultation must be among [rows] for [Consultation.replacedById] to be filled. Runs in the caller's
+ * transaction; also used by the clinic export (R-33).
+ */
+internal fun toConsultations(rows: List<ResultRow>): List<Consultation> {
+    val diagnoses = ConsultationDiagnoses.selectAll()
+        .where { ConsultationDiagnoses.consultationId inList rows.map { it[Consultations.id] } }
+        .orderBy(ConsultationDiagnoses.position)
+        .groupBy({ it[ConsultationDiagnoses.consultationId] }) {
+            Diagnosis(
+                it[ConsultationDiagnoses.code], it[ConsultationDiagnoses.description],
+                DiagnosisKind.valueOf(it[ConsultationDiagnoses.kind]),
+                it[ConsultationDiagnoses.system], it[ConsultationDiagnoses.version],
+            )
+        }
+    // R-12: "replaced" is derived from the correction pointing back, so the original row is never touched.
+    val replacedBy = rows.mapNotNull { r -> r[Consultations.replacesId]?.let { it to r[Consultations.id] } }.toMap()
+    return rows.map { toConsultation(it, diagnoses[it[Consultations.id]].orEmpty(), replacedBy[it[Consultations.id]]) }
+}
+
+private fun toConsultation(r: ResultRow, diagnoses: List<Diagnosis>, replacedById: Long?) = Consultation(
+    reason = r[Consultations.reason],
+    history = r[Consultations.history],
+    currentIllness = r[Consultations.currentIllness],
+    vitals = Json.decodeFromString(r[Consultations.vitals]),
+    exam = r[Consultations.exam],
+    diagnoses = diagnoses,
+    plan = r[Consultations.plan],
+    replacesId = r[Consultations.replacesId],
+    attendedAt = r[Consultations.attendedAt],
+    transcribedFromPaper = r[Consultations.transcribedFromPaper],
+    id = r[Consultations.id],
+    clinicId = r[Consultations.clinicId],
+    document = r[Consultations.document],
+    branchId = r[Consultations.branchId],
+    authorEmail = r[Consultations.authorEmail],
+    createdAt = r[Consultations.createdAt],
+    replacedById = replacedById,
+)
 
 /**
  * Mounted under /clinics/{id}, inside the authenticated routes; [scope] works as for the patient routes.

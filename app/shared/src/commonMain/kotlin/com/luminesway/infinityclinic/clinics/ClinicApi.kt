@@ -70,6 +70,23 @@ class ClinicApi(
         client.get("$baseUrl/clinics/$clinicId/access-log") { bearerAuth(token) }
     }
 
+    /** R-33: every record of the clinic as a ZIP (see the LEEME.txt inside). Administrator only; logged as EXPORT. */
+    suspend fun export(token: String, clinicId: Long): ApiResult<ByteArray> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/export") { bearerAuth(token) }
+    }
+
+    /**
+     * R-33: erases the clinic and all its data for good. [ApiResult.Conflict]: no export since its last change.
+     * [ApiResult.Rejected]: [clinicName] isn't its name. Answers with the clinic as it was.
+     */
+    suspend fun terminate(token: String, clinicId: Long, clinicName: String): ApiResult<Clinic> = apiCall {
+        client.post("$baseUrl/clinics/$clinicId/terminate") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(TerminateRequest(clinicName))
+        }
+    }
+
     suspend fun removeMember(token: String, clinicId: Long, email: String): ApiResult<Member> = apiCall {
         client.delete("$baseUrl/clinics/$clinicId/members/${email.encodeURLPathPart()}") { bearerAuth(token) }
     }

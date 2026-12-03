@@ -167,7 +167,7 @@ class PatientService(private val db: Database) {
         this[Patients.nameNeedsReview] = p.nameNeedsReview
     }
 
-    private fun toPatient(r: ResultRow) = PatientSummary(
+    internal fun toPatient(r: ResultRow) = PatientSummary(
         firstSurname = r[Patients.firstSurname],
         secondSurname = r[Patients.secondSurname],
         firstName = r[Patients.firstName],

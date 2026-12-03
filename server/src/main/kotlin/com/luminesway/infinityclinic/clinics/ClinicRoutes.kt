@@ -98,6 +98,7 @@ class ClinicService(private val db: Database) {
             it[taxId] = c.taxId
             it[phone] = c.phone
             it[email] = c.email
+            it[exportedAt] = null // R-33: an earlier export no longer has everything
         } == 1
         if (!updated) return@transaction null // not its own: members can't edit the clinic
         for (b in c.branches) {

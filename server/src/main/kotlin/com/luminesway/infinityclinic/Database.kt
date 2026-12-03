@@ -58,6 +58,8 @@ object Clinics : Table("clinics") {
     val createdAt = long("created_at")
     /** Soft delete: a deleted clinic disappears with its branches and patients, but its rows stay and can be restored. */
     val deletedAt = long("deleted_at").nullable()
+    /** R-33: when its administrator last downloaded the full export; an edit of the clinic clears it. Terminating needs it. */
+    val exportedAt = long("exported_at").nullable()
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -280,7 +282,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         addMissing(
             "clinics",
             "tax_id" to "VARCHAR(80) NULL", "phone" to "VARCHAR(80) NULL", "email" to "VARCHAR(320) NULL", "deleted_at" to "BIGINT NULL",
-            "former_owner_email" to "VARCHAR(320) NULL",
+            "former_owner_email" to "VARCHAR(320) NULL", "exported_at" to "BIGINT NULL",
         )
         addMissing("users", "deleted_at" to "BIGINT NULL")
         addMissing("users", "cedula" to "VARCHAR(10) NULL", "profession" to "VARCHAR(16) NULL", "specialty" to "VARCHAR(80) NULL")

@@ -1,0 +1,35 @@
+package com.luminesway.infinityclinic.clinics
+
+import com.luminesway.infinityclinic.patients.PatientSummary
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+
+/**
+ * R-33: body of `POST /clinics/{id}/terminate`, the clinic's name typed again to confirm that every copy of its data
+ * goes. The server accepts it only after an export newer than the clinic's last change.
+ */
+@Serializable
+data class TerminateRequest(val clinicName: String)
+
+/** R-33, like R-40: the export's file name carries only the date, nothing that identifies the clinic or its patients. */
+fun exportFileName(date: LocalDate): String = "infinity-clinic-export-$date.zip"
+
+// R-33: entries of the clinic export's JSON files (see the server's ExportService and the LEEME.txt it writes).
+
+/** clinica.json: the clinic as its administrator sees it (branches in their own file), with what [Clinic] leaves out. */
+@Serializable
+data class ExportedClinic(val clinic: Clinic, val adminEmail: String, val createdAt: Long, val exportedAt: Long)
+
+/** One entry of pacientes.json: the live version of a patient, deleted ones included ([deletedAt] set). */
+@Serializable
+data class ExportedPatient(val patient: PatientSummary, val version: Int, val createdAt: Long, val deletedAt: Long?)
+
+/**
+ * One entry of versiones-pacientes.json (R-12): a replaced version, as stored then ([data] is that day's
+ * [PatientSummary] JSON, kept as is so older shapes still read), with who replaced it and when (R-11).
+ */
+@Serializable
+data class ExportedPatientVersion(
+    val document: String, val version: Int, val replacedBy: String, val replacedAt: Long, val data: JsonElement,
+)

@@ -42,6 +42,7 @@ import com.luminesway.infinityclinic.clinics.TeamScreen
 import com.luminesway.infinityclinic.destinationsFor
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicApi
+import com.luminesway.infinityclinic.clinics.ClinicDangerZone
 import com.luminesway.infinityclinic.clinics.ClinicEditor
 import com.luminesway.infinityclinic.clinics.ClinicSwitcher
 import com.luminesway.infinityclinic.clinics.ClinicsList
@@ -78,6 +79,7 @@ fun MainScreen(
     onLogout: () -> Unit,
     onSessionExpired: () -> Unit,
     onDeleteClinic: (clinic: Clinic, onDeleted: () -> Unit) -> Unit = { _, _ -> },
+    onClinicTerminated: (Clinic) -> Unit = {},
     onAccountClosed: () -> Unit = onLogout,
 ) {
     val api = remember { PatientApi() }
@@ -391,6 +393,14 @@ fun MainScreen(
                                 onSave = { saveClinic(draft, it) },
                                 onDirtyChange = { clinicDirty = it },
                                 saveRequests = clinicSaveRequests,
+                                footer = {
+                                    // R-33: only the administrator exports or ends a saved clinic.
+                                    if (draft.id != 0L && draft.isAdmin) ClinicDangerZone(
+                                        session, draft, notify = { scope.launch { notify(it) } },
+                                        onTerminated = { clinicDraft = null; onClinicTerminated(draft) },
+                                        onSessionExpired = ::sessionExpired,
+                                    )
+                                },
                             )
                         }
                     } else {

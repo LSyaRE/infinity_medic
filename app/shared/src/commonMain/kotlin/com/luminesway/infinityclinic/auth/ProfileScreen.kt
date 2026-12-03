@@ -23,6 +23,7 @@ import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.clinics.*
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.PasswordField
+import com.luminesway.infinityclinic.ui.SettingRow
 import demo1.app.shared.generated.resources.*
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
@@ -317,29 +318,6 @@ private val Profession.label: StringResource get() = when (this) {
 
 private fun placeLine(clinic: Clinic): String =
     listOfNotNull(clinic.branches.firstOrNull { it.id == clinic.myBranchId }?.name, clinic.name).joinToString(" · ")
-
-/** A labelled line of the security/account sections: what it is and what it does, its control at the end. */
-@Composable
-private fun SettingRow(
-    label: StringResource,
-    hint: StringResource,
-    value: String? = null,
-    destructive: Boolean = false,
-    action: @Composable () -> Unit,
-) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(label), style = MaterialTheme.typography.bodyLarge,
-                color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            )
-            if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(16.dp))
-        action()
-    }
-}
 
 /**
  * Current password, then the new one twice. The current one proves it's them (an unattended session can't lock

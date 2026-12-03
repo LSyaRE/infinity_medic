@@ -50,7 +50,8 @@ state title → `bodyMedium` supporting text.
 - **Shared components (`ui/`):** `LoadingButton` (filled button; a spinner in the label's place while it waits,
   disabled meanwhile), `ConfirmDialog` (yes/no before delete, remove or discard; confirm in `error`, "Cancelar" or
   "Seguir editando" beside it), `PasswordField` (masked, full width, password keyboard; an eye button shows or hides each field on its own),
-  `DiagnosisPicker` (CIE‑10 search field by code or words, up to 8 matches below it; the only way to enter a diagnosis, R-13). Use these instead of
+  `DiagnosisPicker` (CIE‑10 search field by code or words, up to 8 matches below it; the only way to enter a diagnosis, R-13),
+  `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of
   guidance. No dead sentences. Inicio shows "Aún no has seleccionado un paciente" until a patient is picked;
