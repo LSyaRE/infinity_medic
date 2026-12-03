@@ -9,9 +9,13 @@ import com.luminesway.infinityclinic.patients.MAX_NAME_PART
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.cleanName
 import com.luminesway.infinityclinic.patients.validateNewPatient
+import com.luminesway.infinityclinic.patients.patientSteps
+import com.luminesway.infinityclinic.clinics.StaffType
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class NewPatientTest {
     private val today = LocalDate(2026, 12, 2)
@@ -82,4 +86,19 @@ class NewPatientTest {
 
     @Test
     fun cleansNames() = assertEquals("Ana Torres Vega", cleanName("  Ana   Torres  Vega "))
+
+    @Test
+    fun receptionNeverGetsTheHealthStepWhenCreatingOrEditing() {
+        // R-21: the form (new or edit) has no health step for staff outside the health chain, the reception's case.
+        val showClinical = StaffType.RECEPCION.seesClinical
+        for (withRepresentative in listOf(false, true)) {
+            assertFalse(NewPatientStep.HEALTH in patientSteps(showClinical, withRepresentative))
+            assertTrue(NewPatientStep.HEALTH in patientSteps(StaffType.MEDICINA.seesClinical, withRepresentative))
+        }
+        // R-06: the representative step only when the patient needs one.
+        assertEquals(
+            listOf(NewPatientStep.IDENTITY, NewPatientStep.REPRESENTATIVE, NewPatientStep.CONTACT, NewPatientStep.EMERGENCY),
+            patientSteps(showClinical, withRepresentative = true),
+        )
+    }
 }

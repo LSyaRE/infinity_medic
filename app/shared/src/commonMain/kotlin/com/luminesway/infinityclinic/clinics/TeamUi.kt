@@ -120,6 +120,8 @@ fun TeamScreen(
     var loadFailed by remember(clinic.id) { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
     var removing by remember { mutableStateOf<Member?>(null) }
+    var editing by remember { mutableStateOf<Member?>(null) }
+    var savingMember by remember { mutableStateOf(false) }
     suspend fun notify(text: String, action: String? = null): SnackbarResult {
         snackbar.currentSnackbarData?.dismiss()
         return snackbar.showSnackbar(text, actionLabel = action, withDismissAction = true)
@@ -187,13 +189,36 @@ fun TeamScreen(
                     branches.forEach { branch ->
                         // Heads first, then workers, each in the order they were added.
                         val people = list.filter { it.branchId == branch.id }.sortedBy { it.role != Role.BRANCH_HEAD }
-                        BranchTeam(branch, people, session.email, canRemove = { clinic.canManage(it.role, it.branchId) }) { removing = it }
+                        BranchTeam(
+                            branch, people, session.email, canManage = { clinic.canManage(it.role, it.branchId) },
+                            onEdit = { editing = it }, onRemove = { removing = it },
+                        )
                     }
                 }
             }
             if (clinic.isAdmin) {
                 Spacer(Modifier.height(40.dp))
                 AccessLogSection(session, clinic, onSessionExpired)
+            }
+        }
+    }
+
+    editing?.let { member ->
+        EditMemberDialog(member, clinic, branches, saving = savingMember, onDismiss = { editing = null }) { edited ->
+            savingMember = true
+            scope.launch {
+                val result = api.updateMember(session.token, clinic.id, edited)
+                savingMember = false
+                // On failure the dialog stays open with the choices made, so the user can retry.
+                when (result) {
+                    is ApiResult.Ok -> {
+                        editing = null
+                        members = members?.map { if (it.email == member.email) result.value else it }
+                        notify(getString(Res.string.team_updated, member.email))
+                    }
+                    ApiResult.SessionExpired -> { editing = null; onSessionExpired() }
+                    else -> notify(getString(Res.string.team_update_failed))
+                }
             }
         }
     }
@@ -313,9 +338,65 @@ internal fun ChoiceRow(label: StringResource, chips: @Composable FlowRowScope.()
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), content = chips)
 }
 
+/**
+ * Changes a team member's staff type (R-21: it decides who sees clinical data) and, for the administrator, their role
+ * and branch, as in [AddMemberForm]. The e-mail can't change: that is someone else, removed and added instead.
+ * [onSave] gets the edited member; the caller closes the dialog once the server confirms.
+ */
+@Composable
+private fun EditMemberDialog(
+    member: Member,
+    clinic: Clinic,
+    branches: List<Branch>,
+    saving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (Member) -> Unit,
+) {
+    var role by remember { mutableStateOf(member.role) }
+    var branchId by remember { mutableStateOf(member.branchId) }
+    var staffType by remember { mutableStateOf(member.staffType) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.team_edit_title, member.name ?: member.email)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (clinic.isAdmin) {
+                    ChoiceRow(Res.string.team_role) {
+                        listOf(Role.WORKER, Role.BRANCH_HEAD).forEach { value ->
+                            FilterChip(selected = role == value, onClick = { role = value }, label = { Text(stringResource(value.label)) })
+                        }
+                    }
+                    if (branches.size > 1) {
+                        ChoiceRow(Res.string.team_branch) {
+                            branches.forEach { branch ->
+                                FilterChip(selected = branchId == branch.id, onClick = { branchId = branch.id }, label = { Text(branch.name) })
+                            }
+                        }
+                    }
+                }
+                StaffTypeChips(staffType, { staffType = it }, Res.string.team_staff_type)
+            }
+        },
+        confirmButton = {
+            LoadingButton(
+                stringResource(Res.string.action_save_changes), loading = saving,
+                onClick = { onSave(member.copy(role = role, branchId = branchId, staffType = staffType)) },
+            )
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
+    )
+}
+
 /** A branch's people under its name, in one outlined list, like the branches in Clínicas. */
 @Composable
-private fun BranchTeam(branch: Branch, people: List<Member>, me: String, canRemove: (Member) -> Boolean, onRemove: (Member) -> Unit) {
+private fun BranchTeam(
+    branch: Branch,
+    people: List<Member>,
+    me: String,
+    canManage: (Member) -> Boolean,
+    onEdit: (Member) -> Unit,
+    onRemove: (Member) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -354,8 +435,10 @@ private fun BranchTeam(branch: Branch, people: List<Member>, me: String, canRemo
                             Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
                         OverflowMenu(
-                            if (member.email != me && canRemove(member)) listOf(MenuAction(Res.string.team_remove, destructive = true) { onRemove(member) })
-                            else emptyList(),
+                            if (member.email != me && canManage(member)) listOf(
+                                MenuAction(Res.string.action_edit) { onEdit(member) },
+                                MenuAction(Res.string.team_remove, destructive = true) { onRemove(member) },
+                            ) else emptyList(),
                         )
                     }
                 }

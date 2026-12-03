@@ -86,6 +86,45 @@ class PatientVersionsTest {
         assertEquals(listOf("recepcion@clinica.com", "medico@clinica.com"), reads.map { it.email })
     }
 
+    /** C01: what the edit form sends (all its steps but health, from reception) leaves the previous version behind. */
+    @Test
+    fun editingAPatientFromReceptionKeepsThePreviousVersionAndTheClinicalData() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        admin.post("/clinics/${clinic.id}/members") {
+            contentType(ContentType.Application.Json)
+            setBody(Member("recepcion@clinica.com", Role.WORKER, clinic.branches.single().id, staffType = StaffType.RECEPCION))
+        }
+        val path = "/clinics/${clinic.id}/patients/1700000001"
+        admin.post("/clinics/${clinic.id}/patients") {
+            contentType(ContentType.Application.Json)
+            setBody(PatientSummary(
+                firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1),
+                sex = Sex.FEMALE, phone = "0991111111", allergies = "Penicilina", branchId = clinic.branches.single().id,
+            ))
+        }
+        val reception = signUp("recepcion@clinica.com")
+        val seen = reception.get(path).body<PatientSummary>()
+        val edited = seen.copy(
+            secondSurname = "Pérez", phone = "0992222222", address = "Av. 2", emergencyName = "Luis Torres",
+            emergencyRelation = "Hermano", emergencyPhone = "0993333333",
+        )
+        assertEquals(HttpStatusCode.OK, reception.put(path) { contentType(ContentType.Application.Json); setBody(edited) }.status)
+
+        val versions = admin.get("$path/versions").body<List<PatientVersion>>()
+        val previous = versions.single()
+        assertEquals(1 to "recepcion@clinica.com", previous.version to previous.replacedBy)
+        assertEquals(Triple("0991111111", null, null), Triple(previous.data.phone, previous.data.secondSurname, previous.data.emergencyName))
+        val now = admin.get(path).body<PatientSummary>()
+        assertEquals(Triple("0992222222", "Pérez", "Luis Torres"), Triple(now.phone, now.secondSurname, now.emergencyName))
+        assertEquals("Penicilina", now.allergies) // R-21: the step reception didn't see stays as it was
+    }
+
     @Test
     fun versionsFromBeforeTheNameSplitAndTheClinicalSplitStillRead() = testApplication {
         val db = testDatabase()

@@ -54,6 +54,15 @@ class MemberService(private val db: Database) {
         } == 1
     }
 
+    /** Changes a live member's role, branch and staff type (R-21); the e-mail stays. False if there is no such member. */
+    fun update(clinicId: Long, m: Member): Boolean = transaction(db) {
+        Members.update({ (Members.clinicId eq clinicId) and (Members.email eq m.email) and Members.deletedAt.isNull() }) {
+            it[role] = m.role.name
+            it[branchId] = m.branchId
+            it[staffType] = m.staffType.name
+        } == 1
+    }
+
     fun find(clinicId: Long, email: String): Member? = list(clinicId).firstOrNull { it.email == email }
 
     /** Soft: they lose access at once; the row stays (see [Members.deletedAt]). */
@@ -77,7 +86,7 @@ class MemberService(private val db: Database) {
 
 /**
  * /clinics/{id}/members. The administrator sees and manages everyone; a branch head the people of their branch
- * (adding and removing only its workers); a worker gets 403. [access] gives the clinic as the caller sees it, or null (404).
+ * (adding, editing and removing only its workers); a worker gets 403. [access] gives the clinic as the caller sees it, or null (404).
  */
 fun Route.memberRoutes(service: MemberService, clinics: ClinicService, access: (ApplicationCall) -> Clinic?) {
     route("/members") {
@@ -98,6 +107,19 @@ fun Route.memberRoutes(service: MemberService, clinics: ClinicService, access: (
                 !service.add(clinic.id, member) -> call.respond(HttpStatusCode.Conflict, listOf(MemberError.ALREADY_MEMBER.name))
                 else -> call.respond(HttpStatusCode.Created, service.find(clinic.id, member.email)!!)
             }
+        }
+        // Someone the caller can't manage answers 404, as on delete; the new role and branch must be manageable too.
+        put("/{email}") {
+            val clinic = access(call) ?: return@put call.respond(HttpStatusCode.NotFound)
+            val email = normalizeEmail(call.parameters["email"].orEmpty())
+            service.find(clinic.id, email)?.takeIf { clinic.canManage(it.role, it.branchId) }
+                ?: return@put call.respond(HttpStatusCode.NotFound)
+            val member = call.receive<Member>().copy(email = email)
+            if (MemberError.NOT_ALLOWED in member.validate(clinic)) {
+                return@put call.respond(HttpStatusCode.Forbidden, listOf(MemberError.NOT_ALLOWED.name))
+            }
+            service.update(clinic.id, member)
+            call.respond(service.find(clinic.id, email)!!)
         }
         delete("/{email}") {
             val clinic = access(call) ?: return@delete call.respond(HttpStatusCode.NotFound)

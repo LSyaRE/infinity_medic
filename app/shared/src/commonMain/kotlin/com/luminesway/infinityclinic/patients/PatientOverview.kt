@@ -35,7 +35,7 @@ enum class PatientSection(val title: StringResource, val description: StringReso
 /**
  * Selected patient: identity header plus one button per record section.
  * Without [showClinical] (R-21: reception and administration) the clinical sections aren't offered.
- * [onDownloadPdf] (R-40), [onExport] (R-41), [onToggleCatastrophic], [onEraseContact] and [onDelete] go in the ⋮
+ * [onEdit], [onDownloadPdf] (R-40), [onExport] (R-41), [onToggleCatastrophic], [onEraseContact] and [onDelete] go in the ⋮
  * menu; null leaves the option out.
  *
  * R-08: a catastrophic patient is headed by document ([PatientSummary.displayLabel]); the name only shows once
@@ -45,6 +45,8 @@ enum class PatientSection(val title: StringResource, val description: StringReso
  * @param onToggleCatastrophic marks or unmarks the catastrophic disease; null for staff outside the health chain (R-21).
  * @param onEraseContact the «Data erasure request» option (R-32), called before any confirmation; null for all but the administrator.
  * @param onShowVersions opens the change history (R-12, [PatientVersionsDialog]) from the ⋮ menu.
+ * @param onEdit the «Edit» option, which opens [NewPatientDialog] on this patient; null where the patient can't be
+ * edited from here (a sharing clinic's).
  */
 @Composable
 fun PatientOverview(
@@ -60,10 +62,11 @@ fun PatientOverview(
     onToggleCatastrophic: (() -> Unit)? = null,
     onEraseContact: (() -> Unit)? = null,
     onShowVersions: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        PatientHeader(patient, onClose, onDelete, onExport, onDownloadPdf, nameShown, onShowName, onToggleCatastrophic, onEraseContact, onShowVersions)
+        PatientHeader(patient, onClose, onDelete, onExport, onDownloadPdf, nameShown, onShowName, onToggleCatastrophic, onEraseContact, onShowVersions, onEdit)
         Spacer(Modifier.height(24.dp))
         BoxWithConstraints {
             val columns = when {
@@ -97,6 +100,7 @@ private fun PatientHeader(
     onToggleCatastrophic: (() -> Unit)?,
     onEraseContact: (() -> Unit)?,
     onShowVersions: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -151,6 +155,7 @@ private fun PatientHeader(
         }
         OverflowMenu(
             listOfNotNull(
+                onEdit?.let { MenuAction(Res.string.action_edit, onClick = it) },
                 onDownloadPdf?.let { MenuAction(Res.string.patient_download_pdf, onClick = it) },
                 onExport?.let { MenuAction(Res.string.patient_export, onClick = it) },
                 onShowVersions?.let { MenuAction(Res.string.patient_versions, onClick = it) },

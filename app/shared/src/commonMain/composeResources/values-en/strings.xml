@@ -273,6 +273,12 @@
     <string name="team_remove_body">They’ll no longer see “%1$s” or its patients. The patients they registered stay in the clinic.</string>
     <string name="team_removed">%1$s was removed.</string>
     <string name="team_remove_failed">Couldn’t remove them. Check the connection and try again.</string>
+    <string name="team_edit_title">Edit %1$s</string>
+    <string name="team_updated">%1$s was updated.</string>
+    <string name="team_update_failed">Couldn’t save. Check the connection and try again.</string>
+    <string name="action_save_changes">Save changes</string>
+    <string name="patient_edit_title">Edit patient</string>
+    <string name="patient_updated">“%1$s” updated.</string>
     <string name="team_load_failed">The team couldn’t be loaded.</string>
     <string name="team_no_branches_title">Add a branch first</string>
     <string name="team_no_branches_body">The team works in branches: each person belongs to one. Add them when editing the clinic.</string>

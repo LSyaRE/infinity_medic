@@ -75,6 +75,15 @@ internal fun LocalDate.display(): String =
 private fun String.orNull(): String? = trim().ifEmpty { null }
 
 /**
+ * The form's steps, in order. R-21: without [showClinical] (reception, administration) there is no health step.
+ * R-06: the representative step only when [withRepresentative] (see [needsRepresentative]).
+ */
+internal fun patientSteps(showClinical: Boolean, withRepresentative: Boolean): List<NewPatientStep> =
+    NewPatientStep.entries.filter {
+        (showClinical || it != NewPatientStep.HEALTH) && (withRepresentative || it != NewPatientStep.REPRESENTATIVE)
+    }
+
+/**
  * New patient form in a modal, one short step at a time. UI only: the caller decides where the patient goes.
  * Only identification is required; the other steps can be passed with "Siguiente" and filled in later.
  * The caller closes it once the server confirms; while [saving], the save button is disabled.
@@ -85,6 +94,13 @@ private fun String.orNull(): String? = trim().ifEmpty { null }
  * R-02: the document comes with its type, cédula by default; a cédula is checked with its check digit.
  * R-06: a minor, or a patient marked legally incapable, gets a step for the legal representative, all of it required.
  * Without [showClinical] (R-21: reception and administration) the health step is left out; the server rejects it anyway.
+ *
+ * With [editing], the same steps edit that patient, prefilled: the document and branch stay (the server keeps them),
+ * the representative is required under the same rule as on creation (R-06), and the server keeps the version it
+ * replaces in the change history (R-12, R-11). Pass no [branches] and no [existingDocuments] then.
+ *
+ * @param editing the patient to edit, as the caller sees it (already without clinical data for staff outside the
+ * health chain); null registers a new one.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -97,33 +113,36 @@ fun NewPatientDialog(
     branches: List<Branch> = emptyList(),
     initialBranchId: Long? = null,
     showClinical: Boolean = true,
+    editing: PatientSummary? = null,
 ) {
+    val p = editing
     var step by remember { mutableStateOf(NewPatientStep.IDENTITY) }
-    var firstSurname by remember { mutableStateOf(initialName) }
-    var secondSurname by remember { mutableStateOf("") }
-    var firstName by remember { mutableStateOf("") }
-    var middleName by remember { mutableStateOf("") }
-    var document by remember { mutableStateOf("") }
-    var documentType by remember { mutableStateOf(DocumentType.CEDULA) }
-    var birthDate by remember { mutableStateOf<LocalDate?>(null) }
-    var sex by remember { mutableStateOf<Sex?>(null) }
-    var phone by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var emergencyName by remember { mutableStateOf("") }
-    var emergencyRelation by remember { mutableStateOf("") }
-    var emergencyPhone by remember { mutableStateOf("") }
-    var bloodType by remember { mutableStateOf<String?>(null) }
-    var allergies by remember { mutableStateOf("") }
-    var conditions by remember { mutableStateOf("") }
-    var medications by remember { mutableStateOf("") }
-    var branchId by remember { mutableStateOf(initialBranchId) }
-    var legallyIncapable by remember { mutableStateOf(false) }
-    var catastrophic by remember { mutableStateOf(false) }
-    var representativeName by remember { mutableStateOf("") }
-    var representativeDocument by remember { mutableStateOf("") }
-    var representativeRelation by remember { mutableStateOf("") }
-    var representativePhone by remember { mutableStateOf("") }
+    var firstSurname by remember { mutableStateOf(p?.firstSurname ?: initialName) }
+    var secondSurname by remember { mutableStateOf(p?.secondSurname.orEmpty()) }
+    var firstName by remember { mutableStateOf(p?.firstName.orEmpty()) }
+    var middleName by remember { mutableStateOf(p?.middleName.orEmpty()) }
+    var document by remember { mutableStateOf(p?.document.orEmpty()) }
+    // R-02: a record from before document types has none; editing asks for it instead of assuming a cédula.
+    var documentType by remember { mutableStateOf(if (p == null) DocumentType.CEDULA else p.documentType) }
+    var birthDate by remember { mutableStateOf(p?.birthDate) }
+    var sex by remember { mutableStateOf(p?.sex) }
+    var phone by remember { mutableStateOf(p?.phone.orEmpty()) }
+    var email by remember { mutableStateOf(p?.email.orEmpty()) }
+    var address by remember { mutableStateOf(p?.address.orEmpty()) }
+    var emergencyName by remember { mutableStateOf(p?.emergencyName.orEmpty()) }
+    var emergencyRelation by remember { mutableStateOf(p?.emergencyRelation.orEmpty()) }
+    var emergencyPhone by remember { mutableStateOf(p?.emergencyPhone.orEmpty()) }
+    var bloodType by remember { mutableStateOf(p?.bloodType) }
+    var allergies by remember { mutableStateOf(p?.allergies.orEmpty()) }
+    var conditions by remember { mutableStateOf(p?.conditions.orEmpty()) }
+    var medications by remember { mutableStateOf(p?.medications.orEmpty()) }
+    var branchId by remember { mutableStateOf(p?.branchId ?: initialBranchId) }
+    var legallyIncapable by remember { mutableStateOf(p?.legallyIncapable ?: false) }
+    var catastrophic by remember { mutableStateOf(p?.catastrophic ?: false) }
+    var representativeName by remember { mutableStateOf(p?.representativeName.orEmpty()) }
+    var representativeDocument by remember { mutableStateOf(p?.representativeDocument.orEmpty()) }
+    var representativeRelation by remember { mutableStateOf(p?.representativeRelation.orEmpty()) }
+    var representativePhone by remember { mutableStateOf(p?.representativePhone.orEmpty()) }
     // A step shows its errors only after the user tried to leave it, then they update live while fixing.
     var attempted by remember { mutableStateOf(emptySet<NewPatientStep>()) }
     var pickingDate by remember { mutableStateOf(false) }
@@ -140,9 +159,7 @@ fun NewPatientDialog(
     )
     fun errorOf(vararg kinds: PatientError) = kinds.firstOrNull { it in errors && it.step in attempted }?.message
 
-    val steps = NewPatientStep.entries.filter {
-        (showClinical || it != NewPatientStep.HEALTH) && (withRepresentative || it != NewPatientStep.REPRESENTATIVE)
-    }
+    val steps = patientSteps(showClinical, withRepresentative)
     val index = steps.indexOf(step)
     val isLast = step == steps.last()
     val next: () -> Unit = next@{
@@ -152,8 +169,10 @@ fun NewPatientDialog(
         when {
             errors.any { it.step == step } -> Unit // stay and show this step's errors
             !isLast -> step = steps[index + 1]
+            // Editing keeps what the form doesn't show (clinic, branch name...); a reviewed name no longer needs review (R-01).
             errors.isEmpty() && date != null -> onSave(
-                PatientSummary(
+                (p ?: PatientSummary("", "", "", date)).copy(
+                    nameNeedsReview = false,
                     firstSurname = cleanName(firstSurname),
                     secondSurname = cleanName(secondSurname).ifEmpty { null },
                     firstName = cleanName(firstName),
@@ -186,11 +205,14 @@ fun NewPatientDialog(
         }
     }
 
-    // Cancel / Esc with something typed asks first: re-typing a patient is the costly mistake here.
-    val dirty = firstSurname != initialName || document.isNotEmpty() || birthDate != null || sex != null ||
-        listOf(secondSurname, firstName, middleName, phone, email, address, emergencyName, emergencyRelation, emergencyPhone, allergies, conditions, medications,
-            representativeName, representativeDocument, representativeRelation, representativePhone)
-            .any { it.isNotEmpty() } || bloodType != null || legallyIncapable || catastrophic
+    // Cancel / Esc with something changed asks first: re-typing a patient is the costly mistake here.
+    val fields = listOf(
+        firstSurname, secondSurname, firstName, middleName, document, documentType, birthDate, sex, phone, email, address,
+        emergencyName, emergencyRelation, emergencyPhone, bloodType, allergies, conditions, medications, branchId,
+        legallyIncapable, catastrophic, representativeName, representativeDocument, representativeRelation, representativePhone,
+    )
+    val initialFields = remember { fields }
+    val dirty = fields != initialFields
     var confirmDiscard by remember { mutableStateOf(false) }
     val cancel: () -> Unit = { if (dirty) confirmDiscard = true else onDismiss() }
 
@@ -199,12 +221,12 @@ fun NewPatientDialog(
     LaunchedEffect(step) { runCatching { firstField.requestFocus() } }
 
     StepDialog(
-        title = stringResource(Res.string.patients_create),
+        title = stringResource(if (p == null) Res.string.patients_create else Res.string.patient_edit_title),
         step = index,
         stepCount = steps.size,
         stepTitle = stringResource(step.title),
         stepHint = stringResource(step.hint),
-        saveLabel = stringResource(Res.string.new_patient_save),
+        saveLabel = stringResource(if (p == null) Res.string.new_patient_save else Res.string.action_save_changes),
         saving = saving,
         onCancel = cancel,
         onBack = { step = steps[index - 1] },
@@ -239,6 +261,7 @@ fun NewPatientDialog(
                 FormField(
                     document, { document = it }, stringResource(Res.string.new_patient_document),
                     error = errorOf(PatientError.DOCUMENT_REQUIRED, PatientError.DOCUMENT_INVALID, PatientError.DOCUMENT_TAKEN),
+                    readOnly = p != null, // the record's number (R-03): a wrong one is a new patient, not an edit
                 )
                 // Read-only: the date comes from the picker, so it is always a real date.
                 val dateClicks = remember { MutableInteractionSource() }
@@ -360,7 +383,7 @@ fun NewPatientDialog(
 
     if (confirmDiscard) {
         ConfirmDialog(
-            title = stringResource(Res.string.discard_patient_title),
+            title = stringResource(if (p == null) Res.string.discard_patient_title else Res.string.discard_clinic_title),
             body = stringResource(Res.string.discard_patient_body),
             confirmLabel = stringResource(Res.string.action_discard),
             dismissLabel = stringResource(Res.string.action_keep_editing),

@@ -55,6 +55,15 @@ class ClinicApi(
         }
     }
 
+    /** Changes [member]'s role, branch and staff type (R-21); its e-mail picks who. [ApiResult.Rejected]: not the caller's to give. */
+    suspend fun updateMember(token: String, clinicId: Long, member: Member): ApiResult<Member> = apiCall {
+        client.put("$baseUrl/clinics/$clinicId/members/${member.email.encodeURLPathPart()}") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(member)
+        }
+    }
+
     /** R-25: breach notices for the clinic not yet acknowledged. Administrators only ([ApiResult.Rejected] otherwise). */
     suspend fun incidents(token: String, clinicId: Long): ApiResult<List<Incident>> = apiCall {
         client.get("$baseUrl/clinics/$clinicId/incidents") { bearerAuth(token) }

@@ -255,6 +255,35 @@ class PatientTest {
         assertEquals(emptyList(), head.clinics())
     }
 
+    /** C01: a member's staff type (R-21), role and branch change; only within what the caller may manage. */
+    @Test
+    fun aMemberIsEditedWithinWhatTheCallerManages() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.newClinic(
+            Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"), Branch(name = "Valle", address = "Av. 2"))),
+        ).body<Clinic>()
+        val (centro, valle) = clinic.branches
+        val members = "/clinics/${clinic.id}/members"
+        admin.send(HttpMethod.Post, members, Member("jefe@clinica.com", Role.BRANCH_HEAD, centro.id, staffType = StaffType.MEDICINA))
+        admin.send(HttpMethod.Post, members, Member("ana@clinica.com", Role.WORKER, centro.id, staffType = StaffType.RECEPCION))
+        admin.send(HttpMethod.Post, members, Member("lejos@clinica.com", Role.WORKER, valle.id, staffType = StaffType.RECEPCION))
+
+        // R-21: reception becomes nursing, so she now sees clinical data.
+        val head = signUp("jefe@clinica.com")
+        val ana = head.send(HttpMethod.Put, "$members/ana@clinica.com", Member("ana@clinica.com", Role.WORKER, centro.id, staffType = StaffType.ENFERMERIA))
+        assertEquals(StaffType.ENFERMERIA, ana.body<Member>().staffType)
+        assertEquals(StaffType.ENFERMERIA, signUp("ana@clinica.com").clinics().single().myStaffType)
+        // A head can't promote, move to another branch, or touch someone outside their branch.
+        assertEquals(HttpStatusCode.Forbidden, head.send(HttpMethod.Put, "$members/ana@clinica.com", Member("ana@clinica.com", Role.BRANCH_HEAD, centro.id)).status)
+        assertEquals(HttpStatusCode.Forbidden, head.send(HttpMethod.Put, "$members/ana@clinica.com", Member("ana@clinica.com", Role.WORKER, valle.id)).status)
+        assertEquals(HttpStatusCode.NotFound, head.send(HttpMethod.Put, "$members/lejos@clinica.com", Member("lejos@clinica.com", Role.WORKER, valle.id)).status)
+        // The administrator moves and promotes; the e-mail in the path decides who, whatever the body says.
+        val moved = admin.send(HttpMethod.Put, "$members/lejos@clinica.com", Member("otro@clinica.com", Role.BRANCH_HEAD, centro.id, staffType = StaffType.MEDICINA))
+        assertEquals(Triple("lejos@clinica.com", Role.BRANCH_HEAD, centro.id), moved.body<Member>().let { Triple(it.email, it.role, it.branchId) })
+        assertEquals(HttpStatusCode.NotFound, admin.send(HttpMethod.Put, "$members/nadie@clinica.com", Member("nadie@clinica.com", Role.WORKER, centro.id)).status)
+    }
+
     @Test
     fun receptionSeesOnlyIdentificationWhileTheHealthChainSeesClinicalData() = testApplication {
         application { module(testDatabase()) }
