@@ -59,7 +59,7 @@ data class ConsentProcedure(
  *
  * Who signs (AM 5316, §2): the patient, or for a minor or someone legally incapable their legal representative (R-06).
  * The server copies the representative from the patient's record when the consent is taken ([representativeName]…),
- * so it reads the same after the record changes. In a refusal the patient may refuse to sign ([refusedToSign]): then a
+ * so it reads the same after the record changes; a desktop sync carries that copy to the other server, which keeps it. In a refusal the patient may refuse to sign ([refusedToSign]): then a
  * witness from outside the establishment signs ([witnessName], [witnessDocument]).
  * R-11: [authorEmail], [authorName] (the professional, as their profile said then) and [createdAt] are the server's.
  * The fingerprint of a signer who can't write is biometric data (LOPDP art. 4): it stays on the scanned paper

@@ -45,6 +45,9 @@ import java.util.Base64
  * only reads and inserts; revoking is adding a [ConsentStatus.REVOCADO] record with [Consent.replacesId], and the
  * signed scan is added once.
  */
+/** The [Consents] representative columns' sizes: name, document, relation, phone. */
+private val REPRESENTATIVE_LENGTHS = listOf(200, 32, 80, 40)
+
 class ConsentService(private val db: Database) {
     private val patients = PatientService(db)
 
@@ -77,7 +80,7 @@ class ConsentService(private val db: Database) {
      * Records [c] for a live patient among [clinicIds] as [by]. AM 5316: a minor or legally incapable patient consents
      * through the representative on their record (R-06), copied into the consent; without one it is refused. Logs a
      * CREATE (R-22). [syncedAt]: the original time of [by]'s own consent brought by a desktop sync ([syncedCreatedAt]),
-     * kept with its [Consent.issuer] copy instead of now and the profile now.
+     * kept with its [Consent.issuer] and representative copies instead of now, the profile now and the record now.
      */
     fun create(clinicIds: List<Long>, document: String, c: Consent, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
@@ -88,7 +91,12 @@ class ConsentService(private val db: Database) {
             patients.patientRows.selectAll().where { (Patients.clinicId eq clinicId) and (Patients.document eq document) }.single(),
         )
         val today = today()
-        val errors = c.validate(patient.missingRepresentative(today))
+        // R-06, R-11: a synced consent brings the representative copied where it was taken, checked there and then;
+        // it is kept as it came, like its issuer, not taken again from this server's record of the patient.
+        val synced = syncedAt != null
+        val sentRepresentative = listOf(c.representativeName, c.representativeDocument, c.representativeRelation, c.representativePhone)
+        val errors = c.validate(!synced && patient.missingRepresentative(today)) +
+            if (synced && sentRepresentative.zip(REPRESENTATIVE_LENGTHS).any { (v, max) -> (v?.length ?: 0) > max }) setOf(ConsentError.FIELD_TOO_LONG) else emptySet()
         if (errors.isNotEmpty()) return@transaction Outcome.Invalid(errors)
         c.replacesId?.let { original ->
             Consents.selectAll().where {
@@ -97,7 +105,12 @@ class ConsentService(private val db: Database) {
             }.singleOrNull() ?: return@transaction Outcome.NoOriginal
             if (!Consents.selectAll().where { Consents.replacesId eq original }.empty()) return@transaction Outcome.AlreadyRevoked
         }
-        val represented = needsRepresentative(patient.birthDate, patient.legallyIncapable, today)
+        val representative = when {
+            synced -> sentRepresentative
+            needsRepresentative(patient.birthDate, patient.legallyIncapable, today) ->
+                listOf(patient.representativeName, patient.representativeDocument, patient.representativeRelation, patient.representativePhone)
+            else -> listOf(null, null, null, null)
+        }
         val id = Consents.insert {
             it[consultationId] = c.consultationId
             it[Consents.clinicId] = clinicId
@@ -110,12 +123,10 @@ class ConsentService(private val db: Database) {
             it[refusedToSign] = c.refusedToSign
             it[witnessName] = c.witnessName
             it[witnessDocument] = c.witnessDocument
-            if (represented) {
-                it[representativeName] = patient.representativeName
-                it[representativeDocument] = patient.representativeDocument
-                it[representativeRelation] = patient.representativeRelation
-                it[representativePhone] = patient.representativePhone
-            }
+            it[representativeName] = representative[0]
+            it[representativeDocument] = representative[1]
+            it[representativeRelation] = representative[2]
+            it[representativePhone] = representative[3]
             it[replacesId] = c.replacesId
             Consents.issuer.write(it, c.issuer.orProfileOf(by, syncedAt != null))
         }[Consents.id]

@@ -229,9 +229,13 @@ class SyncTest {
         ).value()
         val branch = clinic.branches.single().id
         val doc = "1700000001"
-        PatientApi(server = { here }).create(
-            token, clinic.id, PatientSummary(firstSurname = "Torres", firstName = "Ana", document = doc, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branch),
-        ).value()
+        // R-06: legally incapable, so her representative signs the consent and is copied into it.
+        val ana = PatientSummary(
+            firstSurname = "Torres", firstName = "Ana", document = doc, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branch,
+            legallyIncapable = true, representativeName = "Luis Torres", representativeDocument = "1710034065",
+            representativeRelation = "Padre", representativePhone = "0991234567",
+        )
+        PatientApi(server = { here }).create(token, clinic.id, ana).value()
 
         val consultations = ConsultationApi(server = { here })
         val flu = Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)
@@ -248,8 +252,10 @@ class SyncTest {
         val consent = ConsentApi(server = { here }).create(token, clinic.id, doc, Consent(fixed.id, ConsentStatus.ACEPTADO, procedure)).value()
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
         ConsentApi(server = { here }).attach(token, clinic.id, doc, consent.id, png).value()
-        // Edited after issuing: the documents keep the name they were issued with, on both servers (R-11).
+        // Edited after issuing: the documents keep the name they were issued with, on both servers (R-11), and the
+        // consent the representative who signed it, though the record the server gets has another (R-06, R-12).
         AuthApi(server = { here }).saveProfile(token, Profile(name = "Dra. Ana Torres", specialty = "Medicina general")).value()
+        PatientApi(server = { here }).update(token, clinic.id, ana.copy(representativeName = "Rosa Torres", representativeRelation = "Madre")).value()
         Thread.sleep(20) // so the server's clock at sync time can't pass for the original
 
         val remoteToken = connectRemote(there, email, "secreto123")
@@ -267,13 +273,20 @@ class SyncTest {
             return c.map { listOf(it.reason, it.authorEmail, it.createdAt, it.attendedAt, pos(it.replacesId), it.diagnoses) } +
                 p.map { listOf(it.authorEmail, it.issuedAt, pos(it.consultationId), it.items, it.issuer) } +
                 r.map { listOf(it.authorEmail, it.createdAt, pos(it.consultationId), it.from, it.to, it.issuer) } +
-                k.map { listOf(it.authorEmail, it.createdAt, pos(it.consultationId), it.procedure, it.issuer, it.attachedBy, it.attachedAt) }
+                k.map {
+                    listOf(
+                        it.authorEmail, it.createdAt, pos(it.consultationId), it.procedure, it.issuer, it.attachedBy, it.attachedAt,
+                        it.representativeName, it.representativeDocument, it.representativeRelation, it.representativePhone,
+                    )
+                }
         }
         val local = records(here, token, clinic.id)
         assertEquals(2 + 1 + 1 + 1, local.size)
         assertEquals(local, records(there, remoteToken, rClinic.id)) // links, authors, times and issuer copies as here
         assertEquals("Dra. Ana", PrescriptionApi(server = { there }).list(remoteToken, rClinic.id, doc).value().single().issuer?.name)
         val rConsent = ConsentApi(server = { there }).list(remoteToken, rClinic.id, doc).value().single()
+        assertEquals("Luis Torres" to "Padre", rConsent.representativeName to rConsent.representativeRelation)
+        assertEquals("Rosa Torres", PatientApi(server = { there }).get(remoteToken, rClinic.id, doc).value().representativeName)
         assertContentEquals(png, ConsentApi(server = { there }).attachment(remoteToken, rClinic.id, doc, rConsent.id).value())
 
         // Made on the server (from the web, say), corrected there: comes down with its own time.
