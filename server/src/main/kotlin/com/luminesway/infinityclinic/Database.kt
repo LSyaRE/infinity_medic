@@ -61,6 +61,10 @@ object Branches : Table("branches") {
     val address = varchar("address", 200).default("") // required by validation; "" only for branches made before addresses
     val city = varchar("city", 80).nullable()
     val phone = varchar("phone", 80).nullable()
+    // R-50: Typology name, RUES Unicódigo and the ACESS permit's expiry as ISO yyyy-mm-dd.
+    val typology = varchar("typology", 32).nullable()
+    val ruesCode = varchar("rues_code", 80).nullable()
+    val permitExpiresOn = varchar("permit_expires_on", 10).nullable()
     val createdAt = long("created_at")
     override val primaryKey = PrimaryKey(id)
 }
@@ -168,6 +172,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db"): D
         addMissing("users", "deleted_at" to "BIGINT NULL")
         addMissing("users", "cedula" to "VARCHAR(10) NULL", "profession" to "VARCHAR(16) NULL", "specialty" to "VARCHAR(80) NULL")
         addMissing("branches", "address" to "VARCHAR(200) NOT NULL DEFAULT ''", "city" to "VARCHAR(80) NULL", "phone" to "VARCHAR(80) NULL")
+        addMissing("branches", "typology" to "VARCHAR(32) NULL", "rues_code" to "VARCHAR(80) NULL", "permit_expires_on" to "VARCHAR(10) NULL")
     }
     return db
 }

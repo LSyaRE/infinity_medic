@@ -9,6 +9,7 @@ import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.patientRoutes
 import io.ktor.http.*
+import kotlinx.datetime.LocalDate
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.request.*
@@ -129,6 +130,9 @@ class ClinicService(private val db: Database) {
         this[Branches.address] = b.address
         this[Branches.city] = b.city
         this[Branches.phone] = b.phone
+        this[Branches.typology] = b.typology?.name
+        this[Branches.ruesCode] = b.ruesCode
+        this[Branches.permitExpiresOn] = b.permitExpiresOn?.toString()
     }
 
     /** Fills in each clinic's branches, oldest first, in one query. */
@@ -137,7 +141,11 @@ class ClinicService(private val db: Database) {
         val byClinic = Branches.selectAll().where { Branches.clinicId inList clinics.map { it.id } }
             .orderBy(Branches.createdAt to SortOrder.ASC, Branches.id to SortOrder.ASC)
             .groupBy({ it[Branches.clinicId] }) {
-                Branch(it[Branches.id], it[Branches.name], it[Branches.address], it[Branches.city], it[Branches.phone])
+                Branch(
+                    it[Branches.id], it[Branches.name], it[Branches.address], it[Branches.city], it[Branches.phone],
+                    it[Branches.typology]?.let { t -> Typology.entries.firstOrNull { e -> e.name == t } },
+                    it[Branches.ruesCode], it[Branches.permitExpiresOn]?.let(LocalDate::parse),
+                )
             }
         return clinics.map { it.copy(branches = byClinic[it.id].orEmpty()) }
     }

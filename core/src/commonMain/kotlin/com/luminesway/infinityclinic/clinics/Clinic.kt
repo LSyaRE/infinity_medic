@@ -2,6 +2,8 @@ package com.luminesway.infinityclinic.clinics
 
 import com.luminesway.infinityclinic.auth.EMAIL_REGEX
 import com.luminesway.infinityclinic.patients.cleanName
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.daysUntil
 import kotlinx.serialization.Serializable
 import kotlin.io.encoding.Base64
 
@@ -51,6 +53,9 @@ data class Clinic(
 /**
  * A branch (sucursal) of a clinic: where patients are seen, so [address] is required.
  * Branches are never deleted: patients keep pointing at the one that registered them.
+ *
+ * R-50: each branch is an establishment with its own [typology] (AM 00030-2020), its RUES Unicódigo [ruesCode]
+ * (free text: its format isn't verified) and the day its yearly ACESS operating permit expires ([permitExpiresOn]).
  */
 @Serializable
 data class Branch(
@@ -59,7 +64,33 @@ data class Branch(
     val address: String = "",
     val city: String? = null,
     val phone: String? = null,
-)
+    val typology: Typology? = null,
+    val ruesCode: String? = null,
+    val permitExpiresOn: LocalDate? = null,
+) {
+    /**
+     * R-50: whether the administrator should be warned about the ACESS permit, which lasts one year (LOS art. 130):
+     * it expires in [PERMIT_WARNING_DAYS] days or less, or already did. False when no date is recorded.
+     */
+    fun permitNeedsRenewal(today: LocalDate): Boolean =
+        permitExpiresOn?.let { today.daysUntil(it) <= PERMIT_WARNING_DAYS } ?: false
+}
+
+/** How many days before the ACESS permit expires the app starts warning (R-50). */
+const val PERMIT_WARNING_DAYS = 30
+
+/**
+ * Establishment typology of AM 00030-2020 (R-50), with [code] as the norm writes it. T24 uses it for the maximum
+ * days of a sick-leave certificate.
+ */
+@Serializable
+enum class Typology(val code: String) {
+    HEALTH_POST("1-1"), GENERAL_PRACTICE("1-2"), HEALTH_CENTER_A("1-3"), HEALTH_CENTER_B("1-4"), HEALTH_CENTER_C("1-5"),
+    PRISON_HEALTH_CENTER("1-6"),
+    SPECIALTY_PRACTICE("II-1"), SPECIALTY_CENTER("II-2"), DAY_HOSPITAL("II-3"), MENTAL_HEALTH_CENTER("II-4"),
+    BASIC_HOSPITAL("II-5"), GENERAL_HOSPITAL("II-6"),
+    SPECIALIZED_CENTER("III-1"), SPECIALIZED_HOSPITAL("III-2"), SPECIALTIES_HOSPITAL("III-3"),
+}
 
 const val MAX_CLINIC_NAME = 80
 const val MAX_ADDRESS = 200
@@ -113,7 +144,7 @@ fun Branch.validate(): Set<ClinicError> = buildSet {
     if (cleaned.isEmpty()) add(ClinicError.BRANCH_NAME_REQUIRED)
     if (cleaned.length > MAX_CLINIC_NAME) add(ClinicError.BRANCH_NAME_TOO_LONG)
     if (address.isBlank()) add(ClinicError.BRANCH_ADDRESS_REQUIRED)
-    if (address.trim().length > MAX_ADDRESS || listOfNotNull(city, phone).any { it.trim().length > MAX_CONTACT }) {
+    if (address.trim().length > MAX_ADDRESS || listOfNotNull(city, phone, ruesCode).any { it.trim().length > MAX_CONTACT }) {
         add(ClinicError.BRANCH_FIELD_TOO_LONG)
     }
 }
@@ -123,7 +154,7 @@ private fun String?.orNull(): String? = this?.trim()?.ifEmpty { null }
 /** What gets stored: names single-spaced, everything trimmed, blank optional fields null. */
 fun Clinic.cleaned(): Clinic = copy(
     name = cleanName(name), taxId = taxId.orNull(), phone = phone.orNull(), email = email.orNull(),
-    branches = branches.map { it.copy(name = cleanName(it.name), address = it.address.trim(), city = it.city.orNull(), phone = it.phone.orNull()) },
+    branches = branches.map { it.copy(name = cleanName(it.name), address = it.address.trim(), city = it.city.orNull(), phone = it.phone.orNull(), ruesCode = it.ruesCode.orNull()) },
 )
 
 /**

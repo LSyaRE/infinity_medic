@@ -56,6 +56,15 @@ import com.luminesway.infinityclinic.appShortcutHint
 import com.luminesway.infinityclinic.ui.KeyHint
 import org.jetbrains.compose.resources.stringResource
 import com.luminesway.infinityclinic.patients.cleanName
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import com.luminesway.infinityclinic.patients.display
+import com.luminesway.infinityclinic.patients.today
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 import kotlin.io.encoding.Base64
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -243,10 +252,14 @@ internal fun ClinicField(
     keyboardType: KeyboardType = KeyboardType.Text,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
+    readOnly: Boolean = false,
+    interactionSource: MutableInteractionSource? = null,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
+        readOnly = readOnly,
+        interactionSource = interactionSource,
         label = { Text(stringResource(label)) },
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
@@ -581,8 +594,105 @@ private fun BranchEditor(
                 second = { ClinicField(branch.city.orEmpty(), { onChange(branch.copy(city = it)) }, Res.string.clinic_branch_city, it) },
                 firstWeight = 1.4f,
             )
+            TypologyField(branch.typology, { onChange(branch.copy(typology = it)) }, Modifier.fillMaxWidth())
+            FieldPair(
+                wide,
+                first = {
+                    ClinicField(
+                        branch.ruesCode.orEmpty(), { onChange(branch.copy(ruesCode = it.take(MAX_CONTACT))) }, Res.string.clinic_branch_rues, it,
+                    )
+                },
+                second = { PermitField(branch, { onChange(branch.copy(permitExpiresOn = it)) }, it) },
+            )
         }
     }
+}
+
+/** Display name of an establishment typology (R-50): "Consultorio general". */
+internal val Typology.label: StringResource
+    get() = when (this) {
+        Typology.HEALTH_POST -> Res.string.typology_HEALTH_POST
+        Typology.GENERAL_PRACTICE -> Res.string.typology_GENERAL_PRACTICE
+        Typology.HEALTH_CENTER_A -> Res.string.typology_HEALTH_CENTER_A
+        Typology.HEALTH_CENTER_B -> Res.string.typology_HEALTH_CENTER_B
+        Typology.HEALTH_CENTER_C -> Res.string.typology_HEALTH_CENTER_C
+        Typology.PRISON_HEALTH_CENTER -> Res.string.typology_PRISON_HEALTH_CENTER
+        Typology.SPECIALTY_PRACTICE -> Res.string.typology_SPECIALTY_PRACTICE
+        Typology.SPECIALTY_CENTER -> Res.string.typology_SPECIALTY_CENTER
+        Typology.DAY_HOSPITAL -> Res.string.typology_DAY_HOSPITAL
+        Typology.MENTAL_HEALTH_CENTER -> Res.string.typology_MENTAL_HEALTH_CENTER
+        Typology.BASIC_HOSPITAL -> Res.string.typology_BASIC_HOSPITAL
+        Typology.GENERAL_HOSPITAL -> Res.string.typology_GENERAL_HOSPITAL
+        Typology.SPECIALIZED_CENTER -> Res.string.typology_SPECIALIZED_CENTER
+        Typology.SPECIALIZED_HOSPITAL -> Res.string.typology_SPECIALIZED_HOSPITAL
+        Typology.SPECIALTIES_HOSPITAL -> Res.string.typology_SPECIALTIES_HOSPITAL
+    }
+
+@Composable
+private fun typologyText(typology: Typology): String = "${stringResource(typology.label)} (${typology.code})"
+
+/** R-50: the branch's typology (AM 00030-2020), picked from the norm's list. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TypologyField(value: Typology?, onValueChange: (Typology) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = modifier) {
+        ClinicField(
+            value?.let { typologyText(it) }.orEmpty(), {}, Res.string.clinic_branch_typology,
+            Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            readOnly = true,
+        )
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Typology.entries.forEach { typology ->
+                DropdownMenuItem(text = { Text(typologyText(typology)) }, onClick = { onValueChange(typology); open = false })
+            }
+        }
+    }
+}
+
+/**
+ * R-50: when the branch's yearly ACESS permit expires, from a date picker. Within [PERMIT_WARNING_DAYS] of that day,
+ * or past it, the field says so in the error color.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PermitField(branch: Branch, onValueChange: (LocalDate) -> Unit, modifier: Modifier = Modifier) {
+    var picking by remember { mutableStateOf(false) }
+    val clicks = remember { MutableInteractionSource() }
+    LaunchedEffect(clicks) { clicks.interactions.collect { if (it is PressInteraction.Release) picking = true } }
+    ClinicField(
+        branch.permitExpiresOn?.display().orEmpty(), {}, Res.string.clinic_branch_permit, modifier,
+        error = permitWarning(branch),
+        trailingIcon = {
+            IconButton(onClick = { picking = true }) {
+                Icon(painterResource(Res.drawable.ic_event), stringResource(Res.string.new_patient_pick_date))
+            }
+        },
+        readOnly = true,
+        interactionSource = clicks,
+    )
+    if (picking) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = branch.permitExpiresOn?.atStartOfDayIn(TimeZone.UTC)?.toEpochMilliseconds())
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { onValueChange(Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date) }
+                    picking = false
+                }) { Text(stringResource(Res.string.new_patient_date_ok)) }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(Res.string.action_cancel)) } },
+        ) { DatePicker(state) }
+    }
+}
+
+/** R-50: "El permiso ACESS vence/venció el …" when [Branch.permitNeedsRenewal], otherwise null. */
+@Composable
+internal fun permitWarning(branch: Branch): String? {
+    val today = remember { today() }
+    val date = branch.permitExpiresOn?.takeIf { branch.permitNeedsRenewal(today) } ?: return null
+    return stringResource(if (date < today) Res.string.clinic_branch_permit_expired else Res.string.clinic_branch_permit_expiring, date.display())
 }
 
 /** "Clínicas" section: every clinic with its contact data and branches, which one is active, and how to switch or edit. */
@@ -700,6 +810,10 @@ private fun ClinicRow(
                             Text(stringResource(Res.string.clinic_branch_no_address), style = MaterialTheme.typography.bodySmall, color = colors.error)
                         } else {
                             Text(where, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        // R-50: the administrator renews the ACESS permit, so only they see it's due.
+                        if (clinic.isAdmin) permitWarning(branch)?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error)
                         }
                     }
                 }

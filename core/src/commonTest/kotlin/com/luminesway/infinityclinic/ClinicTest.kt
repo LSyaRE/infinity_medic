@@ -9,6 +9,7 @@ import com.luminesway.infinityclinic.clinics.validate
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.MemberError
 import com.luminesway.infinityclinic.clinics.Role
+import kotlinx.datetime.LocalDate
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -79,5 +80,16 @@ class ClinicTest {
 
         assertEquals(emptySet(), Member("ana@clinica.com", Role.WORKER, 1).validate(head))
         assertEquals(setOf(MemberError.EMAIL_INVALID, MemberError.NOT_ALLOWED), Member("ana", Role.WORKER, 2).validate(head))
+    }
+
+    @Test
+    fun permitWarningStartsThirtyDaysBeforeItExpiresAndStaysOnceExpired() { // R-50
+        val today = LocalDate(2026, 12, 2)
+        fun expiring(on: LocalDate?) = Branch(name = "Centro", permitExpiresOn = on).permitNeedsRenewal(today)
+        assertFalse(expiring(null))
+        assertFalse(expiring(LocalDate(2027, 1, 2))) // 31 days
+        assertTrue(expiring(LocalDate(2027, 1, 1))) // 30 days
+        assertTrue(expiring(today))
+        assertTrue(expiring(LocalDate(2026, 6, 1))) // already expired
     }
 }

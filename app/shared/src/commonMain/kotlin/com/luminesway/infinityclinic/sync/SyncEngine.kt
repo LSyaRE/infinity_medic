@@ -68,7 +68,7 @@ private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
 internal val PROFILE_FIELDS = listOf("name", "phone", "title", "acessRegistration", "photo", "cedula", "profession", "specialty")
 internal val CLINIC_FIELDS = listOf("name", "logo", "sharePatients", "taxId", "phone", "email")
-internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone")
+internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone", "typology", "ruesCode", "permitExpiresOn")
 internal val PATIENT_FIELDS = listOf(
     "name", "birthDate", "sex", "phone", "email", "address", "emergencyName", "emergencyRelation", "emergencyPhone",
     "bloodType", "allergies", "conditions", "medications",
