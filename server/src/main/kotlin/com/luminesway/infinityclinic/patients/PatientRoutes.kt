@@ -59,6 +59,19 @@ class PatientService(private val db: Database) {
     }
 
     /**
+     * R-08: logs that [by] was shown the name of a live patient among [clinicIds] that lists show by document
+     * (REVEAL_NAME, R-22), under the patient's own clinic, and returns the patient. Null, and nothing logged, if there
+     * is no such patient.
+     */
+    fun revealName(clinicIds: List<Long>, document: String, by: String): PatientSummary? = transaction(db) {
+        val patient = patientRows.selectAll()
+            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
+            .firstOrNull()?.let(::toPatient) ?: return@transaction null
+        logAccess(by, patient.clinicId, document, AccessAction.REVEAL_NAME)
+        patient
+    }
+
+    /**
      * Stores an already validated, cleaned patient in [clinicId]. Returns false if the document is taken there or in
      * any clinic of [sharedWith] (the clinics that share patients with it): R-03, one record number per patient.
      */
@@ -161,9 +174,11 @@ class PatientService(private val db: Database) {
     private fun setClinical(clinicId: Long, document: String, p: PatientSummary, by: String) {
         val where = { (PatientClinical.clinicId eq clinicId) and (PatientClinical.document eq document) }
         val old = PatientClinical.selectAll().where(where).singleOrNull()
-        val oldValues = old?.let { listOf(it[PatientClinical.bloodType], it[PatientClinical.allergies], it[PatientClinical.conditions], it[PatientClinical.medications]) }
-        val newValues = listOf(p.bloodType, p.allergies, p.conditions, p.medications)
-        if (newValues == (oldValues ?: listOf(null, null, null, null))) return
+        val oldValues = old?.let {
+            listOf(it[PatientClinical.bloodType], it[PatientClinical.allergies], it[PatientClinical.conditions], it[PatientClinical.medications], it[PatientClinical.catastrophic])
+        }
+        val newValues = listOf(p.bloodType, p.allergies, p.conditions, p.medications, p.catastrophic)
+        if (newValues == (oldValues ?: listOf(null, null, null, null, false))) return
         if (old == null) {
             PatientClinical.insert {
                 it[PatientClinical.clinicId] = clinicId
@@ -172,6 +187,7 @@ class PatientService(private val db: Database) {
                 it[allergies] = p.allergies
                 it[conditions] = p.conditions
                 it[medications] = p.medications
+                it[catastrophic] = p.catastrophic
             }
             return
         }
@@ -183,6 +199,7 @@ class PatientService(private val db: Database) {
             it[allergies] = old[PatientClinical.allergies]
             it[conditions] = old[PatientClinical.conditions]
             it[medications] = old[PatientClinical.medications]
+            it[catastrophic] = old[PatientClinical.catastrophic]
             it[replacedBy] = by
             it[replacedAt] = System.currentTimeMillis()
         }
@@ -191,6 +208,7 @@ class PatientService(private val db: Database) {
             it[allergies] = p.allergies
             it[conditions] = p.conditions
             it[medications] = p.medications
+            it[catastrophic] = p.catastrophic
             it[version] = old[PatientClinical.version] + 1
         }
     }
@@ -245,6 +263,7 @@ class PatientService(private val db: Database) {
         allergies = r.getOrNull(PatientClinical.allergies),
         conditions = r.getOrNull(PatientClinical.conditions),
         medications = r.getOrNull(PatientClinical.medications),
+        catastrophic = r.getOrNull(PatientClinical.catastrophic) ?: false,
         branchId = r[Patients.branchId],
         branchName = r.getOrNull(Branches.name),
         clinicId = r[Patients.clinicId],
@@ -259,14 +278,19 @@ internal val Clinic.seesClinical: Boolean get() = myStaffType.seesClinical
 
 private fun Clinic.shown(p: PatientSummary): PatientSummary = if (seesClinical) p else p.withoutClinical()
 
-/** The sent patient, cleaned; null after answering 403 if [clinic]'s caller may not write the clinical fields it carries. */
+/**
+ * The sent patient, cleaned; null after answering 403 if [clinic]'s caller may not write the clinical fields it carries.
+ * R-08: [PatientSummary.catastrophic] comes back to them in every patient, so it isn't refused but dropped: on
+ * creation it starts unmarked, on update [PatientService.update] keeps the stored one.
+ */
 private suspend fun ApplicationCall.receivePatient(clinic: Clinic): PatientSummary? {
     val sent = receive<PatientSummary>().cleaned()
-    if (sent.hasClinical && !clinic.seesClinical) {
+    if (clinic.seesClinical) return sent
+    if (sent.hasClinical) {
         respond(HttpStatusCode.Forbidden)
         return null
     }
-    return sent
+    return sent.copy(catastrophic = false)
 }
 
 /**
@@ -327,6 +351,12 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             val (clinic, _) = scope(call) ?: return@delete call.respond(HttpStatusCode.NotFound)
             val document = call.parameters["document"].orEmpty()
             call.respond(clinic.shown(service.delete(clinic.id, document, call.owner) ?: return@delete call.respond(HttpStatusCode.NotFound)))
+        }
+        // R-08: anyone who sees the patient may see the name a list hides, but it is logged (R-22).
+        post("/{document}/reveal-name") {
+            val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val revealed = service.revealName(visible, call.parameters["document"].orEmpty(), call.owner)
+            call.respond(clinic.shown(revealed ?: return@post call.respond(HttpStatusCode.NotFound)))
         }
         post("/{document}/restore") {
             val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)

@@ -119,6 +119,7 @@ fun NewPatientDialog(
     var medications by remember { mutableStateOf("") }
     var branchId by remember { mutableStateOf(initialBranchId) }
     var legallyIncapable by remember { mutableStateOf(false) }
+    var catastrophic by remember { mutableStateOf(false) }
     var representativeName by remember { mutableStateOf("") }
     var representativeDocument by remember { mutableStateOf("") }
     var representativeRelation by remember { mutableStateOf("") }
@@ -173,6 +174,7 @@ fun NewPatientDialog(
                     medications = medications.orNull(),
                     branchId = branchId,
                     legallyIncapable = legallyIncapable,
+                    catastrophic = catastrophic,
                     representativeName = cleanName(rep(representativeName)).ifEmpty { null },
                     representativeDocument = rep(representativeDocument).orNull(),
                     representativeRelation = rep(representativeRelation).orNull(),
@@ -188,7 +190,7 @@ fun NewPatientDialog(
     val dirty = firstSurname != initialName || document.isNotEmpty() || birthDate != null || sex != null ||
         listOf(secondSurname, firstName, middleName, phone, email, address, emergencyName, emergencyRelation, emergencyPhone, allergies, conditions, medications,
             representativeName, representativeDocument, representativeRelation, representativePhone)
-            .any { it.isNotEmpty() } || bloodType != null || legallyIncapable
+            .any { it.isNotEmpty() } || bloodType != null || legallyIncapable || catastrophic
     var confirmDiscard by remember { mutableStateOf(false) }
     val cancel: () -> Unit = { if (dirty) confirmDiscard = true else onDismiss() }
 
@@ -347,6 +349,11 @@ fun NewPatientDialog(
                 )
                 FormField(conditions, { conditions = it }, stringResource(Res.string.new_patient_conditions), singleLine = false)
                 FormField(medications, { medications = it }, stringResource(Res.string.new_patient_medications), singleLine = false)
+                // R-08: lists and documents will show the document instead of the name.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(catastrophic, { catastrophic = it })
+                    Text(stringResource(Res.string.new_patient_catastrophic), style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }

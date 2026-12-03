@@ -134,7 +134,7 @@ class PrescriptionService(private val db: Database) {
             p.replacesId?.let { text("Reemplaza a la receta n.º $it.") }
             establishment(clinic, row)
             heading("Paciente")
-            field("Nombre", listOfNotNull(patient.firstSurname, patient.secondSurname, patient.firstName, patient.middleName).joinToString(" "))
+            field("Nombre", patient.displayLabel) // R-08: the document for a catastrophic disease
             field(if (patient.documentType == DocumentType.CEDULA) "Cédula" else "Documento", patient.document)
             field("Historia clínica n.º", patient.document) // R-03: the document is the record number
             val today = Instant.ofEpochMilli(now).atZone(PDF_ZONE).toLocalDate().toKotlinLocalDate()

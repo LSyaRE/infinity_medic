@@ -116,6 +116,7 @@
     <string name="new_patient_step_representative">Representante legal</string>
     <string name="new_patient_step_representative_hint">Quien firma por el paciente: es menor de edad o no puede decidir por sí mismo.</string>
     <string name="new_patient_legally_incapable">Declarado incapaz (necesita representante legal)</string>
+    <string name="new_patient_catastrophic">Enfermedad catastrófica o rara (se mostrará el documento en lugar del nombre)</string>
     <string name="new_patient_representative_name">Nombre del representante *</string>
     <string name="new_patient_representative_document">Cédula del representante *</string>
     <string name="new_patient_representative_relation">Parentesco *</string>
@@ -296,6 +297,12 @@
     <string name="patient_download_pdf">Descargar historia (PDF)</string>
     <string name="patient_pdf_saved">Historia guardada.</string>
     <string name="patient_pdf_failed">No se pudo descargar la historia. Inténtalo de nuevo.</string>
+    <string name="patient_show_name">Mostrar nombre</string>
+    <string name="patient_show_name_failed">No se pudo mostrar el nombre. Inténtalo de nuevo.</string>
+    <string name="patient_catastrophic">Enfermedad catastrófica o rara: se muestra el documento en lugar del nombre</string>
+    <string name="patient_mark_catastrophic">Marcar enfermedad catastrófica o rara</string>
+    <string name="patient_unmark_catastrophic">Quitar marca de enfermedad catastrófica</string>
+    <string name="patient_catastrophic_failed">No se pudo cambiar la marca. Inténtalo de nuevo.</string>
     <string name="patient_delete_title">¿Eliminar a %1$s?</string>
     <string name="patient_delete_body">Dejará de aparecer en las listas y en la búsqueda de todas las sucursales. Podrás deshacerlo justo después.</string>
     <string name="patient_deleted">Se eliminó a %1$s.</string>
@@ -406,6 +413,7 @@
     <string name="sync_field_emergencyRelation">Parentesco</string>
     <string name="sync_field_emergencyPhone">Teléfono de emergencia</string>
     <string name="sync_field_legallyIncapable">Incapacidad legal</string>
+    <string name="sync_field_catastrophic">Enfermedad catastrófica o rara</string>
     <string name="sync_field_representativeName">Representante legal</string>
     <string name="sync_field_representativeDocument">Cédula del representante</string>
     <string name="sync_field_representativeRelation">Parentesco del representante</string>

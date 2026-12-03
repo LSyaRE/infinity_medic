@@ -216,6 +216,27 @@ fun MainScreen(
     // Pages without the "new patient / new clinic" action.
     val hasPrimaryAction = destination !in setOf(Destination.SETTINGS, Destination.TEAM, Destination.PROFILE) && !editingClinic
 
+    // R-08: a catastrophic patient's name shows only for the record it was asked on, and the server logs it (R-22).
+    var nameShownFor by remember(selectedPatient?.document) { mutableStateOf<String?>(null) }
+    fun revealName(p: PatientSummary) = scope.launch {
+        when (api.revealName(session.token, p.clinicId, p.document)) {
+            is ApiResult.Ok -> nameShownFor = p.document
+            ApiResult.SessionExpired -> sessionExpired()
+            else -> notify(getString(Res.string.patient_show_name_failed))
+        }
+    }
+    // R-08: only the health chain marks it (R-21); the server keeps the replaced value (R-12).
+    fun toggleCatastrophic(p: PatientSummary) = scope.launch {
+        when (val result = api.update(session.token, p.clinicId, p.copy(catastrophic = !p.catastrophic))) {
+            is ApiResult.Ok -> {
+                patients = patients.map { if (it.clinicId == p.clinicId && it.document == p.document) result.value else it }
+                if (selectedPatient?.document == p.document) selectedPatient = result.value
+            }
+            ApiResult.SessionExpired -> sessionExpired()
+            else -> notify(getString(Res.string.patient_catastrophic_failed))
+        }
+    }
+
     // Soft delete with undo; the list updates at once and comes back from the server on undo.
     fun deletePatient(target: PatientSummary) {
         scope.launch {
@@ -225,7 +246,7 @@ fun MainScreen(
                     if (selectedPatient?.document == target.document) selectedPatient = null
                     snackbar.currentSnackbarData?.dismiss()
                     val undo = snackbar.showSnackbar(
-                        getString(Res.string.patient_deleted, target.fullName),
+                        getString(Res.string.patient_deleted, target.displayLabel),
                         actionLabel = getString(Res.string.action_undo),
                         withDismissAction = true,
                     )
@@ -478,6 +499,9 @@ fun MainScreen(
                         showClinical = clinic.myStaffType.seesClinical,
                         // R-21: the history is clinical data; the server refuses it to the rest too.
                         onDownloadPdf = if (clinic.myStaffType.seesClinical) ({ downloadPdf(patient) }) else null,
+                        nameShown = nameShownFor == patient.document,
+                        onShowName = { revealName(patient) },
+                        onToggleCatastrophic = if (clinic.myStaffType.seesClinical) ({ toggleCatastrophic(patient) }) else null,
                     )
                 }
             }
@@ -503,7 +527,7 @@ fun MainScreen(
         }
         patientToDelete?.let { target ->
             ConfirmDialog(
-                title = stringResource(Res.string.patient_delete_title, target.fullName),
+                title = stringResource(Res.string.patient_delete_title, target.displayLabel),
                 body = stringResource(Res.string.patient_delete_body),
                 confirmLabel = stringResource(Res.string.action_delete),
                 onDismiss = { patientToDelete = null },
@@ -549,7 +573,7 @@ fun MainScreen(
                                 lastBranchId = result.value.branchId
                                 newPatientName = null
                                 selectedPatient = result.value
-                                notify(getString(Res.string.new_patient_saved, result.value.fullName))
+                                notify(getString(Res.string.new_patient_saved, result.value.displayLabel))
                             }
                             ApiResult.Conflict -> notify(getString(Res.string.new_patient_document_taken))
                             // ponytail: the typed form is lost here; keep it across re-login if expiries become common.

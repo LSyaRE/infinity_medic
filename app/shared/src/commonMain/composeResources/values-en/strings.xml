@@ -115,6 +115,7 @@
     <string name="new_patient_step_representative">Legal representative</string>
     <string name="new_patient_step_representative_hint">Who signs for the patient: a minor, or someone unable to decide for themselves.</string>
     <string name="new_patient_legally_incapable">Legally incapable (needs a legal representative)</string>
+    <string name="new_patient_catastrophic">Catastrophic or rare disease (the ID will be shown instead of the name)</string>
     <string name="new_patient_representative_name">Representative’s name *</string>
     <string name="new_patient_representative_document">Representative’s cédula *</string>
     <string name="new_patient_representative_relation">Relationship *</string>
@@ -295,6 +296,12 @@
     <string name="patient_download_pdf">Download history (PDF)</string>
     <string name="patient_pdf_saved">History saved.</string>
     <string name="patient_pdf_failed">Couldn’t download the history. Try again.</string>
+    <string name="patient_show_name">Show name</string>
+    <string name="patient_show_name_failed">Couldn’t show the name. Try again.</string>
+    <string name="patient_catastrophic">Catastrophic or rare disease: the ID is shown instead of the name</string>
+    <string name="patient_mark_catastrophic">Mark catastrophic or rare disease</string>
+    <string name="patient_unmark_catastrophic">Remove catastrophic disease mark</string>
+    <string name="patient_catastrophic_failed">Couldn’t change the mark. Try again.</string>
     <string name="patient_delete_title">Delete %1$s?</string>
     <string name="patient_delete_body">They’ll no longer show in the lists or search of any branch. You can undo it right after.</string>
     <string name="patient_deleted">%1$s was deleted.</string>
@@ -405,6 +412,7 @@
     <string name="sync_field_emergencyRelation">Relationship</string>
     <string name="sync_field_emergencyPhone">Emergency phone</string>
     <string name="sync_field_legallyIncapable">Legal incapacity</string>
+    <string name="sync_field_catastrophic">Catastrophic or rare disease</string>
     <string name="sync_field_representativeName">Legal representative</string>
     <string name="sync_field_representativeDocument">Representative’s cédula</string>
     <string name="sync_field_representativeRelation">Representative’s relationship</string>

@@ -78,6 +78,7 @@ internal val PATIENT_FIELDS = listOf(
     "firstSurname", "secondSurname", "firstName", "middleName", "birthDate", "sex", "phone", "email", "address", "emergencyName", "emergencyRelation", "emergencyPhone",
     "bloodType", "allergies", "conditions", "medications", "documentType",
     "legallyIncapable", "representativeName", "representativeDocument", "representativeRelation", "representativePhone",
+    "catastrophic",
 )
 
 private fun fieldsOf(kind: SyncKind) = when (kind) {
@@ -288,7 +289,7 @@ class SyncEngine(
             val target = SyncTarget(SyncKind.PATIENT, lid, document = p.document)
             val r = theirs[p.document]
             when {
-                r != null -> syncRecord(target, p.fullName, encode(PatientSummary.serializer(), p), encode(PatientSummary.serializer(), r))
+                r != null -> syncRecord(target, p.displayLabel, encode(PatientSummary.serializer(), p), encode(PatientSummary.serializer(), r))
                 target.key !in base -> {
                     val sent = p.copy(branchId = p.branchId?.let(branchMap::get), branchName = null, clinicId = 0)
                     when (val result = remote.patients.create(remoteToken, rid, sent)) {

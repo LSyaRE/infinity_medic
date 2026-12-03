@@ -35,7 +35,14 @@ enum class PatientSection(val title: StringResource, val description: StringReso
 /**
  * Selected patient: identity header plus one button per record section.
  * Without [showClinical] (R-21: reception and administration) the clinical sections aren't offered.
- * [onDownloadPdf] (R-40), [onExport] (R-41) and [onDelete] go in the ⋮ menu; null leaves the option out.
+ * [onDownloadPdf] (R-40), [onExport] (R-41), [onToggleCatastrophic] and [onDelete] go in the ⋮ menu; null leaves the
+ * option out.
+ *
+ * R-08: a catastrophic patient is headed by document ([PatientSummary.displayLabel]); the name only shows once
+ * [nameShown], after the caller logged [onShowName] (R-22).
+ *
+ * @param onShowName called from the «Show name» button, offered while a catastrophic patient's name is hidden.
+ * @param onToggleCatastrophic marks or unmarks the catastrophic disease; null for staff outside the health chain (R-21).
  */
 @Composable
 fun PatientOverview(
@@ -46,10 +53,13 @@ fun PatientOverview(
     onExport: (() -> Unit)? = null,
     showClinical: Boolean = true,
     onDownloadPdf: (() -> Unit)? = null,
+    nameShown: Boolean = false,
+    onShowName: (() -> Unit)? = null,
+    onToggleCatastrophic: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        PatientHeader(patient, onClose, onDelete, onExport, onDownloadPdf)
+        PatientHeader(patient, onClose, onDelete, onExport, onDownloadPdf, nameShown, onShowName, onToggleCatastrophic)
         Spacer(Modifier.height(24.dp))
         BoxWithConstraints {
             val columns = when {
@@ -78,6 +88,9 @@ private fun PatientHeader(
     onDelete: (() -> Unit)?,
     onExport: (() -> Unit)?,
     onDownloadPdf: (() -> Unit)?,
+    nameShown: Boolean,
+    onShowName: (() -> Unit)?,
+    onToggleCatastrophic: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -86,7 +99,13 @@ private fun PatientHeader(
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(patient.fullName, style = MaterialTheme.typography.headlineSmall)
+            Text(if (nameShown) patient.fullName else patient.displayLabel, style = MaterialTheme.typography.headlineSmall)
+            if (patient.catastrophic) {
+                Text(stringResource(Res.string.patient_catastrophic), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                if (!nameShown && onShowName != null) {
+                    TextButton(onClick = onShowName) { Text(stringResource(Res.string.patient_show_name)) }
+                }
+            }
             // R-01: a name from before surnames were separate, still whole in the first name.
             if (patient.nameNeedsReview) {
                 Text(stringResource(Res.string.patient_name_needs_review), style = MaterialTheme.typography.bodyMedium, color = colors.error)
@@ -128,6 +147,9 @@ private fun PatientHeader(
             listOfNotNull(
                 onDownloadPdf?.let { MenuAction(Res.string.patient_download_pdf, onClick = it) },
                 onExport?.let { MenuAction(Res.string.patient_export, onClick = it) },
+                onToggleCatastrophic?.let {
+                    MenuAction(if (patient.catastrophic) Res.string.patient_unmark_catastrophic else Res.string.patient_mark_catastrophic, onClick = it)
+                },
                 onDelete?.let { MenuAction(Res.string.patient_delete, destructive = true, onClick = it) },
             ),
         )

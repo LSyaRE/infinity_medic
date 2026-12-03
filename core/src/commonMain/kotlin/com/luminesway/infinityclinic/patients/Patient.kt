@@ -34,6 +34,8 @@ const val MAX_NAME_PART = 60
  *
  * R-06: minors and patients marked [legallyIncapable] have a legal representative (name, cédula, relation, phone):
  * who signs for them (AM 5316). Identification data, not clinical: it stays in [withoutClinical].
+ *
+ * R-08: a [catastrophic] (or rare) disease patient is shown by [document] instead of name: see [displayLabel].
  */
 @Serializable
 data class PatientSummary(
@@ -65,10 +67,22 @@ data class PatientSummary(
     val representativeDocument: String? = null,
     val representativeRelation: String? = null,
     val representativePhone: String? = null,
+    /**
+     * R-08: has a catastrophic or rare disease (HIV/AIDS, active tuberculosis, cancer...). Clinical: stored with the
+     * clinical data (R-14) and only set by the health chain (R-21), but kept by [withoutClinical] so reception's lists
+     * hide the name too. The document they see in its place already tells as much.
+     */
+    val catastrophic: Boolean = false,
 ) {
     /** "Torres Pérez Ana María": the cédula's order. What lists show and search looks in. */
     val fullName: String
         get() = listOfNotNull(firstSurname, secondSurname, firstName, middleName).filter { it.isNotBlank() }.joinToString(" ")
+
+    /**
+     * R-08 (AM 5216 art. 13): how the patient is named on screen and in documents. The [document] for a
+     * [catastrophic] patient, otherwise the [fullName]. Every list, search, notice and PDF goes through this.
+     */
+    val displayLabel: String get() = if (catastrophic) document else fullName
 
     /** Age today, always derived from the birth date so it never goes stale. */
     val age: Int get() = ageOn(today())
@@ -81,14 +95,15 @@ data class PatientSummary(
         needsRepresentative(birthDate, legallyIncapable, today) &&
             listOf(representativeName, representativeDocument, representativeRelation, representativePhone).any { it.isNullOrBlank() }
 
-    /** R-21: without blood type, allergies, conditions and medications: what staff outside the health chain gets. */
+    /** R-21: without blood type, allergies, conditions and medications: what staff outside the health chain gets. Keeps [catastrophic] (R-08). */
     fun withoutClinical(): PatientSummary = copy(bloodType = null, allergies = null, conditions = null, medications = null)
 
     /** Whether any clinical field (see [withoutClinical]) is filled in. */
     val hasClinical: Boolean get() = this != withoutClinical()
 
+    /** For the avatar; "#" for a [catastrophic] patient, whose name isn't shown (R-08). */
     val initials: String
-        get() = listOf(firstName, firstSurname).filter { it.isNotBlank() }.joinToString("") { it.trim().first().uppercase() }
+        get() = if (catastrophic) "#" else listOf(firstName, firstSurname).filter { it.isNotBlank() }.joinToString("") { it.trim().first().uppercase() }
 
     /**
      * Trimmed, single-spaced names; blank optional fields become null. What gets stored.

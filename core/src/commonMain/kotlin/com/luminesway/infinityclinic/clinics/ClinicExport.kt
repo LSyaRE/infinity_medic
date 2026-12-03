@@ -67,4 +67,5 @@ data class ExportedClinicalVersion(
     val document: String, val version: Int,
     val bloodType: String?, val allergies: String?, val conditions: String?, val medications: String?,
     val replacedBy: String, val replacedAt: Long,
+    val catastrophic: Boolean = false, // R-08
 )

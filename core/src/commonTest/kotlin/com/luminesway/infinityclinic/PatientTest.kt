@@ -41,4 +41,15 @@ class PatientTest {
         assertEquals(emptySet(), minor.errors(required = false))
         assertEquals(setOf(REPRESENTATIVE_DOCUMENT_INVALID), minor.copy(representativeDocument = "123").errors(required = false))
     }
+
+    @Test
+    fun aCatastrophicPatientIsShownByDocumentEvenToReception() {
+        // R-08: the document replaces the name, avatar included; withoutClinical (R-21) keeps the mark.
+        assertEquals("Torres Ana", adult.displayLabel)
+        val marked = adult.copy(catastrophic = true, allergies = "Penicilina")
+        assertEquals("AB1", marked.displayLabel)
+        assertEquals("#", marked.initials)
+        assertEquals("AB1", marked.withoutClinical().displayLabel)
+        assertFalse(marked.withoutClinical().hasClinical)
+    }
 }
