@@ -9,6 +9,7 @@ import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicApi
 import com.luminesway.infinityclinic.clinics.Member
+import com.luminesway.infinityclinic.patients.CONTACT_FIELDS
 import com.luminesway.infinityclinic.patients.PatientApi
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.cleanName
@@ -73,7 +74,8 @@ private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 internal val PROFILE_FIELDS = listOf("name", "phone", "title", "acessRegistration", "photo", "cedula", "profession", "specialty")
 internal val CLINIC_FIELDS = listOf("name", "logo", "sharePatients", "taxId", "phone", "email")
 internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone", "typology", "ruesCode", "permitExpiresOn")
-// nameNeedsReview isn't merged: each server clears it itself once the first surname is filled in.
+// nameNeedsReview isn't merged: each server clears it itself once the first surname is filled in. Nor contactErasedAt:
+// each server sets its own (R-32), and syncPatients answers an erasure on the other side instead of merging it.
 internal val PATIENT_FIELDS = listOf(
     "firstSurname", "secondSurname", "firstName", "middleName", "birthDate", "sex", "phone", "email", "address", "emergencyName", "emergencyRelation", "emergencyPhone",
     "bloodType", "allergies", "conditions", "medications", "documentType",
@@ -289,7 +291,19 @@ class SyncEngine(
             val target = SyncTarget(SyncKind.PATIENT, lid, document = p.document)
             val r = theirs[p.document]
             when {
-                r != null -> syncRecord(target, p.displayLabel, encode(PatientSummary.serializer(), p), encode(PatientSummary.serializer(), r))
+                r != null -> {
+                    // R-32: an erasure request answered on one side since the last sync is answered on the other too,
+                    // so the copy there doesn't bring the contact back (the merge fills an empty field, or files a
+                    // conflict a user could resolve with it). It wins over contact edited there before this sync.
+                    var (here, there) = p to r
+                    if (p.erasedSinceLastSync() && !r.erasedSinceLastSync() && r.hasContact) there = remote.eraseContact(rid, r)
+                    if (r.erasedSinceLastSync() && !p.erasedSinceLastSync() && p.hasContact) here = local.eraseContact(lid, p)
+                    if (here !== p || there !== r) {
+                        base[target.key]?.let { base[target.key] = JsonObject(it - CONTACT_FIELDS.toSet()) }
+                        conflicts.removeAll { it.target == target } // may hold the erased contact; the merge files it again without it
+                    }
+                    syncRecord(target, p.displayLabel, encode(PatientSummary.serializer(), here), encode(PatientSummary.serializer(), there))
+                }
                 target.key !in base -> {
                     val sent = p.copy(branchId = p.branchId?.let(branchMap::get), branchName = null, clinicId = 0)
                     when (val result = remote.patients.create(remoteToken, rid, sent)) {
@@ -364,6 +378,26 @@ class SyncEngine(
             }
         }
     }
+
+    /**
+     * R-32: whether an erasure request was answered on this patient's server since the last sync.
+     * ponytail: compares that server's clock with this computer's; a remote clock ahead by more than a sync takes can
+     * answer an erasure twice (losing contact given again in between). Keep each side's last seen time in the base if that bites.
+     */
+    private fun PatientSummary.erasedSinceLastSync(): Boolean = (contactErasedAt ?: return false) > (lastSync ?: Long.MIN_VALUE)
+
+    private val PatientSummary.hasContact: Boolean get() = this != withoutContact()
+
+    /**
+     * R-32: answers the erasure request on this side as well. A member may not ([ApiResult.Rejected], administrator
+     * only): the contact is blanked with an edit instead, which leaves it in this side's version history until its
+     * administrator answers the request there too.
+     */
+    private suspend fun Side.eraseContact(clinicId: Long, p: PatientSummary): PatientSummary =
+        when (val result = patients.eraseContact(token, clinicId, p.document)) {
+            ApiResult.Rejected -> patients.update(token, clinicId, p.withoutContact()).ok(remote)
+            else -> result.ok(remote)
+        }
 
     private suspend fun Side.profile(): Profile = auth.profile(token).ok(remote)
     private suspend fun Side.ownClinics(): List<Clinic> = clinics.list(token).ok(remote).filter { it.isAdmin }

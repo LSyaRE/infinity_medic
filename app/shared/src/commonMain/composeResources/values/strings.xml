@@ -291,6 +291,7 @@
     <string name="access_action_export">Exportó</string>
     <string name="access_action_print">Imprimió</string>
     <string name="access_action_reveal_name">Vio el nombre</string>
+    <string name="access_action_erase_contact">Borró el contacto</string>
     <string name="action_more">Más opciones</string>
     <string name="patient_export">Exportar datos del paciente</string>
     <string name="patient_delete">Eliminar paciente</string>
@@ -307,6 +308,12 @@
     <string name="patient_delete_body">Dejará de aparecer en las listas y en la búsqueda de todas las sucursales. Podrás deshacerlo justo después.</string>
     <string name="patient_deleted">Se eliminó a %1$s.</string>
     <string name="patient_delete_failed">No se pudo eliminar al paciente. Revisa la conexión e inténtalo de nuevo.</string>
+    <string name="patient_erase_contact">Solicitud de eliminación de datos</string>
+    <string name="patient_erase_contact_title">¿Borrar los datos de contacto de %1$s?</string>
+    <string name="patient_erase_contact_body">Se borran el teléfono, el correo, la dirección y el contacto de emergencia, también de las versiones anteriores. No se puede deshacer.\n\nSe conservan la identificación, el representante legal y la historia clínica: la ley obliga a guardarlos (LOPDP art. 18), así que la solicitud no los alcanza.\n\nLa solicitud queda registrada en la bitácora.</string>
+    <string name="patient_erase_contact_confirm">Borrar contacto</string>
+    <string name="patient_contact_erased">Se borraron los datos de contacto de %1$s.</string>
+    <string name="patient_erase_contact_failed">No se pudo borrar el contacto. Revisa la conexión e inténtalo de nuevo.</string>
     <string name="patient_restore_failed">No se pudo recuperar al paciente. Revisa la conexión e inténtalo de nuevo.</string>
     <string name="clinic_manage">Administrar clínicas</string>
     <string name="account_menu_of">Mi cuenta: %1$s</string>

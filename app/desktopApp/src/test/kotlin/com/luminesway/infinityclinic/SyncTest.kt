@@ -167,4 +167,46 @@ class SyncTest {
         assertEquals("Penicilina", patients.list(owner, norte.id).value().single { it.document == "1700000001" }.allergies) // nor here
         assertEquals(1, rClinics.list(ownerRemote).value().size) // the worker created no clinic
     }
+
+    /**
+     * R-32: an erasure request answered on the server is answered here too on the next sync, even over a phone changed
+     * here meanwhile, so the contact doesn't go back up; contact given again afterwards syncs as usual.
+     */
+    @Test
+    fun anErasureRequestOnTheServerIsAnsweredHereAndTheContactDoesntComeBack() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val email = "doc@clinica.com"
+        val token = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
+        val patients = PatientApi(server = { here })
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val ana = PatientSummary(
+            firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE,
+            branchId = clinic.branches.single().id, phone = "0991111111", emergencyName = "Luis Torres", allergies = "Penicilina",
+        )
+        patients.create(token, clinic.id, ana).value()
+        val remoteToken = connectRemote(there, email, "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        var state = sync(SyncState())
+        val rPatients = PatientApi(server = { there })
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+
+        patients.update(token, clinic.id, ana.copy(phone = "0992222222")).value() // here, before hearing of the request
+        rPatients.eraseContact(remoteToken, rClinic.id, ana.document).value()
+        state = sync(state)
+        assertTrue(state.conflicts.isEmpty())
+        val mine = patients.get(token, clinic.id, ana.document).value()
+        assertEquals(mine.withoutContact(), mine)
+        assertNotNull(mine.contactErasedAt) // answered here too, so this server's versions lost it as well
+        assertEquals("Penicilina", mine.allergies)
+        val theirs = rPatients.get(remoteToken, rClinic.id, ana.document).value()
+        assertEquals(theirs.withoutContact(), theirs)
+        assertFalse(state.base.values.any { "0991111111" in it.toString() || "0992222222" in it.toString() || "Luis Torres" in it.toString() }) // nor in the sync state
+
+        // Given again afterwards: it syncs up like any edit, without erasing anything again.
+        patients.update(token, clinic.id, mine.copy(phone = "0993333333")).value()
+        state = sync(state)
+        assertEquals("0993333333", rPatients.get(remoteToken, rClinic.id, ana.document).value().phone)
+        assertEquals("0993333333", patients.get(token, clinic.id, ana.document).value().phone)
+    }
 }

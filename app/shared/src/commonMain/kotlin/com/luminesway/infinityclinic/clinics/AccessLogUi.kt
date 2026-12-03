@@ -26,6 +26,7 @@ private val AccessAction.label: StringResource
         AccessAction.EXPORT -> Res.string.access_action_export
         AccessAction.PRINT -> Res.string.access_action_print
         AccessAction.REVEAL_NAME -> Res.string.access_action_reveal_name
+        AccessAction.ERASE_CONTACT -> Res.string.access_action_erase_contact
     }
 
 /** How many lines are drawn. ponytail: the newest ones only; add paging if admins need to scroll further back. */

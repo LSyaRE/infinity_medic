@@ -323,6 +323,51 @@ class PatientTest {
         assertEquals("Torres Ana", reception.patients(clinic.id).body<List<PatientSummary>>().first { it.document == "1700000001" }.displayLabel)
     }
 
+    /** R-32: an erasure request removes the contact everywhere, history and exports included, but no identification or clinical data. */
+    @Test
+    fun anErasureRequestRemovesTheContactEvenFromOldVersionsButKeepsIdentificationAndClinicalData() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1")))).body<Clinic>()
+        admin.send(HttpMethod.Post, "/clinics/${clinic.id}/members", Member("recepcion@clinica.com", Role.WORKER, clinic.branches.single().id, staffType = StaffType.RECEPCION))
+        val withContact = ana.copy(
+            branchId = clinic.branches.single().id, phone = "0991111111", email = "ana@correo.com", address = "Calle 1",
+            emergencyName = "Luis Torres", emergencyRelation = "Hermano", emergencyPhone = "0992222222",
+        )
+        admin.newPatient(clinic.id, withContact)
+        val path = "/clinics/${clinic.id}/patients/1700000001"
+        admin.send(HttpMethod.Put, path, withContact.copy(phone = "0993333333", allergies = "Látex")) // version 1 keeps the first phone
+        admin.send(HttpMethod.Put, path, withContact.copy(phone = "0994444444", allergies = "Látex")) // version 2, the second
+
+        // Only the administrator answers it (403 for the rest); unknown patients are 404.
+        assertEquals(HttpStatusCode.Forbidden, signUp("recepcion@clinica.com").send(HttpMethod.Post, "$path/erase-contact").status)
+        assertEquals(HttpStatusCode.NotFound, admin.send(HttpMethod.Post, "/clinics/${clinic.id}/patients/nadie/erase-contact").status)
+        val erased = admin.send(HttpMethod.Post, "$path/erase-contact").body<PatientSummary>()
+        assertEquals(erased.withoutContact(), erased)
+        assertNotNull(erased.contactErasedAt)
+        // Identification and clinical data stay.
+        assertEquals("Torres Ana" to "Látex", erased.fullName to erased.allergies)
+        assertEquals("Penicilina", transaction(db) { PatientClinicalVersions.selectAll().single()[PatientClinicalVersions.allergies] })
+
+        // No contact left in the stored versions (none added, none lost), nor in the patient's export.
+        val versions = transaction(db) { PatientVersions.selectAll().map { it[PatientVersions.data] } }
+        assertEquals(2, versions.size)
+        val gone = listOf("0991111111", "0992222222", "0993333333", "0994444444", "ana@correo.com", "Calle 1", "Luis Torres", "Hermano")
+        for (data in versions) {
+            assertTrue("Torres" in data, data)
+            for (value in gone) assertFalse(value in data, data)
+        }
+        val export = admin.send(HttpMethod.Get, "$path/export").bodyAsText()
+        for (value in gone) assertFalse(value in export, export)
+
+        // The request is recorded, and logged (R-22).
+        val request = transaction(db) { ErasureRequests.selectAll().single() }
+        assertEquals("1700000001" to "admin@clinica.com", request[ErasureRequests.document] to request[ErasureRequests.requestedBy])
+        val logged = admin.send(HttpMethod.Get, "/clinics/${clinic.id}/access-log").body<AccessLog>().entries.single { it.action == AccessAction.ERASE_CONTACT }
+        assertEquals("admin@clinica.com" to "1700000001", logged.email to logged.document)
+    }
+
         @Test
     fun patientsAndTeamMembersAreDeletedLogicallyAndComeBack() = testApplication {
         val db = testDatabase()

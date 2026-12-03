@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.patients
 
 import com.luminesway.infinityclinic.Branches
+import com.luminesway.infinityclinic.ErasureRequests
 import com.luminesway.infinityclinic.PatientClinical
 import com.luminesway.infinityclinic.PatientClinicalVersions
 import com.luminesway.infinityclinic.PatientVersions
@@ -13,6 +14,8 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.owner
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.jetbrains.exposed.v1.jdbc.insert
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -149,6 +152,38 @@ class PatientService(private val db: Database) {
         patient
     }
 
+    /**
+     * R-32 (LOPDP arts. 15 and 18): answers a live patient's data erasure request. Their contact ([CONTACT_FIELDS])
+     * goes, from the live row and from every version kept in [PatientVersions]: contact isn't a clinical record, so
+     * R-12 doesn't keep it, and an old version must not bring it back in the history or an export (R-33, R-41). The
+     * erasure itself adds no version. Identification, the legal representative and the clinical data
+     * ([PatientClinical] and its versions) stay: the law requires them. The request is kept in [ErasureRequests] and
+     * logged as ERASE_CONTACT (R-22), in the same transaction. Not undoable. Null if there is no such live patient.
+     */
+    fun eraseContact(clinicId: Long, document: String, by: String): PatientSummary? = transaction(db) {
+        find(clinicId, document, deleted = false) ?: return@transaction null
+        val now = System.currentTimeMillis()
+        Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) {
+            for (column in listOf(phone, email, address, emergencyName, emergencyRelation, emergencyPhone)) it[column] = null
+            it[contactErasedAt] = now
+        }
+        val versions = { (PatientVersions.clinicId eq clinicId) and (PatientVersions.document eq document) }
+        for (row in PatientVersions.selectAll().where(versions).toList()) {
+            val data = JsonObject(Json.parseToJsonElement(row[PatientVersions.data]).jsonObject - CONTACT_FIELDS.toSet())
+            PatientVersions.update({ versions() and (PatientVersions.version eq row[PatientVersions.version]) }) {
+                it[PatientVersions.data] = data.toString()
+            }
+        }
+        ErasureRequests.insert {
+            it[ErasureRequests.clinicId] = clinicId
+            it[ErasureRequests.document] = document
+            it[requestedBy] = by
+            it[at] = now
+        }
+        logAccess(by, clinicId, document, AccessAction.ERASE_CONTACT, now) // R-22
+        find(clinicId, document, deleted = false)
+    }
+
     /** Undoes [delete]. Null if there is no such deleted patient. */
     fun restore(clinicId: Long, document: String, by: String): PatientSummary? = transaction(db) {
         find(clinicId, document, deleted = true) ?: return@transaction null
@@ -267,6 +302,7 @@ class PatientService(private val db: Database) {
         branchId = r[Patients.branchId],
         branchName = r.getOrNull(Branches.name),
         clinicId = r[Patients.clinicId],
+        contactErasedAt = r[Patients.contactErasedAt],
     )
 }
 
@@ -357,6 +393,14 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
             val revealed = service.revealName(visible, call.parameters["document"].orEmpty(), call.owner)
             call.respond(clinic.shown(revealed ?: return@post call.respond(HttpStatusCode.NotFound)))
+        }
+        // R-32: only the administrator, who answers for the clinic as data controller: whether the request applies
+        // (LOPDP art. 18) is the clinic's call, and it can't be undone. Only patients of this clinic, not shared ones.
+        post("/{document}/erase-contact") {
+            val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            if (!clinic.isAdmin) return@post call.respond(HttpStatusCode.Forbidden)
+            val erased = service.eraseContact(clinic.id, call.parameters["document"].orEmpty(), call.owner)
+            call.respond(clinic.shown(erased ?: return@post call.respond(HttpStatusCode.NotFound)))
         }
         post("/{document}/restore") {
             val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
