@@ -173,7 +173,12 @@ class PatientService(private val db: Database) {
             it[createdAt] = System.currentTimeMillis()
         }.insertedCount == 1
         if (created) {
-            setClinical(clinicId, p.document, p, by)
+            // Always a row, even empty: a later change then has a replaced version to keep (R-12), see setClinical.
+            PatientClinical.insert {
+                it[PatientClinical.clinicId] = clinicId
+                it[PatientClinical.document] = p.document
+                it.setClinicalValues(p)
+            }
             logAccess(by, clinicId, p.document, AccessAction.CREATE) // R-22
         }
         created
@@ -181,7 +186,9 @@ class PatientService(private val db: Database) {
 
     /**
      * Replaces the details of a live patient of [clinicId] with [p] (already validated and cleaned), keeping the
-     * version it replaces in [PatientVersions] (R-12). Document, branch and creation date never change.
+     * version it replaces in [PatientVersions] (R-12). Document, branch and creation date never change. If no
+     * identification field changes (say only [PatientSummary.catastrophic] did) nothing is kept there: it would be
+     * an identical copy, an entry without changes in the history.
      * The clinical fields are stored apart (R-14, see [setClinical]); with [keepClinical] (R-21: staff who don't see
      * it) they stay as they were. Returns the patient as stored, or null if there is no such live patient.
      */
@@ -189,27 +196,34 @@ class PatientService(private val db: Database) {
         val current = find(clinicId, document, deleted = false) ?: return@transaction null
         val where = { (Patients.clinicId eq clinicId) and (Patients.document eq document) }
         val version = Patients.selectAll().where(where).single()[Patients.version]
-        PatientVersions.insert {
-            it[PatientVersions.clinicId] = clinicId
-            it[PatientVersions.document] = document
-            it[PatientVersions.version] = version
-            it[data] = Json.encodeToString(current.withoutClinical()) // R-14: clinical history is kept apart, below
-            it[replacedBy] = by
-            it[replacedAt] = System.currentTimeMillis()
-        }
-        Patients.update(where) {
-            it.setNames(p)
-            it[Patients.documentType] = p.documentType?.name
-            it[birthDate] = p.birthDate.toString()
-            it[sex] = p.sex?.name
-            it[phone] = p.phone
-            it[email] = p.email
-            it[address] = p.address
-            it[emergencyName] = p.emergencyName
-            it[emergencyRelation] = p.emergencyRelation
-            it[emergencyPhone] = p.emergencyPhone
-            it.setRepresentative(p)
-            it[Patients.version] = version + 1
+        // What the Patients row will hold, compared without the clinical fields (R-14: those are versioned in setClinical).
+        val next = p.copy(
+            document = current.document, branchId = current.branchId, branchName = current.branchName,
+            clinicId = current.clinicId, contactErasedAt = current.contactErasedAt, catastrophic = current.catastrophic,
+        )
+        if (next.withoutClinical() != current.withoutClinical()) {
+            PatientVersions.insert {
+                it[PatientVersions.clinicId] = clinicId
+                it[PatientVersions.document] = document
+                it[PatientVersions.version] = version
+                it[data] = Json.encodeToString(current.withoutClinical()) // R-14: clinical history is kept apart, below
+                it[replacedBy] = by
+                it[replacedAt] = System.currentTimeMillis()
+            }
+            Patients.update(where) {
+                it.setNames(p)
+                it[Patients.documentType] = p.documentType?.name
+                it[birthDate] = p.birthDate.toString()
+                it[sex] = p.sex?.name
+                it[phone] = p.phone
+                it[email] = p.email
+                it[address] = p.address
+                it[emergencyName] = p.emergencyName
+                it[emergencyRelation] = p.emergencyRelation
+                it[emergencyPhone] = p.emergencyPhone
+                it.setRepresentative(p)
+                it[Patients.version] = version + 1
+            }
         }
         if (!keepClinical) setClinical(clinicId, document, p, by)
         logAccess(by, clinicId, document, AccessAction.UPDATE) // R-22
@@ -266,28 +280,22 @@ class PatientService(private val db: Database) {
 
     /**
      * R-14: stores [p]'s clinical fields in [PatientClinical]. Nothing is written if they didn't change; otherwise the
-     * values they replace are kept in [PatientClinicalVersions] with [by] and the time (R-11, R-12).
+     * values they replace are kept in [PatientClinicalVersions] with [by] and the time (R-11, R-12). A patient
+     * without a row (created before [create] always wrote one) counts as having had empty clinical data, so its
+     * first change is kept as a version too and shows in the history.
      */
     private fun setClinical(clinicId: Long, document: String, p: PatientSummary, by: String) {
         val where = { (PatientClinical.clinicId eq clinicId) and (PatientClinical.document eq document) }
-        val old = PatientClinical.selectAll().where(where).singleOrNull()
-        val oldValues = old?.let {
-            listOf(it[PatientClinical.bloodType], it[PatientClinical.allergies], it[PatientClinical.conditions], it[PatientClinical.medications], it[PatientClinical.catastrophic])
-        }
-        val newValues = listOf(p.bloodType, p.allergies, p.conditions, p.medications, p.catastrophic)
-        if (newValues == (oldValues ?: listOf(null, null, null, null, false))) return
-        if (old == null) {
+        if (PatientClinical.selectAll().where(where).empty()) {
             PatientClinical.insert {
                 it[PatientClinical.clinicId] = clinicId
                 it[PatientClinical.document] = document
-                it[bloodType] = p.bloodType
-                it[allergies] = p.allergies
-                it[conditions] = p.conditions
-                it[medications] = p.medications
-                it[catastrophic] = p.catastrophic
             }
-            return
         }
+        val old = PatientClinical.selectAll().where(where).single()
+        val oldValues = listOf(old[PatientClinical.bloodType], old[PatientClinical.allergies], old[PatientClinical.conditions], old[PatientClinical.medications], old[PatientClinical.catastrophic])
+        val newValues = listOf(p.bloodType, p.allergies, p.conditions, p.medications, p.catastrophic)
+        if (newValues == oldValues) return
         PatientClinicalVersions.insert {
             it[PatientClinicalVersions.clinicId] = clinicId
             it[PatientClinicalVersions.document] = document
@@ -301,13 +309,17 @@ class PatientService(private val db: Database) {
             it[replacedAt] = System.currentTimeMillis()
         }
         PatientClinical.update(where) {
-            it[bloodType] = p.bloodType
-            it[allergies] = p.allergies
-            it[conditions] = p.conditions
-            it[medications] = p.medications
-            it[catastrophic] = p.catastrophic
+            it.setClinicalValues(p)
             it[version] = old[PatientClinical.version] + 1
         }
+    }
+
+    private fun UpdateBuilder<*>.setClinicalValues(p: PatientSummary) {
+        this[PatientClinical.bloodType] = p.bloodType
+        this[PatientClinical.allergies] = p.allergies
+        this[PatientClinical.conditions] = p.conditions
+        this[PatientClinical.medications] = p.medications
+        this[PatientClinical.catastrophic] = p.catastrophic
     }
 
     private fun find(clinicId: Long, document: String, deleted: Boolean): PatientSummary? =
