@@ -16,6 +16,9 @@ import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.TerminateRequest
+import com.luminesway.infinityclinic.consultations.Consent
+import com.luminesway.infinityclinic.consultations.ConsentAttachment
+import com.luminesway.infinityclinic.consultations.ConsentStatus
 import com.luminesway.infinityclinic.consultations.Consultation
 import com.luminesway.infinityclinic.consultations.Diagnosis
 import com.luminesway.infinityclinic.consultations.DiagnosisKind
@@ -87,6 +90,13 @@ class ExportTest {
             setBody(Consultation(reason = "Tos", diagnoses = listOf(Diagnosis("J06.9", "", DiagnosisKind.PRESUNTIVO))))
         }.body<Consultation>()
         admin.post(url) { contentType(ContentType.Application.Json); setBody(Consultation(reason = "Tos seca", replacesId = original.id)) }
+        // R-15: a consent with its signed scan, exported and erased with the rest.
+        val consents = "/clinics/${clinic.id}/patients/1700000001/consents"
+        val consent = admin.post(consents) { contentType(ContentType.Application.Json); setBody(Consent(original.id, ConsentStatus.ACEPTADO, consentProcedure())) }.body<Consent>()
+        admin.post("$consents/${consent.id}/attachment") {
+            contentType(ContentType.Application.Json)
+            setBody(ConsentAttachment(java.util.Base64.getEncoder().encodeToString("%PDF-1.4 firmado".toByteArray())))
+        }
 
         // Only the administrator: a member and a stranger get 404, and can't terminate either.
         for (other in listOf(signUp("medico@clinica.com"), signUp("otro@clinica.com"))) {
@@ -103,7 +113,7 @@ class ExportTest {
         assertTrue(Regex("""infinity-clinic-export-\d{4}-\d{2}-\d{2}\.zip""").containsMatchIn(disposition), disposition)
         val files = unzip(response.body<ByteArray>())
         assertEquals(
-            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "bitacora.json"),
+            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "bitacora.json"),
             files.keys,
         )
         val json = Json { ignoreUnknownKeys = true }
@@ -132,6 +142,10 @@ class ExportTest {
         assertTrue(log.intact)
         assertTrue(AccessAction.CREATE in log.entries.map { it.action })
         assertTrue(files.getValue("LEEME.txt").contains("consultas.json"))
+        val exportedConsent = json.decodeFromString<List<Consent>>(files.getValue("consentimientos.json")).single()
+        assertTrue(exportedConsent.hasAttachment)
+        assertEquals(consent.id, json.decodeFromString<List<ConsentAttachment>>(files.getValue("consentimientos-adjuntos.json")).single().consentId)
+        assertTrue(files.getValue("LEEME.txt").contains("consentimientos-adjuntos.json"))
 
         // R-22: the export itself is logged, by whom.
         val export = admin.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first()
@@ -148,7 +162,7 @@ class ExportTest {
         assertEquals(emptyList(), admin.get("/clinics").body<List<Clinic>>())
         // Erased for real: no row of it is left, and the access log is still whole.
         transaction(db) {
-            for (table in listOf("clinics", "branches", "members", "patients", "patient_versions", "patient_clinical", "patient_clinical_versions", "consultations", "consultation_diagnoses")) {
+            for (table in listOf("clinics", "branches", "members", "patients", "patient_versions", "patient_clinical", "patient_clinical_versions", "consultations", "consultation_diagnoses", "consents", "consent_attachments")) {
                 var count = -1
                 exec("SELECT count(*) FROM $table") { rs -> rs.next(); count = rs.getInt(1) }
                 assertEquals(0, count, table)

@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.clinics
 
+import com.luminesway.infinityclinic.consultations.Consent
+import com.luminesway.infinityclinic.consultations.ConsentAttachment
 import com.luminesway.infinityclinic.consultations.Consultation
 import com.luminesway.infinityclinic.consultations.RestCertificate
 import com.luminesway.infinityclinic.consultations.Prescription
@@ -22,7 +24,7 @@ fun exportFileName(date: LocalDate): String = "infinity-clinic-export-$date.zip"
  * R-41 (LOPDP art. 17, portability): body of `GET /clinics/{id}/patients/{document}/export`, one patient's data in the
  * shapes of the clinic export (R-33): the record with its clinical data, every replaced version (R-12) and the
  * consultations, corrections included, and the documents issued from them: [prescriptions] (R-43) and
- * [restCertificates] (R-44), voided and annulled ones too.
+ * [restCertificates] (R-44), voided and annulled ones too, and the informed [consents] (R-15) with their scans.
  */
 @Serializable
 data class ExportedPatientRecord(
@@ -33,6 +35,8 @@ data class ExportedPatientRecord(
     val exportedAt: Long,
     val restCertificates: List<RestCertificate> = emptyList(),
     val prescriptions: List<Prescription> = emptyList(),
+    val consents: List<Consent> = emptyList(),
+    val consentAttachments: List<ConsentAttachment> = emptyList(),
 )
 
 // R-33: entries of the clinic export's JSON files (see the server's ExportService and the LEEME.txt it writes).

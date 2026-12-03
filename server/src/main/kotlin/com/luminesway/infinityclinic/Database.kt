@@ -276,6 +276,46 @@ object Prescriptions : Table("prescriptions") {
     }
 }
 
+/**
+ * R-15: informed consents (form 024), each taken in one consultation. R-12: insert-only, like [Consultations]; revoking
+ * is a new row whose [replacesId] points at the accepted one (unique: revoked once). [procedure] is the
+ * ConsentProcedure JSON (sections a–f), null on a revocation. The representative who signed is copied from the patient
+ * (R-06), and the professional's profile with [issuer] (R-11, R-42).
+ */
+object Consents : Table("consents") {
+    val id = long("id").autoIncrement()
+    val consultationId = long("consultation_id").references(Consultations.id)
+    val clinicId = long("clinic_id").references(Clinics.id)
+    val document = varchar("document", 32)
+    val authorEmail = varchar("author_email", 320) // R-11: from the token
+    val createdAt = long("created_at") // server clock
+    val status = varchar("status", 16) // ConsentStatus name
+    val procedure = text("procedure").nullable()
+    val refusedToSign = bool("refused_to_sign").default(false)
+    val witnessName = varchar("witness_name", 80).nullable()
+    val witnessDocument = varchar("witness_document", 80).nullable()
+    val representativeName = varchar("representative_name", 200).nullable()
+    val representativeDocument = varchar("representative_document", 32).nullable()
+    val representativeRelation = varchar("representative_relation", 80).nullable()
+    val representativePhone = varchar("representative_phone", 40).nullable()
+    internal val issuer = IssuerColumns(this)
+    val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
+    override val primaryKey = PrimaryKey(id)
+
+    init {
+        index(false, clinicId, document)
+    }
+}
+
+/** R-15: the signed paper of a consent, scanned (PNG, JPEG or PDF in Base64). Added once per consent, never replaced (R-12). */
+object ConsentAttachments : Table("consent_attachments") {
+    val consentId = long("consent_id").references(Consents.id)
+    val data = text("data")
+    val uploadedBy = varchar("uploaded_by", 320)
+    val uploadedAt = long("uploaded_at")
+    override val primaryKey = PrimaryKey(consentId)
+}
+
 /** R-25: breach notices from the operator to the clinics they affect (see core Incident). */
 object Incidents : Table("incidents") {
     val id = long("id").autoIncrement()
@@ -343,6 +383,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         if (patientColumns.isNotEmpty() && "clinic_id" !in patientColumns) exec("ALTER TABLE patients RENAME TO patients_before_clinics")
         SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
         SchemaUtils.create(RestCertificates, Prescriptions)
+        SchemaUtils.create(Consents, ConsentAttachments)
         val hadDocumentType = "document_type" in columnsOf("patients")
         // Patients from before branches keep an unknown (null) branch.
         addMissing(
