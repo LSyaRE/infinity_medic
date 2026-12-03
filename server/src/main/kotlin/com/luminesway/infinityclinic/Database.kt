@@ -243,7 +243,7 @@ fun isEncryptedDatabase(file: File): Boolean {
 }
 
 /** Raw 256-bit key, no KDF: it is random already, and Exposed opens a connection per transaction. */
-private fun cipherProperties(key: String): Properties =
+internal fun cipherProperties(key: String): Properties =
     SQLiteMCChacha20Config.getDefault().withRawUnsaltedKey(HexFormat.of().parseHex(key)).build().toProperties()
 
 /**

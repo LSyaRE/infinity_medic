@@ -1,8 +1,11 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.backup.Backups
 import com.luminesway.infinityclinic.sync.SyncStorage
 import com.sun.jna.platform.win32.Crypt32Util
 import demo1.app.shared.generated.resources.Res
+import demo1.app.shared.generated.resources.backup_restore_failed_body
+import demo1.app.shared.generated.resources.backup_restore_failed_title
 import demo1.app.shared.generated.resources.local_key_error_body
 import demo1.app.shared.generated.resources.local_key_error_title
 import kotlinx.coroutines.runBlocking
@@ -24,6 +27,7 @@ class JVMPlatform : Platform {
             tmp.toPath().let { java.nio.file.Files.move(it, File(localDataDir, name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
         }
     }
+    override val backups get() = desktopBackups
     override val commandKey: String =
         if (System.getProperty("os.name").orEmpty().startsWith("Mac")) "⌘" else "Ctrl "
 }
@@ -35,6 +39,14 @@ val localDataDir: File by lazy {
 }
 
 actual fun getPlatform(): Platform = JVMPlatform()
+
+/** Set by desktopApp before the window opens: the local server keeps the backups, and this module can't see it. */
+var desktopBackups: Backups? = null
+
+/** The localized text that tells the user a restore asked for in Settings failed, and the data was left as it was. */
+fun restoreErrorMessage(e: Throwable): Pair<String, String> = runBlocking {
+    getString(Res.string.backup_restore_failed_title) to getString(Res.string.backup_restore_failed_body, e.message.orEmpty())
+}
 
 /**
  * R-23: the key that encrypts the local database, as 64 hex chars (256 random bits). Made on first start and kept by

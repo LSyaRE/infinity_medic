@@ -23,6 +23,16 @@ fun main() {
         JOptionPane.showMessageDialog(null, body, title, JOptionPane.ERROR_MESSAGE)
         exitProcess(1)
     }
+    // R-23: backups next to the database. A restore asked for in Settings applies here, before the database opens.
+    // ponytail: assumes no other window of the app has this database open; check the port first if that happens.
+    val backups = LocalBackups(db.path, key, File(localDataDir, "backups"))
+    try {
+        backups.applyPendingRestore()
+    } catch (e: Exception) {
+        val (title, body) = restoreErrorMessage(e)
+        JOptionPane.showMessageDialog(null, body, title, JOptionPane.WARNING_MESSAGE)
+    }
+    desktopBackups = backups
     startLocalServer(db.path, key = key) // false: something already serves the port, the app uses it
     runApp()
 }

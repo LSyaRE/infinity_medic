@@ -416,4 +416,18 @@
     <string name="incident_ack">Understood</string>
     <string name="local_key_error_title">Infinity Clinic can’t open</string>
     <string name="local_key_error_body">The key that encrypts this computer’s data could not be obtained. Infinity Clinic keeps it in the system’s secure store (Windows, the macOS keychain, or Secret Service on Linux, e.g. gnome-keyring). Check that it is available and unlocked.\n\nDetails: %1$s</string>
+    <string name="backup_title">Backups</string>
+    <string name="backup_body">An encrypted copy of this computer’s data, every day when the app opens. Each copy is checked to restore, and the latest 30 are kept.</string>
+    <string name="backup_never">No backups yet.</string>
+    <string name="backup_last_ok">Last backup: %1$s, checked.</string>
+    <string name="backup_last_failed">The backup of %1$s failed: %2$s</string>
+    <string name="backup_now">Back up now</string>
+    <string name="backup_restore">Restore…</string>
+    <string name="backup_restore_title">Restore a backup</string>
+    <string name="backup_restore_body">This computer’s data will go back to how it was in the chosen backup. The current database is kept first as another backup, so it can be undone. It applies the next time you open the app.</string>
+    <string name="backup_restore_confirm">Restore on reopen</string>
+    <string name="backup_restore_pending">Close and reopen the app to finish restoring.</string>
+    <string name="backup_failed_notice">Today’s backup failed. See Settings › Server › Backups.</string>
+    <string name="backup_restore_failed_title">The backup could not be restored</string>
+    <string name="backup_restore_failed_body">The data was left as it was before restoring.\n\nDetails: %1$s</string>
 </resources>

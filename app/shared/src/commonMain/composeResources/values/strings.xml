@@ -417,4 +417,18 @@
     <string name="incident_ack">Entendido</string>
     <string name="local_key_error_title">No se puede abrir Infinity Clinic</string>
     <string name="local_key_error_body">No se pudo obtener la clave que cifra los datos de este equipo. Infinity Clinic la guarda en el almacén seguro del sistema (Windows, llavero de macOS o Secret Service en Linux, por ejemplo gnome-keyring). Revisa que esté disponible y desbloqueado.\n\nDetalle: %1$s</string>
+    <string name="backup_title">Respaldos</string>
+    <string name="backup_body">Una copia cifrada de los datos de esta computadora, cada día al abrir la app. Se comprueba que cada copia se pueda restaurar y se guardan las últimas 30.</string>
+    <string name="backup_never">Aún no hay respaldos.</string>
+    <string name="backup_last_ok">Último respaldo: %1$s, comprobado.</string>
+    <string name="backup_last_failed">El respaldo del %1$s falló: %2$s</string>
+    <string name="backup_now">Respaldar ahora</string>
+    <string name="backup_restore">Restaurar…</string>
+    <string name="backup_restore_title">Restaurar un respaldo</string>
+    <string name="backup_restore_body">Los datos de esta computadora volverán a estar como en el respaldo elegido. Antes se guarda la base actual como otro respaldo, para poder deshacerlo. Se aplica la próxima vez que abras la app.</string>
+    <string name="backup_restore_confirm">Restaurar al reabrir</string>
+    <string name="backup_restore_pending">Cierra y vuelve a abrir la app para terminar de restaurar.</string>
+    <string name="backup_failed_notice">El respaldo de hoy falló. Revisa Ajustes › Servidor › Respaldos.</string>
+    <string name="backup_restore_failed_title">No se pudo restaurar el respaldo</string>
+    <string name="backup_restore_failed_body">Los datos quedaron como estaban antes de restaurar.\n\nDetalle: %1$s</string>
 </resources>
