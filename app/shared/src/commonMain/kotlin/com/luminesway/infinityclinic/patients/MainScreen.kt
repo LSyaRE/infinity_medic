@@ -513,6 +513,7 @@ fun MainScreen(
                         canPrescribe = clinic.myStaffType.prescribes,
                         myEmail = session.email,
                         missingRepresentative = patient.missingRepresentative(today()),
+                        documentType = patient.documentType,
                     )
                 } else {
                     PatientOverview(

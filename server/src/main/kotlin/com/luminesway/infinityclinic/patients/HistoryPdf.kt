@@ -157,6 +157,7 @@ internal fun documentLabel(type: DocumentType) = when (type) {
     DocumentType.CEDULA -> "Cédula"
     DocumentType.PASAPORTE -> "Pasaporte"
     DocumentType.REFUGIADO -> "Documento de refugiado"
+    DocumentType.SIN_DOCUMENTO -> "Código temporal" // R-02: patient without an ID document
 }
 
 internal fun professionLabel(p: Profession) = when (p) {

@@ -94,6 +94,8 @@
     <string name="document_type_cedula">Cédula</string>
     <string name="document_type_pasaporte">Pasaporte</string>
     <string name="document_type_refugiado">Carné de refugiado</string>
+    <string name="document_type_sin_documento">Sin documento</string>
+    <string name="new_patient_temporary_code">Sin documento: código temporal de 17 dígitos.</string>
     <string name="new_patient_birth_future">La fecha no puede ser futura.</string>
     <string name="new_patient_email_invalid">Revisa el correo, por ejemplo nombre@correo.com.</string>
     <string name="new_patient_saved">«%1$s» registrado.</string>

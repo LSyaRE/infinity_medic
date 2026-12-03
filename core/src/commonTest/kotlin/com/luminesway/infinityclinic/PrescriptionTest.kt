@@ -8,6 +8,7 @@ import com.luminesway.infinityclinic.consultations.PrescriptionStatus
 import com.luminesway.infinityclinic.consultations.mayBeReplacedBy
 import com.luminesway.infinityclinic.consultations.prescribes
 import com.luminesway.infinityclinic.consultations.validate
+import com.luminesway.infinityclinic.patients.DocumentType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -41,11 +42,11 @@ class PrescriptionTest {
 
     @Test
     fun controlledNeedsAnIdDocument() {
-        // R-43 (C09, decision 5): cédula, passport or refugee card are fine; the temporary 17-digit code isn't.
+        // R-43 (C09, decision 5): cédula, passport or refugee card are fine; SIN_DOCUMENTO isn't. By type, not number (C34).
         val controlled = Prescription(1, listOf(item), controlled = true)
-        for (document in listOf("1710034065", "AB123456", "12345678901234567X")) assertEquals(emptySet(), controlled.validate(document), document)
-        assertEquals(setOf(PrescriptionError.CONTROLLED_NO_DOCUMENT), controlled.validate(" 12345678901234567 "))
-        assertEquals(emptySet(), Prescription(1, listOf(item)).validate("12345678901234567")) // only controlled ones
+        for (type in listOf(DocumentType.CEDULA, DocumentType.PASAPORTE, DocumentType.REFUGIADO, null)) assertEquals(emptySet(), controlled.validate(type), "$type")
+        assertEquals(setOf(PrescriptionError.CONTROLLED_NO_DOCUMENT), controlled.validate(DocumentType.SIN_DOCUMENTO))
+        assertEquals(emptySet(), Prescription(1, listOf(item)).validate(DocumentType.SIN_DOCUMENTO)) // only controlled ones
     }
 
     @Test

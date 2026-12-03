@@ -93,6 +93,8 @@
     <string name="document_type_cedula">Cédula (ID card)</string>
     <string name="document_type_pasaporte">Passport</string>
     <string name="document_type_refugiado">Refugee card</string>
+    <string name="document_type_sin_documento">No document</string>
+    <string name="new_patient_temporary_code">No document: temporary 17-digit code.</string>
     <string name="new_patient_birth_future">The date can’t be in the future.</string>
     <string name="new_patient_email_invalid">Check the email, e.g. name@example.com.</string>
     <string name="new_patient_saved">“%1$s” registered.</string>

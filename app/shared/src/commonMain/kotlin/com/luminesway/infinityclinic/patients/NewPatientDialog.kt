@@ -62,6 +62,7 @@ internal val DocumentType.label: StringResource
         DocumentType.CEDULA -> Res.string.document_type_cedula
         DocumentType.PASAPORTE -> Res.string.document_type_pasaporte
         DocumentType.REFUGIADO -> Res.string.document_type_refugiado
+        DocumentType.SIN_DOCUMENTO -> Res.string.document_type_sin_documento
     }
 
 internal fun LocalDate.display(): String =
@@ -252,9 +253,13 @@ fun NewPatientDialog(
                         FilterChip(selected = documentType == type, onClick = { documentType = type }, label = { Text(stringResource(type.label)) })
                     }
                 }
+                // R-02: without a document, the number is a temporary 17-digit code; say so instead of "invalid cédula".
+                val temporary = documentType == DocumentType.SIN_DOCUMENTO
                 FormField(
                     document, { document = it }, stringResource(Res.string.new_patient_document),
-                    error = errorOf(PatientError.DOCUMENT_REQUIRED, PatientError.DOCUMENT_INVALID, PatientError.DOCUMENT_TAKEN),
+                    error = errorOf(PatientError.DOCUMENT_REQUIRED, PatientError.DOCUMENT_INVALID, PatientError.DOCUMENT_TAKEN)
+                        ?.let { if (temporary && it == Res.string.new_patient_document_invalid) Res.string.new_patient_temporary_code else it },
+                    supporting = if (temporary) stringResource(Res.string.new_patient_temporary_code) else null,
                     readOnly = p != null, // the record's number (R-03): a wrong one is a new patient, not an edit
                 )
                 val age = birthDate?.takeIf { it <= today }?.let { PatientSummary("", "", "", it).ageOn(today) }
