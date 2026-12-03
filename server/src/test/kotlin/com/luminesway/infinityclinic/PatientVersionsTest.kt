@@ -1,0 +1,131 @@
+package com.luminesway.infinityclinic
+
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.auth.AuthResponse
+import com.luminesway.infinityclinic.auth.Credentials
+import com.luminesway.infinityclinic.clinics.Branch
+import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.Member
+import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.clinics.StaffType
+import com.luminesway.infinityclinic.patients.PatientSummary
+import com.luminesway.infinityclinic.patients.PatientVersion
+import com.luminesway.infinityclinic.patients.Sex
+import io.ktor.client.*
+import io.ktor.client.call.*
+import io.ktor.client.plugins.*
+import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.*
+import io.ktor.server.testing.*
+import kotlinx.datetime.LocalDate
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import kotlin.test.*
+
+/** R-12: a patient's replaced versions can be read, with who replaced them (R-11), within what R-21 lets each one see. */
+class PatientVersionsTest {
+    private suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
+        val token = createClient { install(ContentNegotiation) { json() } }.post("/auth/register") {
+            contentType(ContentType.Application.Json)
+            setBody(Credentials(email, "secreto123"))
+        }.body<AuthResponse>().token
+        return createClient {
+            install(ContentNegotiation) { json() }
+            defaultRequest { bearerAuth(token) }
+        }
+    }
+
+    @Test
+    fun twoEditsGiveTwoVersionsNewestFirstWithTheirAuthorClinicalOnesOnlyForTheHealthChain() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        for ((email, type) in listOf("recepcion@clinica.com" to StaffType.RECEPCION, "medico@clinica.com" to StaffType.MEDICINA)) {
+            admin.post("/clinics/${clinic.id}/members") {
+                contentType(ContentType.Application.Json)
+                setBody(Member(email, Role.WORKER, clinic.branches.single().id, staffType = type))
+            }
+        }
+        val ana = PatientSummary(
+            firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1),
+            sex = Sex.FEMALE, allergies = "Penicilina", branchId = clinic.branches.single().id,
+        )
+        admin.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+        val path = "/clinics/${clinic.id}/patients/1700000001"
+        admin.put(path) { contentType(ContentType.Application.Json); setBody(ana.copy(phone = "0999999999")) }
+        val doctor = signUp("medico@clinica.com")
+        doctor.put(path) { contentType(ContentType.Application.Json); setBody(ana.copy(phone = "0999999999", middleName = "María", allergies = "Látex")) }
+
+        val seen = doctor.get("$path/versions").body<List<PatientVersion>>()
+        val identification = seen.filterNot { it.clinical }
+        assertEquals(listOf(2 to "medico@clinica.com", 1 to "admin@clinica.com"), identification.map { it.version to it.replacedBy })
+        assertEquals(listOf("0999999999", null), identification.map { it.data.phone })
+        assertTrue(identification[0].replacedAt >= identification[1].replacedAt)
+        val clinical = seen.single { it.clinical }
+        assertEquals(Triple(1, "Penicilina", "medico@clinica.com"), Triple(clinical.version, clinical.data.allergies, clinical.replacedBy))
+
+        // R-21: reception gets the identification versions only, and no clinical value in them.
+        val reception = signUp("recepcion@clinica.com")
+        val forReception = reception.get("$path/versions").body<List<PatientVersion>>()
+        assertEquals(listOf(2, 1), forReception.map { it.version })
+        assertTrue(forReception.none { it.clinical || it.data.hasClinical })
+
+        assertEquals(HttpStatusCode.NotFound, doctor.get("/clinics/${clinic.id}/patients/nadie/versions").status)
+        assertEquals(HttpStatusCode.NotFound, signUp("otro@clinica.com").get("$path/versions").status)
+
+        // R-22: each read of the history is logged as a READ of the record, by whoever read it.
+        val reads = admin.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.filter { it.action == AccessAction.READ }
+        assertEquals(listOf("recepcion@clinica.com", "medico@clinica.com"), reads.map { it.email })
+    }
+
+    @Test
+    fun versionsFromBeforeTheNameSplitAndTheClinicalSplitStillRead() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        admin.post("/clinics/${clinic.id}/members") {
+            contentType(ContentType.Application.Json)
+            setBody(Member("recepcion@clinica.com", Role.WORKER, clinic.branches.single().id, staffType = StaffType.RECEPCION))
+        }
+        admin.post("/clinics/${clinic.id}/patients") {
+            contentType(ContentType.Application.Json)
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id))
+        }
+        // Rows as older servers wrote them: one "name" (before R-01), then clinical fields inside (before R-14).
+        transaction(db) {
+            for ((version, data) in listOf(
+                1 to """{"name":"Ana Torres","document":"1700000001","birthDate":"1990-01-01"}""",
+                2 to """{"firstSurname":"Torres","firstName":"Ana","document":"1700000001","birthDate":"1990-01-01","allergies":"Polen","bloodType":"O+"}""",
+            )) {
+                PatientVersions.insert {
+                    it[clinicId] = clinic.id
+                    it[document] = "1700000001"
+                    it[PatientVersions.version] = version
+                    it[PatientVersions.data] = data
+                    it[replacedBy] = "antes@clinica.com"
+                    it[replacedAt] = version * 1000L
+                }
+            }
+        }
+        val versions = admin.get("/clinics/${clinic.id}/patients/1700000001/versions").body<List<PatientVersion>>()
+        assertEquals(listOf(2, 1), versions.map { it.version })
+        assertEquals("Polen", versions[0].data.allergies) // the administrator is in the health chain
+        val oldName = versions[1].data
+        assertEquals(Triple("", "Ana Torres", true), Triple(oldName.firstSurname, oldName.firstName, oldName.nameNeedsReview))
+        // R-21: the clinical values inside an old row are hidden from reception like any others.
+        val forReception = signUp("recepcion@clinica.com").get("/clinics/${clinic.id}/patients/1700000001/versions").body<List<PatientVersion>>()
+        assertEquals(listOf(2, 1), forReception.map { it.version })
+        assertTrue(forReception.none { it.data.hasClinical })
+    }
+}

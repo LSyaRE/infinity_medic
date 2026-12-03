@@ -14,7 +14,9 @@ import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.getPlatform
 import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.clinics.label
+import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.display
+import com.luminesway.infinityclinic.patients.label
 import com.luminesway.infinityclinic.settings.LocalAppSettings
 import com.luminesway.infinityclinic.ui.PasswordField
 import demo1.app.shared.generated.resources.*
@@ -206,13 +208,16 @@ private fun Choice(side: String, value: String, selected: Boolean, onSelect: () 
     }
 }
 
+/** A synced field's value as text, also used by the patient's change history. */
 @Composable
-private fun displayValue(field: String, value: JsonElement): String {
+internal fun displayValue(field: String, value: JsonElement): String {
     val primitive = value as? JsonPrimitive
     return when {
         value is JsonNull || primitive?.content.isNullOrEmpty() -> stringResource(Res.string.sync_empty)
         field == "photo" || field == "logo" -> stringResource(Res.string.sync_image)
-        field == "sharePatients" -> stringResource(if (primitive?.booleanOrNull == true) Res.string.sync_yes else Res.string.sync_no)
+        field in setOf("sharePatients", "legallyIncapable", "catastrophic") ->
+            stringResource(if (primitive?.booleanOrNull == true) Res.string.sync_yes else Res.string.sync_no)
+        field == "documentType" -> DocumentType.entries.firstOrNull { it.name == primitive?.content }?.let { stringResource(it.label) } ?: primitive!!.content
         field == "typology" -> Typology.entries.firstOrNull { it.name == primitive?.content }?.let { stringResource(it.label) } ?: primitive!!.content
         field == "sex" -> stringResource(if (primitive?.content == "MALE") Res.string.new_patient_sex_male else Res.string.new_patient_sex_female)
         field == "birthDate" || field == "permitExpiresOn" -> runCatching { kotlinx.datetime.LocalDate.parse(primitive!!.content).display() }.getOrDefault(primitive!!.content)
@@ -242,7 +247,8 @@ private val SyncKind.label: StringResource get() = when (this) {
     SyncKind.PATIENT -> Res.string.sync_kind_patient
 }
 
-private fun fieldLabel(field: String): StringResource = when (field) {
+/** A synced field's name, also used by the patient's change history. */
+internal fun fieldLabel(field: String): StringResource = when (field) {
     "name" -> Res.string.sync_field_name
     "firstSurname" -> Res.string.sync_field_first_surname
     "secondSurname" -> Res.string.sync_field_second_surname
@@ -278,5 +284,6 @@ private fun fieldLabel(field: String): StringResource = when (field) {
     "typology" -> Res.string.sync_field_typology
     "ruesCode" -> Res.string.sync_field_ruesCode
     "permitExpiresOn" -> Res.string.sync_field_permitExpiresOn
+    "documentType" -> Res.string.sync_field_documentType
     else -> Res.string.sync_field_medications
 }

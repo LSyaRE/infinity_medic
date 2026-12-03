@@ -13,6 +13,9 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.owner
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.jetbrains.exposed.v1.jdbc.insert
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -51,9 +54,7 @@ class PatientService(private val db: Database) {
      * the patient's own clinic (R-22). Null, and nothing logged, if there is no such patient.
      */
     fun get(clinicIds: List<Long>, document: String, by: String): PatientSummary? = transaction(db) {
-        val patient = patientRows.selectAll()
-            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
-            .firstOrNull()?.let(::toPatient) ?: return@transaction null
+        val patient = live(clinicIds, document) ?: return@transaction null
         logAccess(by, patient.clinicId, document, AccessAction.READ)
         patient
     }
@@ -64,12 +65,42 @@ class PatientService(private val db: Database) {
      * is no such patient.
      */
     fun revealName(clinicIds: List<Long>, document: String, by: String): PatientSummary? = transaction(db) {
-        val patient = patientRows.selectAll()
-            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
-            .firstOrNull()?.let(::toPatient) ?: return@transaction null
+        val patient = live(clinicIds, document) ?: return@transaction null
         logAccess(by, patient.clinicId, document, AccessAction.REVEAL_NAME)
         patient
     }
+
+    /**
+     * R-12: the replaced versions of a live patient among [clinicIds], identification and clinical (R-14) together,
+     * newest first; who may see the clinical ones is the route's call (R-21). Logged as a READ by [by] (R-22).
+     * Null, and nothing logged, if there is no such patient.
+     */
+    fun versions(clinicIds: List<Long>, document: String, by: String): List<PatientVersion>? = transaction(db) {
+        val patient = live(clinicIds, document) ?: return@transaction null
+        val identification = PatientVersions.selectAll()
+            .where { (PatientVersions.clinicId eq patient.clinicId) and (PatientVersions.document eq document) }
+            .mapNotNull { r ->
+                // ponytail: a row not even storedVersion can read is left out rather than failing the whole history.
+                val data = runCatching { storedVersion(r[PatientVersions.data]) }.getOrNull() ?: return@mapNotNull null
+                PatientVersion(r[PatientVersions.version], data, r[PatientVersions.replacedBy], r[PatientVersions.replacedAt])
+            }
+        val clinical = PatientClinicalVersions.selectAll()
+            .where { (PatientClinicalVersions.clinicId eq patient.clinicId) and (PatientClinicalVersions.document eq document) }
+            .map { r ->
+                val data = patient.copy(
+                    bloodType = r[PatientClinicalVersions.bloodType], allergies = r[PatientClinicalVersions.allergies],
+                    conditions = r[PatientClinicalVersions.conditions], medications = r[PatientClinicalVersions.medications],
+                    catastrophic = r[PatientClinicalVersions.catastrophic],
+                )
+                PatientVersion(r[PatientClinicalVersions.version], data, r[PatientClinicalVersions.replacedBy], r[PatientClinicalVersions.replacedAt], clinical = true)
+            }
+        logAccess(by, patient.clinicId, document, AccessAction.READ)
+        (identification + clinical).sortedWith(compareByDescending<PatientVersion> { it.replacedAt }.thenByDescending { it.version })
+    }
+
+    private fun live(clinicIds: List<Long>, document: String): PatientSummary? = patientRows.selectAll()
+        .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
+        .firstOrNull()?.let(::toPatient)
 
     /**
      * Stores an already validated, cleaned patient in [clinicId]. Returns false if the document is taken there or in
@@ -270,6 +301,21 @@ class PatientService(private val db: Database) {
     )
 }
 
+private val lenientJson = Json { ignoreUnknownKeys = true }
+
+/**
+ * A [PatientVersions] row's JSON as a patient. Tolerates old rows: from before R-01 they carry one `"name"`, which goes
+ * whole into the first name flagged for review, as the migration did with live patients; from before R-14 they still
+ * carry clinical fields, which the route hides like any others (R-21).
+ */
+internal fun storedVersion(data: String): PatientSummary {
+    val json = lenientJson.parseToJsonElement(data).jsonObject
+    val named = if ("firstName" in json) json else JsonObject(
+        json + mapOf("firstSurname" to JsonPrimitive(""), "firstName" to (json["name"] ?: JsonPrimitive("")), "nameNeedsReview" to JsonPrimitive(true)),
+    )
+    return lenientJson.decodeFromJsonElement(PatientSummary.serializer(), named)
+}
+
 /**
  * R-21: the one gate for clinical data. Patient routes answer through [shown] and receive through [receivePatient],
  * so staff outside the health chain ([StaffType.seesClinical] false) neither get nor write clinical fields. Consultation routes check it too.
@@ -357,6 +403,13 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
             val revealed = service.revealName(visible, call.parameters["document"].orEmpty(), call.owner)
             call.respond(clinic.shown(revealed ?: return@post call.respond(HttpStatusCode.NotFound)))
+        }
+        // R-12: any role may see what changed and who changed it; the clinical versions only the health chain (R-21).
+        get("/{document}/versions") {
+            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val versions = service.versions(visible, call.parameters["document"].orEmpty(), call.owner)
+                ?: return@get call.respond(HttpStatusCode.NotFound)
+            call.respond(versions.filter { clinic.seesClinical || !it.clinical }.map { it.copy(data = clinic.shown(it.data)) })
         }
         post("/{document}/restore") {
             val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)

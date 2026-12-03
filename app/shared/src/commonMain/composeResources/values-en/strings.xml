@@ -421,6 +421,13 @@
     <string name="sync_field_allergies">Allergies</string>
     <string name="sync_field_conditions">Chronic conditions</string>
     <string name="sync_field_medications">Current medication</string>
+    <string name="sync_field_documentType">Document type</string>
+    <string name="patient_versions">Change history</string>
+    <string name="patient_versions_empty">Not changed since it was registered.</string>
+    <string name="patient_versions_failed">Couldn’t load the history. Try again.</string>
+    <string name="patient_versions_by">%1$s · %2$s</string>
+    <string name="patient_versions_no_visible_changes">No changes you can see.</string>
+    <string name="patient_versions_change">%1$s → %2$s</string>
     <string name="sync_field_typology">Typology</string>
     <string name="sync_field_ruesCode">RUES Unicódigo</string>
     <string name="sync_field_permitExpiresOn">ACESS permit expiry</string>

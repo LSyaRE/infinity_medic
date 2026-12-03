@@ -62,6 +62,11 @@ class PatientApi(
         client.post("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/reveal-name") { bearerAuth(token) }
     }
 
+    /** R-12: the patient's replaced versions, newest first, with who replaced them; the server logs it as a READ (R-22). */
+    suspend fun versions(token: String, clinicId: Long, document: String): ApiResult<List<PatientVersion>> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/versions") { bearerAuth(token) }
+    }
+
     suspend fun restore(token: String, clinicId: Long, document: String): ApiResult<PatientSummary> = apiCall {
         client.post("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/restore") { bearerAuth(token) }
     }

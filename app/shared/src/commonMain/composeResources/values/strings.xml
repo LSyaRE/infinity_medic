@@ -422,6 +422,13 @@
     <string name="sync_field_allergies">Alergias</string>
     <string name="sync_field_conditions">Enfermedades crónicas</string>
     <string name="sync_field_medications">Medicación actual</string>
+    <string name="sync_field_documentType">Tipo de documento</string>
+    <string name="patient_versions">Historial de cambios</string>
+    <string name="patient_versions_empty">No se ha modificado desde que se registró.</string>
+    <string name="patient_versions_failed">No se pudo cargar el historial. Inténtalo de nuevo.</string>
+    <string name="patient_versions_by">%1$s · %2$s</string>
+    <string name="patient_versions_no_visible_changes">Sin cambios visibles para ti.</string>
+    <string name="patient_versions_change">%1$s → %2$s</string>
     <string name="sync_field_typology">Tipología</string>
     <string name="sync_field_ruesCode">Unicódigo RUES</string>
     <string name="sync_field_permitExpiresOn">Vencimiento del permiso ACESS</string>
