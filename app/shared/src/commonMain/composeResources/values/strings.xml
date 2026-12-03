@@ -32,6 +32,8 @@
     <string name="patients_empty_body">Los pacientes que registres aparecerán aquí. Empieza con «Nuevo paciente».</string>
     <string name="patients_no_results">Ningún paciente coincide con «%1$s»</string>
     <string name="search_clear">Borrar búsqueda</string>
+    <string name="diagnosis_search_label">Diagnóstico (CIE‑10): código o texto</string>
+    <string name="diagnosis_no_results">Ningún diagnóstico coincide con «%1$s»</string>
     <string name="search_open">Buscar paciente…</string>
     <string name="search_palette_hint">Escribe el nombre o el número de documento del paciente.</string>
     <string name="search_add_named">Agregar nuevo paciente «%1$s»</string>
