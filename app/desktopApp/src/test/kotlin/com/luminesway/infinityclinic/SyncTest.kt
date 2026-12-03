@@ -104,6 +104,7 @@ class SyncTest {
         rClinics.save(remoteToken, rClinic.copy(branches = provinced)).value()
         state = sync(state)
         assertEquals(Province.PICHINCHA, clinics.list(token).value().single().branches.single().province)
+        assertEquals(state, sync(state).copy(lastSync = state.lastSync)) // C33: the clinic's base already has the new branch
 
         // Created on the server from another device: a branch, a team member, a patient and a whole clinic come down.
         val rNorte = rClinics.save(remoteToken, rClinic.copy(branches = provinced + Branch(name = "Sur", address = "Av. 2", province = Province.GALAPAGOS))).value()

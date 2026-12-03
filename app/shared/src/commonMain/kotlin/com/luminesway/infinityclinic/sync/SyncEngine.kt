@@ -269,7 +269,8 @@ class SyncEngine(
             val rb = rc.branches.firstOrNull { it.id == branchMap[lb.id] } ?: continue
             syncRecord(SyncTarget(SyncKind.BRANCH, lc.id, lb.id), lb.name, encode(Branch.serializer(), lb), encode(Branch.serializer(), rb))
         }
-        return here
+        // Re-read (C33): a branch merge above may have written to the local clinic, and its base must not keep the old list.
+        return local.clinic(lc.id) ?: here
     }
 
     /**
