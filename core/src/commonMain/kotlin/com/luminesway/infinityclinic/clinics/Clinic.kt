@@ -158,12 +158,13 @@ fun Clinic.validate(requireProvince: Boolean = false): Set<ClinicError> = buildS
 }
 
 /**
- * One branch's own problems; duplicates are a clinic-level check. With [requireProvince] (the app's form), a new
- * branch (id 0) without [Branch.province] is [ClinicError.BRANCH_PROVINCE_REQUIRED] (R-44). The server leaves it
- * optional: older apps, and branches synced from before the field existed, send none.
+ * One branch's own problems; duplicates are a clinic-level check. With [requireProvince] (the app's form), a branch
+ * without [Branch.province] is [ClinicError.BRANCH_PROVINCE_REQUIRED] (R-44), old ones too: editing the clinic asks
+ * for it, so the zone stops being guessed. The server leaves it optional: older apps, and branches synced from
+ * before the field existed, send none.
  */
 fun Branch.validate(requireProvince: Boolean = false): Set<ClinicError> = buildSet {
-    if (requireProvince && id == 0L && province == null) add(ClinicError.BRANCH_PROVINCE_REQUIRED)
+    if (requireProvince && province == null) add(ClinicError.BRANCH_PROVINCE_REQUIRED)
     val cleaned = cleanName(name)
     if (cleaned.isEmpty()) add(ClinicError.BRANCH_NAME_REQUIRED)
     if (cleaned.length > MAX_CLINIC_NAME) add(ClinicError.BRANCH_NAME_TOO_LONG)

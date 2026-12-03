@@ -64,13 +64,15 @@ class ClinicTest {
     }
 
     @Test
-    fun theFormAsksNewBranchesForTheirProvinceButNotOldOnesOrTheServer() {
+    fun theFormAsksEveryBranchForItsProvinceButNotTheServer() {
         // R-44 (C32): the province sets the zone of the branch's document dates.
         val new = Branch(name = "Centro", address = "Av. 1")
         assertEquals(setOf(BRANCH_PROVINCE_REQUIRED), Clinic(name = "Norte", branches = listOf(new)).validate(requireProvince = true))
         assertEquals(emptySet(), new.validate()) // the server: older apps and synced branches send none
         assertEquals(emptySet(), new.copy(province = Province.GALAPAGOS).validate(requireProvince = true))
-        assertEquals(emptySet(), new.copy(id = 7).validate(requireProvince = true)) // saved before provinces existed
+        val old = new.copy(id = 7) // saved before provinces existed
+        assertEquals(setOf(BRANCH_PROVINCE_REQUIRED), old.validate(requireProvince = true)) // editing asks for it
+        assertEquals(emptySet(), old.validate()) // the server still takes it as it is
         assertEquals(24, Province.entries.size)
     }
 

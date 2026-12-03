@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.consultations
 
 import com.luminesway.infinityclinic.clinics.MAX_CONTACT
+import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.isPngOrJpeg
 import kotlinx.serialization.Serializable
 
@@ -189,3 +190,10 @@ const val CONSENT_REVOCATION_TEXT =
     "De forma libre y voluntaria, revoco el consentimiento realizado en fecha y manifiesto expresamente mi deseo de no " +
         "continuar con el procedimiento médico que doy por finalizado en esta fecha: __________. Libero de responsabilidades " +
         "futuras de cualquier índole al establecimiento de salud y al profesional sanitario que me atiende"
+
+/**
+ * R-15: who records or revokes informed consents: the professionals who [prescribe][prescribes] plus psychology,
+ * which also obtains consent for its interventions. Nursing doesn't (C21). The server enforces it (R-21).
+ */
+val StaffType.recordsConsents: Boolean
+    get() = prescribes || this == StaffType.PSICOLOGIA

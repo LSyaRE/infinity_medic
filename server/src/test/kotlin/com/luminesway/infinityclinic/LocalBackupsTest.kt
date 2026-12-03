@@ -164,13 +164,14 @@ class LocalBackupsTest {
         assertEquals(listOf("READ", "LOG_BROKEN", "RESTORE"), rows.map { it[AccessLogTable.action] })
         val copy = "before-restore-${rows[1][AccessLogTable.document]}.db.enc"
         assertTrue(copy.endsWith("-broken-log.db.enc"), copy)
-        // The evidence: still there, still broken, and not dropped with the other old copies.
-        File(dir, copy).setLastModified(System.currentTimeMillis() - java.time.Duration.ofDays(BEFORE_RESTORE_DAYS + 1).toMillis())
-        backups.applyPendingRestore()
-        assertTrue(File(dir, copy).isFile)
+        // The evidence: still broken, while it is kept…
         val kept = File(root, "kept.db").apply { File(dir, copy).copyTo(this) }
         assertFalse(verifyAccessLog(connectDatabase(kept.path, key)))
         assertTrue(verifyAccessLog(restored))
+        // …and dropped after the same 30 days as the others (R-32), since it holds contacts erased since.
+        File(dir, copy).setLastModified(System.currentTimeMillis() - java.time.Duration.ofDays(BEFORE_RESTORE_DAYS + 1).toMillis())
+        backups.applyPendingRestore()
+        assertFalse(File(dir, copy).exists())
     }
 
     @Test

@@ -85,7 +85,7 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
      * R-22: the access log isn't rolled back either. Lines the backup lacks are carried over from the current database
      * and the restore itself is logged, by who asked for it in [restoreOnNextStart] ([RESTORED_BY] for a request
      * written before it was recorded). If the current log doesn't verify, the restore goes on, but the copy is named
-     * `before-restore-*-broken-log.db.enc`, is never dropped (it is the evidence) and the log says so with an
+     * `before-restore-*-broken-log.db.enc`, dropped after [BEFORE_RESTORE_DAYS] like the others (R-32), and the log says so with an
      * [com.luminesway.infinityclinic.audit.AccessAction.LOG_BROKEN] line (see [carryOverAccessLog]).
      */
     fun applyPendingRestore() {
@@ -126,10 +126,13 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         }
     }
 
-    /** R-32: drops `before-restore-*` copies older than [BEFORE_RESTORE_DAYS], except broken-log evidence (R-22). */
+    /**
+     * R-32: drops `before-restore-*` copies older than [BEFORE_RESTORE_DAYS], broken-log ones too: they hold contacts
+     * erased since. The LOG_BROKEN line stays in the log as the record of the tamper (R-22).
+     */
     private fun dropExpiredBeforeRestore() {
         val oldest = System.currentTimeMillis() - Duration.ofDays(BEFORE_RESTORE_DAYS).toMillis()
-        dir.listFiles { f -> f.name.startsWith(BEFORE_RESTORE) && f.name.endsWith(SUFFIX) && !f.name.endsWith("$BROKEN_LOG$SUFFIX") }
+        dir.listFiles { f -> f.name.startsWith(BEFORE_RESTORE) && f.name.endsWith(SUFFIX) }
             .orEmpty().filter { it.lastModified() < oldest }.forEach { it.delete() }
     }
 

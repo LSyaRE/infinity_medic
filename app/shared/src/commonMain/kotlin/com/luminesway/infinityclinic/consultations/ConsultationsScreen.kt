@@ -146,7 +146,7 @@ fun ConsultationsScreen(
                         )
                         ConsentSection(
                             token, clinicId, document, consents, chain.map { it.id }.toSet(), current.id,
-                            canPrescribe, missingRepresentative, snackbar, onChanged = { reload++ }, onSessionExpired,
+                            clinic.myStaffType.recordsConsents, missingRepresentative, snackbar, onChanged = { reload++ }, onSessionExpired,
                         )
                     }
                 }

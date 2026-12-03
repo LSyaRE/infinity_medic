@@ -7,7 +7,9 @@ import com.luminesway.infinityclinic.consultations.ConsentStatus
 import com.luminesway.infinityclinic.consultations.MAX_CONSENT_ATTACHMENT_BYTES
 import com.luminesway.infinityclinic.consultations.ProcedureKind
 import com.luminesway.infinityclinic.consultations.consentAttachmentErrors
+import com.luminesway.infinityclinic.consultations.recordsConsents
 import com.luminesway.infinityclinic.consultations.validate
+import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.patients.PatientSummary
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
@@ -16,6 +18,14 @@ import kotlin.test.assertTrue
 
 /** R-15 (AM 5316): the shared checks of an informed consent. */
 class ConsentTest {
+
+    @Test
+    fun psychologyRecordsConsentsAndNursingDoesNot() { // R-15
+        assertEquals(
+            setOf(StaffType.MEDICINA, StaffType.ODONTOLOGIA, StaffType.OBSTETRICIA, StaffType.PSICOLOGIA),
+            StaffType.entries.filter { it.recordsConsents }.toSet(),
+        )
+    }
     private val procedure = ConsentProcedure(
         title = "Biopsia", kind = ProcedureKind.DIAGNOSTICO, description = "a", howPerformed = "b", duration = "c",
         benefits = "d", frequentRisks = "e", rareRisks = "f", alternatives = "g", aftercare = "h", consequences = "i",

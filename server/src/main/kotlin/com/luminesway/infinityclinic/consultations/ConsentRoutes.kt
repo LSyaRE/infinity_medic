@@ -336,7 +336,7 @@ internal fun toConsentAttachments(rows: List<ResultRow>): List<ConsentAttachment
 /**
  * `GET|POST /clinics/{id}/patients/{document}/consents`, `GET …/{consentId}/pdf` and `GET|POST …/{consentId}/attachment`
  * (R-15). R-12: no PUT or DELETE. R-21: clinical data, so staff who don't see it get 403; recording or revoking a
- * consent is for the professionals responsible for a procedure ([prescribes]: medicine, dentistry, obstetrics), others
+ * consent is for the professionals responsible for a procedure ([recordsConsents]: medicine, dentistry, obstetrics, psychology), others
  * get 403. Anyone who sees clinical data may add the scan. A clinic the account isn't in, or a patient it doesn't see, 404.
  */
 fun Route.consentRoutes(service: ConsentService, clinics: ClinicService) {
@@ -352,7 +352,7 @@ fun Route.consentRoutes(service: ConsentService, clinics: ClinicService) {
             }
             post {
                 val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
-                if (!clinic.myStaffType.prescribes) return@post call.respond(HttpStatusCode.Forbidden)
+                if (!clinic.myStaffType.recordsConsents) return@post call.respond(HttpStatusCode.Forbidden)
                 val sent = call.receive<Consent>().cleaned()
                 val syncedAt = call.syncedCreatedAt(sent.authorEmail)
                 when (val outcome = service.create(visible, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt)) {
