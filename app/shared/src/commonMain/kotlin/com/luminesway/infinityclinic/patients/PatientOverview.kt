@@ -20,7 +20,7 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Sections of a patient's record. Each one will open its own screen; none exist yet.
+ * Sections of a patient's record. Each one will open its own screen; so far only [HISTORY] does (the consultations).
  * [clinical] ones are only for the health chain (R-21).
  */
 enum class PatientSection(val title: StringResource, val description: StringResource, val icon: DrawableResource, val clinical: Boolean) {

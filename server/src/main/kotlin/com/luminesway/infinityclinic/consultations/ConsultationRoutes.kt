@@ -3,6 +3,7 @@ package com.luminesway.infinityclinic.consultations
 import com.luminesway.infinityclinic.ConsultationDiagnoses
 import com.luminesway.infinityclinic.Consultations
 import com.luminesway.infinityclinic.Patients
+import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.clinics.Clinic
@@ -61,8 +62,13 @@ class ConsultationService(private val db: Database) {
             }
         // R-12: "replaced" is derived from the correction pointing back, so the original row is never touched.
         val replacedBy = rows.mapNotNull { r -> r[Consultations.replacesId]?.let { it to r[Consultations.id] } }.toMap()
+        val names = Users.selectAll().where { Users.email inList rows.map { it[Consultations.authorEmail] }.distinct() }
+            .associate { it[Users.email] to it[Users.name]?.trim()?.ifEmpty { null } }
         logAccess(by, clinicId, document, AccessAction.READ)
-        rows.map { toConsultation(it, diagnoses[it[Consultations.id]].orEmpty(), replacedBy[it[Consultations.id]]) }
+        rows.map {
+            toConsultation(it, diagnoses[it[Consultations.id]].orEmpty(), replacedBy[it[Consultations.id]])
+                .copy(authorName = names[it[Consultations.authorEmail]])
+        }
     }
 
     /**

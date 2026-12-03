@@ -72,6 +72,10 @@ state title → `bodyMedium` supporting text.
   narrower, the document moves under the name. Footer: "Mostrando 1–5 de 12 registros" on the left, "Página [n] de 3"
   plus previous/next icon buttons on the right (disabled at the ends); 5 rows per page. The page number is an
   editable field: Enter or leaving it jumps there; a page beyond the last goes to the last.
+- **Consultations (`consultations/ConsultationsScreen.kt`):** "Historia clínica" in the overview opens them (health
+  chain only, R-21). One card per current consultation (reason, author · date, details); ⋮ → "Corregir" opens the
+  5-step form (motivo → signos vitales → examen → diagnósticos with `DiagnosisPicker` → plan) on its data and saves a
+  new version (R-12). "Ver versiones anteriores (n)" lists the replaced ones, muted and marked "Reemplazada el …".
 - **New patient modal (`NewPatientDialog.kt`):** opened by "Nuevo paciente", `Ctrl/⌘+N` or "Agregar nuevo paciente «…»"
   in search (prefills the name). A 4-step wizard (progress bar + "Paso n de 4 · título" + one-line hint) so it
   never shows more than ~4 fields at once: 1 Identificación (full name*, ID document*, date of birth* with picker

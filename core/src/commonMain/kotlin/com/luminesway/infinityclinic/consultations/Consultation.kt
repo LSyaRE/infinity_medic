@@ -39,7 +39,8 @@ data class Vitals(
  *
  * R-12: never edited nor deleted. A correction is a new consultation whose [replacesId] points at the one it
  * corrects; the original stays, and the server fills in its [replacedById].
- * R-11: [authorEmail] and [createdAt] are set by the server (the signed-in account and its clock), whatever is sent.
+ * R-11: [authorEmail] and [createdAt] are set by the server (the signed-in account and its clock), whatever is sent;
+ * [authorName] is the author's profile name when listed (null if they have none).
  * R-26: [attendedAt] is when the patient was really seen (a paper record typed in later sets it and
  * [transcribedFromPaper]); null means [createdAt]. Times are epoch millis.
  */
@@ -61,6 +62,7 @@ data class Consultation(
     val document: String = "",
     val branchId: Long? = null,
     val authorEmail: String = "",
+    val authorName: String? = null,
     val createdAt: Long = 0,
     val replacedById: Long? = null,
 ) {
