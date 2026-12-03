@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.audit
 
+import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.clinics.StaffType
 import kotlinx.serialization.Serializable
 
 /**
@@ -17,7 +19,8 @@ enum class AccessAction {
 /**
  * One line of the access log (R-22): who ([email]) did [action] on which patient ([document]) of [clinicId], and
  * when ([at], epoch millis). [document] is empty for clinic-wide lines (a whole export, the clinic's termination) and
- * team changes; for these [member] is the e-mail of the team member who was added, edited or removed.
+ * team changes; for these [member] is the e-mail of the team member who was added, edited or removed, and [change]
+ * what they were given (R-21).
  */
 @Serializable
 data class AccessEntry(
@@ -27,6 +30,22 @@ data class AccessEntry(
     val document: String,
     val action: AccessAction,
     val member: String? = null,
+    val change: MemberChange? = null,
+)
+
+/**
+ * R-21, R-22: what a MEMBER_ADD or MEMBER_UPDATE line gave the member, so the log shows who could see what and since
+ * when. A null field didn't change. MEMBER_ADD sets the three new values; MEMBER_UPDATE only the fields that changed,
+ * each with its old value (`old…`). [branch] is the branch's name at that moment. No patient data goes in it.
+ */
+@Serializable
+data class MemberChange(
+    val role: Role? = null,
+    val branch: String? = null,
+    val staffType: StaffType? = null,
+    val oldRole: Role? = null,
+    val oldBranch: String? = null,
+    val oldStaffType: StaffType? = null,
 )
 
 /** A clinic's access log, newest first. [intact] is false when any stored line was altered or removed (R-22). */

@@ -11,6 +11,7 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
+import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 
 /*
@@ -21,15 +22,15 @@ import java.security.MessageDigest
 
 /**
  * Appends one line. Must run inside the caller's transaction, so the action and its log line commit together.
- * [member] is the team member a MEMBER_ action is about (see [AccessEntry.member]).
+ * [member] is the team member a MEMBER_ action is about (see [AccessEntry.member]), [change] what it gave them (R-21).
  */
 fun logAccess(
     email: String, clinicId: Long, document: String, action: AccessAction,
-    at: Long = System.currentTimeMillis(), member: String? = null,
+    at: Long = System.currentTimeMillis(), member: String? = null, change: MemberChange? = null,
 ) {
     val prev = AccessLogTable.selectAll().orderBy(AccessLogTable.id, SortOrder.DESC).limit(1).singleOrNull()
         ?.get(AccessLogTable.hash).orEmpty()
-    val entry = AccessEntry(at, email, clinicId, document, action, member)
+    val entry = AccessEntry(at, email, clinicId, document, action, member, change)
     AccessLogTable.insert {
         it[AccessLogTable.at] = at
         it[AccessLogTable.email] = email
@@ -37,6 +38,7 @@ fun logAccess(
         it[AccessLogTable.document] = document
         it[AccessLogTable.action] = action.name
         it[AccessLogTable.member] = member
+        it[AccessLogTable.change] = change?.let { c -> Json.encodeToString(c) }
         it[prevHash] = prev
         it[hash] = hashOf(prev, entry)
     }
@@ -63,7 +65,7 @@ fun carryOverAccessLog(
 ) = transaction(db) {
     val known = AccessLogTable.selectAll().map { it[AccessLogTable.hash] }.toSet()
     val carried = current.sortedBy { it[AccessLogTable.id] }.filter { it[AccessLogTable.hash] !in known }.map(::toEntry)
-    for (e in carried) logAccess(e.email, e.clinicId, e.document, e.action, e.at, e.member)
+    for (e in carried) logAccess(e.email, e.clinicId, e.document, e.action, e.at, e.member, e.change)
     // Clinics of the restored copy plus those only the replaced database had, whose data the restore took away.
     val clinics = (Clinics.selectAll().map { it[Clinics.id] } + carried.map { it.clinicId }).distinct()
     for (clinicId in clinics) {
@@ -99,14 +101,18 @@ private fun toEntry(r: ResultRow) = AccessEntry(
     document = r[AccessLogTable.document],
     action = AccessAction.valueOf(r[AccessLogTable.action]),
     member = r[AccessLogTable.member],
+    change = r[AccessLogTable.change]?.let { Json.decodeFromString<MemberChange>(it) },
 )
 
 // Fields joined with a separator that can't appear in them, so two different rows never hash the same text.
-// [AccessEntry.member] is added only when set: lines stored before it existed keep the hash they were stored with.
+// [AccessEntry.member] and [AccessEntry.change] are added only when set: lines stored before they existed keep the
+// hash they were stored with (R-22). The change is hashed field by field, not as its JSON, so the JSON format can't
+// break the chain.
 private fun hashOf(prev: String, e: AccessEntry): String =
     MessageDigest.getInstance("SHA-256")
         .digest(
-            (listOf(prev, e.at, e.email, e.clinicId, e.document, e.action.name) + listOfNotNull(e.member))
+            (listOf(prev, e.at, e.email, e.clinicId, e.document, e.action.name) + listOfNotNull(e.member) +
+                listOfNotNull(e.change?.run { listOf(role, branch, staffType, oldRole, oldBranch, oldStaffType).joinToString("\u0001") }))
                 .joinToString("\u0000").toByteArray(),
         )
         .joinToString("") { "%02x".format(it) }
