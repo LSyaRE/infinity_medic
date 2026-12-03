@@ -192,6 +192,7 @@ class PatientService(private val db: Database) {
      * an identical copy, an entry without changes in the history.
      * The clinical fields are stored apart (R-14, see [setClinical]); with [keepClinical] (R-21: staff who don't see
      * it) they stay as they were. Returns the patient as stored, or null if there is no such live patient.
+     * The UPDATE line (R-22) is logged only when a version was stored: a save that changes nothing changed no record.
      */
     fun update(clinicId: Long, document: String, p: PatientSummary, by: String, keepClinical: Boolean = false): PatientSummary? = transaction(db) {
         val current = find(clinicId, document, deleted = false) ?: return@transaction null
@@ -202,7 +203,8 @@ class PatientService(private val db: Database) {
             document = current.document, branchId = current.branchId, branchName = current.branchName,
             clinicId = current.clinicId, contactErasedAt = current.contactErasedAt, catastrophic = current.catastrophic,
         )
-        if (next.withoutClinical() != current.withoutClinical()) {
+        val personalChanged = next.withoutClinical() != current.withoutClinical()
+        if (personalChanged) {
             PatientVersions.insert {
                 it[PatientVersions.clinicId] = clinicId
                 it[PatientVersions.document] = document
@@ -226,8 +228,8 @@ class PatientService(private val db: Database) {
                 it[Patients.version] = version + 1
             }
         }
-        if (!keepClinical) setClinical(clinicId, document, p, by)
-        logAccess(by, clinicId, document, AccessAction.UPDATE) // R-22
+        val clinicalChanged = !keepClinical && setClinical(clinicId, document, p, by)
+        if (personalChanged || clinicalChanged) logAccess(by, clinicId, document, AccessAction.UPDATE) // R-22
         find(clinicId, document, deleted = false)
     }
 
@@ -283,9 +285,9 @@ class PatientService(private val db: Database) {
      * R-14: stores [p]'s clinical fields in [PatientClinical]. Nothing is written if they didn't change; otherwise the
      * values they replace are kept in [PatientClinicalVersions] with [by] and the time (R-11, R-12). A patient
      * without a row (created before [create] always wrote one) counts as having had empty clinical data, so its
-     * first change is kept as a version too and shows in the history.
+     * first change is kept as a version too and shows in the history. Returns whether anything changed.
      */
-    private fun setClinical(clinicId: Long, document: String, p: PatientSummary, by: String) {
+    private fun setClinical(clinicId: Long, document: String, p: PatientSummary, by: String): Boolean {
         val where = { (PatientClinical.clinicId eq clinicId) and (PatientClinical.document eq document) }
         if (PatientClinical.selectAll().where(where).empty()) {
             PatientClinical.insert {
@@ -296,7 +298,7 @@ class PatientService(private val db: Database) {
         val old = PatientClinical.selectAll().where(where).single()
         val oldValues = listOf(old[PatientClinical.bloodType], old[PatientClinical.allergies], old[PatientClinical.conditions], old[PatientClinical.medications], old[PatientClinical.catastrophic])
         val newValues = listOf(p.bloodType, p.allergies, p.conditions, p.medications, p.catastrophic)
-        if (newValues == oldValues) return
+        if (newValues == oldValues) return false
         PatientClinicalVersions.insert {
             it[PatientClinicalVersions.clinicId] = clinicId
             it[PatientClinicalVersions.document] = document
@@ -313,6 +315,7 @@ class PatientService(private val db: Database) {
             it.setClinicalValues(p)
             it[version] = old[PatientClinical.version] + 1
         }
+        return true
     }
 
     private fun UpdateBuilder<*>.setClinicalValues(p: PatientSummary) {

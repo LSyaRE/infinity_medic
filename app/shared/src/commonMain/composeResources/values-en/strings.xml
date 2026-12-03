@@ -283,7 +283,7 @@
     <string name="team_no_branches_title">Add a branch first</string>
     <string name="team_no_branches_body">The team works in branches: each person belongs to one. Add them when editing the clinic.</string>
     <string name="access_log_title">Access log</string>
-    <string name="access_log_intro">Who opened or changed each patient’s record, and when. It can’t be edited or deleted.</string>
+    <string name="access_log_intro">Who opened or changed each patient’s record, who changed the team, and when. It can’t be edited or deleted.</string>
     <string name="access_log_show">View log</string>
     <string name="access_log_empty">Nobody has opened a record yet.</string>
     <string name="access_log_failed">Couldn’t load the access log.</string>
@@ -297,6 +297,9 @@
     <string name="access_action_print">Printed</string>
     <string name="access_action_reveal_name">Saw the name</string>
     <string name="access_action_erase_contact">Erased the contact</string>
+    <string name="access_action_member_add">Added to the team</string>
+    <string name="access_action_member_update">Edited the team member</string>
+    <string name="access_action_member_remove">Removed from the team</string>
     <string name="action_more">More options</string>
     <string name="patient_export">Export patient data</string>
     <string name="patient_delete">Delete patient</string>

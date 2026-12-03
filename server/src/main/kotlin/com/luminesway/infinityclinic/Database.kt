@@ -370,6 +370,8 @@ object AccessLogTable : Table("access_log") {
     val clinicId = long("clinic_id").index()
     val document = varchar("document", 32)
     val action = varchar("action", 16)
+    /** The team member a MEMBER_ action was about; null on patient lines. */
+    val member = varchar("member", 320).nullable()
     val prevHash = varchar("prev_hash", 64)
     val hash = varchar("hash", 64)
     override val primaryKey = PrimaryKey(id)
@@ -441,6 +443,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
             for (column in clinical) exec("ALTER TABLE patients DROP COLUMN $column")
         }
         addMissing("members", "deleted_at" to "BIGINT NULL")
+        addMissing("access_log", "member" to "VARCHAR(320) NULL")
         addMissing("members", "staff_type" to "VARCHAR(16) NOT NULL DEFAULT 'RECEPCION'")
         addMissing("clinics", "owner_staff_type" to "VARCHAR(16) NOT NULL DEFAULT 'MEDICINA'")
         addMissing(

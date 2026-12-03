@@ -284,7 +284,7 @@
     <string name="team_no_branches_title">Primero agrega una sucursal</string>
     <string name="team_no_branches_body">El equipo trabaja en sucursales: cada persona pertenece a una. Agrégalas al editar la clínica.</string>
     <string name="access_log_title">Bitácora de accesos</string>
-    <string name="access_log_intro">Quién abrió o cambió la ficha de cada paciente, y cuándo. No se puede editar ni borrar.</string>
+    <string name="access_log_intro">Quién abrió o cambió la ficha de cada paciente, quién cambió el equipo, y cuándo. No se puede editar ni borrar.</string>
     <string name="access_log_show">Ver bitácora</string>
     <string name="access_log_empty">Todavía nadie ha abierto una ficha.</string>
     <string name="access_log_failed">No se pudo cargar la bitácora.</string>
@@ -298,6 +298,9 @@
     <string name="access_action_print">Imprimió</string>
     <string name="access_action_reveal_name">Vio el nombre</string>
     <string name="access_action_erase_contact">Borró el contacto</string>
+    <string name="access_action_member_add">Añadió al equipo</string>
+    <string name="access_action_member_update">Editó al miembro del equipo</string>
+    <string name="access_action_member_remove">Quitó del equipo</string>
     <string name="action_more">Más opciones</string>
     <string name="patient_export">Exportar datos del paciente</string>
     <string name="patient_delete">Eliminar paciente</string>

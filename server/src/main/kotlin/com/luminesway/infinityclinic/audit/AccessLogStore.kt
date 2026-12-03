@@ -17,17 +17,24 @@ import java.security.MessageDigest
  * breaks the chain from there on, which [verifyAccessLog] detects.
  */
 
-/** Appends one line. Must run inside the caller's transaction, so the action and its log line commit together. */
-fun logAccess(email: String, clinicId: Long, document: String, action: AccessAction, at: Long = System.currentTimeMillis()) {
+/**
+ * Appends one line. Must run inside the caller's transaction, so the action and its log line commit together.
+ * [member] is the team member a MEMBER_ action is about (see [AccessEntry.member]).
+ */
+fun logAccess(
+    email: String, clinicId: Long, document: String, action: AccessAction,
+    at: Long = System.currentTimeMillis(), member: String? = null,
+) {
     val prev = AccessLogTable.selectAll().orderBy(AccessLogTable.id, SortOrder.DESC).limit(1).singleOrNull()
         ?.get(AccessLogTable.hash).orEmpty()
-    val entry = AccessEntry(at, email, clinicId, document, action)
+    val entry = AccessEntry(at, email, clinicId, document, action, member)
     AccessLogTable.insert {
         it[AccessLogTable.at] = at
         it[AccessLogTable.email] = email
         it[AccessLogTable.clinicId] = clinicId
         it[AccessLogTable.document] = document
         it[AccessLogTable.action] = action.name
+        it[AccessLogTable.member] = member
         it[prevHash] = prev
         it[hash] = hashOf(prev, entry)
     }
@@ -81,10 +88,15 @@ private fun toEntry(r: ResultRow) = AccessEntry(
     clinicId = r[AccessLogTable.clinicId],
     document = r[AccessLogTable.document],
     action = AccessAction.valueOf(r[AccessLogTable.action]),
+    member = r[AccessLogTable.member],
 )
 
 // Fields joined with a separator that can't appear in them, so two different rows never hash the same text.
+// [AccessEntry.member] is added only when set: lines stored before it existed keep the hash they were stored with.
 private fun hashOf(prev: String, e: AccessEntry): String =
     MessageDigest.getInstance("SHA-256")
-        .digest(listOf(prev, e.at, e.email, e.clinicId, e.document, e.action.name).joinToString("\u0000").toByteArray())
+        .digest(
+            (listOf(prev, e.at, e.email, e.clinicId, e.document, e.action.name) + listOfNotNull(e.member))
+                .joinToString("\u0000").toByteArray(),
+        )
         .joinToString("") { "%02x".format(it) }
