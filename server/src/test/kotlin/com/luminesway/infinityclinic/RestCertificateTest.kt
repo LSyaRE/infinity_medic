@@ -13,6 +13,7 @@ import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.TerminateRequest
+import com.luminesway.infinityclinic.clinics.Province
 import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.consultations.Consultation
 import com.luminesway.infinityclinic.consultations.Diagnosis
@@ -193,6 +194,11 @@ class RestCertificateTest {
         assertEquals(GALAPAGOS_ZONE, zoneOf(null, "Malecón, San Cristóbal, GALÁPAGOS"))
         assertEquals(PDF_ZONE, zoneOf("Quito", "Av. 1"))
         assertEquals(PDF_ZONE, branchZone(null))
+        // C32: a province, once set, wins over the keyword guess both ways.
+        fun zoneIn(province: Province, city: String) =
+            branchZone(ResultRow.createAndFillValues(mapOf(Branches.province to province.name, Branches.city to city, Branches.address to "")))
+        assertEquals(GALAPAGOS_ZONE, zoneIn(Province.GALAPAGOS, "Santa Cruz"))
+        assertEquals(PDF_ZONE, zoneIn(Province.GUAYAS, "Calle Galápagos y Malecón"))
         val pdf = confidentialPdf("Certificado", issuedAt, zoneOf("Puerto Ayora", "")) { field("Lugar y fecha", date(issuedAt, time = false)) }
         val text = Loader.loadPDF(pdf).use { PDFTextStripper().getText(it) }
         assertTrue("Lugar y fecha: 03/12/2026" in text, text)

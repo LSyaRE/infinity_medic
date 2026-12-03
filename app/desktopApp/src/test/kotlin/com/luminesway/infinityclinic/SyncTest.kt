@@ -7,6 +7,7 @@ import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicApi
 import com.luminesway.infinityclinic.clinics.Member
+import com.luminesway.infinityclinic.clinics.Province
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.Typology
@@ -98,8 +99,14 @@ class SyncTest {
             assertEquals("0991234567", p.phone)
         }
 
+        // R-44 (C32): a province set on the server on an existing branch comes down, field by field.
+        val provinced = rClinic.branches.map { it.copy(province = Province.PICHINCHA) }
+        rClinics.save(remoteToken, rClinic.copy(branches = provinced)).value()
+        state = sync(state)
+        assertEquals(Province.PICHINCHA, clinics.list(token).value().single().branches.single().province)
+
         // Created on the server from another device: a branch, a team member, a patient and a whole clinic come down.
-        val rNorte = rClinics.save(remoteToken, rClinic.copy(branches = rClinic.branches + Branch(name = "Sur", address = "Av. 2"))).value()
+        val rNorte = rClinics.save(remoteToken, rClinic.copy(branches = provinced + Branch(name = "Sur", address = "Av. 2", province = Province.GALAPAGOS))).value()
         val rSur = rNorte.branches.single { it.name == "Sur" }.id
         rClinics.addMember(remoteToken, rClinic.id, Member("enfermera@clinica.com", Role.WORKER, rSur)).value()
         rPatients.create(remoteToken, rClinic.id, ana.copy(firstSurname = "Vera", firstName = "Rosa", document = "1700000003", branchId = rSur)).value()
@@ -108,6 +115,7 @@ class SyncTest {
         state = sync(state)
         val norte = clinics.list(token).value().single { it.id == clinic.id }
         val sur = norte.branches.single { it.name == "Sur" }.id
+        assertEquals(mapOf("Matriz" to Province.PICHINCHA, "Sur" to Province.GALAPAGOS), norte.branches.associate { it.name to it.province })
         assertEquals(setOf("ayudante@clinica.com", "enfermera@clinica.com"), clinics.members(token, clinic.id).value().map { it.email }.toSet())
         assertEquals(sur, patients.list(token, clinic.id).value().single { it.document == "1700000003" }.branchId) // this computer's branch id
         assertNull(patients.list(token, clinic.id).value().firstOrNull { it.document == "1700000002" }) // deleted here: not brought back

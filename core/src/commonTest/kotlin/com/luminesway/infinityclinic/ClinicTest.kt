@@ -8,6 +8,7 @@ import com.luminesway.infinityclinic.clinics.cleaned
 import com.luminesway.infinityclinic.clinics.validate
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.MemberError
+import com.luminesway.infinityclinic.clinics.Province
 import com.luminesway.infinityclinic.clinics.Role
 import kotlinx.datetime.LocalDate
 import kotlin.io.encoding.Base64
@@ -60,6 +61,17 @@ class ClinicTest {
         val cleaned = Clinic(name = "Norte", phone = "  ", branches = listOf(Branch(name = "Centro", address = " Av. 1 ", city = " "))).cleaned()
         assertEquals(null, cleaned.phone)
         assertEquals(Branch(name = "Centro", address = "Av. 1"), cleaned.branches.single())
+    }
+
+    @Test
+    fun theFormAsksNewBranchesForTheirProvinceButNotOldOnesOrTheServer() {
+        // R-44 (C32): the province sets the zone of the branch's document dates.
+        val new = Branch(name = "Centro", address = "Av. 1")
+        assertEquals(setOf(BRANCH_PROVINCE_REQUIRED), Clinic(name = "Norte", branches = listOf(new)).validate(requireProvince = true))
+        assertEquals(emptySet(), new.validate()) // the server: older apps and synced branches send none
+        assertEquals(emptySet(), new.copy(province = Province.GALAPAGOS).validate(requireProvince = true))
+        assertEquals(emptySet(), new.copy(id = 7).validate(requireProvince = true)) // saved before provinces existed
+        assertEquals(24, Province.entries.size)
     }
 
     @Test

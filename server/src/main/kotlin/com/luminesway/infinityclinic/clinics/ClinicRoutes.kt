@@ -146,6 +146,7 @@ class ClinicService(private val db: Database) {
         this[Branches.typology] = b.typology?.name
         this[Branches.ruesCode] = b.ruesCode
         this[Branches.permitExpiresOn] = b.permitExpiresOn?.toString()
+        this[Branches.province] = b.province?.name
     }
 
     /** Fills in each clinic's branches, oldest first, in one query. */
@@ -158,6 +159,7 @@ class ClinicService(private val db: Database) {
                     it[Branches.id], it[Branches.name], it[Branches.address], it[Branches.city], it[Branches.phone],
                     it[Branches.typology]?.let { t -> Typology.entries.firstOrNull { e -> e.name == t } },
                     it[Branches.ruesCode], it[Branches.permitExpiresOn]?.let(LocalDate::parse),
+                    it[Branches.province]?.let { p -> Province.entries.firstOrNull { e -> e.name == p } },
                 )
             }
         return clinics.map { it.copy(branches = byClinic[it.id].orEmpty()) }

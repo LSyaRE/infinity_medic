@@ -9,6 +9,7 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
+import com.luminesway.infinityclinic.clinics.Province
 import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
@@ -583,8 +584,8 @@ class PatientTest {
         assertEquals(listOf("Centro", "Valle", "Cumbayá"), edited.body<Clinic>().branches.map { it.name })
         assertEquals(edited.body<Clinic>(), doc.clinics().single { it.id == norte.id })
 
-        // R-50: each branch keeps its typology, RUES Unicódigo and ACESS permit expiry.
-        val legal = valle.copy(typology = Typology.SPECIALTY_PRACTICE, ruesCode = " 0012345 ", permitExpiresOn = LocalDate(2027, 3, 31))
+        // R-50: each branch keeps its typology, RUES Unicódigo and ACESS permit expiry; R-44: and its province (C32).
+        val legal = valle.copy(typology = Typology.SPECIALTY_PRACTICE, ruesCode = " 0012345 ", permitExpiresOn = LocalDate(2027, 3, 31), province = Province.PICHINCHA)
         doc.send(HttpMethod.Put, "/clinics/${norte.id}", norte.copy(branches = listOf(legal)))
         val reread = doc.clinics().single { it.id == norte.id }.branches.single { it.id == valle.id }
         assertEquals(legal.copy(ruesCode = "0012345"), reread)
