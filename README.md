@@ -118,6 +118,10 @@ with shared models and validation in [`core/.../auth`](./core/src/commonMain/kot
   Use HTTPS in production.
 - During development the apps point to `http://localhost:9090` (`http://10.0.2.2:9090` on the Android emulator).
   Start the server first with `./gradlew :server:run`.
+- The server listens on the `PORT` environment variable, or 9090 if it isn't set. The desktop app always uses 9090,
+  so to **try sync on one computer** run a central server on another port and database:
+  `PORT=9091 CLINIC_DB=central.db ./gradlew :server:run`, then in the desktop app go to
+  *Settings › Server* → `http://127.0.0.1:9091`.
 - **Test account (development only):** `demo@clinica.com` / `demo12345`. Created on startup when the server runs
   in development mode (`./gradlew :server:run` or IntelliJ with `-Dio.ktor.development=true`), never otherwise.
 - **Closing an account** ends its sessions at once; its clinics, branches and patients are kept for
