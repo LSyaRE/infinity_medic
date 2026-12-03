@@ -161,6 +161,7 @@ object PatientClinical : Table("patient_clinical") {
     val allergies = text("allergies").nullable()
     val conditions = text("conditions").nullable()
     val medications = text("medications").nullable()
+    val catastrophic = bool("catastrophic").default(false) // R-08
     val version = integer("version").default(1)
     override val primaryKey = PrimaryKey(clinicId, document)
 }
@@ -174,6 +175,7 @@ object PatientClinicalVersions : Table("patient_clinical_versions") {
     val allergies = text("allergies").nullable()
     val conditions = text("conditions").nullable()
     val medications = text("medications").nullable()
+    val catastrophic = bool("catastrophic").default(false) // R-08
     val replacedBy = varchar("replaced_by", 320)
     val replacedAt = long("replaced_at")
     override val primaryKey = PrimaryKey(clinicId, document, version)
@@ -397,6 +399,8 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         )
         addMissing("prescriptions", *issuerColumns)
         addMissing("rest_certificates", *issuerColumns)
+        addMissing("patient_clinical", "catastrophic" to "BOOLEAN NOT NULL DEFAULT 0")
+        addMissing("patient_clinical_versions", "catastrophic" to "BOOLEAN NOT NULL DEFAULT 0")
         addMissing("branches", "typology" to "VARCHAR(32) NULL", "rues_code" to "VARCHAR(80) NULL", "permit_expires_on" to "VARCHAR(10) NULL")
     }
     return db

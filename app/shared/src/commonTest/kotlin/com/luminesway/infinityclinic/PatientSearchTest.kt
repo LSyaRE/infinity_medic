@@ -27,6 +27,14 @@ class PatientSearchTest {
     }
 
     @Test
+    fun aCatastrophicPatientIsFoundByDocumentOnly() {
+        // R-08: typing the name must not tie it to the patient whose list entry shows only the document.
+        val marked = lucia.copy(catastrophic = true)
+        assertFalse(marked.matches("lucia"))
+        assertTrue(marked.matches("0912345603"))
+    }
+
+    @Test
     fun ageCountsOnlyCompletedYears() {
         assertEquals(7, lucia.ageOn(LocalDate(2026, 12, 19))) // day before the birthday
         assertEquals(8, lucia.ageOn(LocalDate(2026, 12, 20))) // on the birthday

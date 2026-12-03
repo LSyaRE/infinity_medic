@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.clinics.Branch
@@ -30,6 +32,8 @@ import com.luminesway.infinityclinic.auth.Profile
 import kotlin.test.*
 import kotlin.time.Duration.Companion.days
 import com.luminesway.infinityclinic.auth.PasswordConfirmation
+import org.apache.pdfbox.Loader
+import org.apache.pdfbox.text.PDFTextStripper
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -283,6 +287,43 @@ class PatientTest {
     }
 
     @Test
+    fun aCatastrophicPatientIsShownByDocumentOnlyTheHealthChainMarksItAndRevealingTheNameIsLogged() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1")))).body<Clinic>()
+        val centro = clinic.branches.single()
+        admin.send(HttpMethod.Post, "/clinics/${clinic.id}/members", Member("recepcion@clinica.com", Role.WORKER, centro.id, staffType = StaffType.RECEPCION))
+        admin.newPatient(clinic.id, ana.copy(branchId = centro.id, catastrophic = true))
+        val path = "/clinics/${clinic.id}/patients/1700000001"
+
+        // R-08: reception's list hides the name too, though it gets no other clinical data (R-21).
+        val reception = signUp("recepcion@clinica.com")
+        val listed = reception.patients(clinic.id).body<List<PatientSummary>>().single()
+        assertEquals("1700000001" to null, listed.displayLabel to listed.allergies)
+        // Only the health chain sets the mark: reception's is dropped, on creation and on edits.
+        val created = reception.newPatient(clinic.id, PatientSummary("Pérez", "Luis", "1700000002", LocalDate(1990, 1, 1), sex = Sex.MALE, catastrophic = true))
+        assertFalse(created.body<PatientSummary>().catastrophic)
+        assertTrue(reception.send(HttpMethod.Put, path, listed.copy(catastrophic = false)).body<PatientSummary>().catastrophic)
+
+        // «Show name» is logged as REVEAL_NAME, by whom (R-22).
+        assertEquals("Torres Ana", reception.send(HttpMethod.Post, "$path/reveal-name").body<PatientSummary>().fullName)
+        assertEquals(HttpStatusCode.NotFound, reception.send(HttpMethod.Post, "/clinics/${clinic.id}/patients/nadie/reveal-name").status)
+        val revealed = admin.send(HttpMethod.Get, "/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first()
+        assertEquals(Triple(AccessAction.REVEAL_NAME, "recepcion@clinica.com", "1700000001"), Triple(revealed.action, revealed.email, revealed.document))
+
+        // Printed documents carry the document instead of the name.
+        Loader.loadPDF(admin.send(HttpMethod.Get, "$path/pdf").body<ByteArray>()).use { pdf ->
+            val text = PDFTextStripper().getText(pdf)
+            assertTrue("1700000001" in text)
+            assertFalse("Torres" in text, text)
+        }
+        // The health chain unmarks it; the replaced value is kept (R-12).
+        val record = admin.send(HttpMethod.Get, path).body<PatientSummary>()
+        assertFalse(admin.send(HttpMethod.Put, path, record.copy(catastrophic = false)).body<PatientSummary>().catastrophic)
+        assertEquals("Torres Ana", reception.patients(clinic.id).body<List<PatientSummary>>().first { it.document == "1700000001" }.displayLabel)
+    }
+
+        @Test
     fun patientsAndTeamMembersAreDeletedLogicallyAndComeBack() = testApplication {
         val db = testDatabase()
         application { module(db) }

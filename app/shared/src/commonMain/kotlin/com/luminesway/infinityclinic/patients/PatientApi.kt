@@ -57,6 +57,11 @@ class PatientApi(
         client.get("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/pdf") { bearerAuth(token) }
     }
 
+    /** R-08: the patient, to show the name its list hides; the server logs it as REVEAL_NAME (R-22). */
+    suspend fun revealName(token: String, clinicId: Long, document: String): ApiResult<PatientSummary> = apiCall {
+        client.post("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/reveal-name") { bearerAuth(token) }
+    }
+
     suspend fun restore(token: String, clinicId: Long, document: String): ApiResult<PatientSummary> = apiCall {
         client.post("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}/restore") { bearerAuth(token) }
     }

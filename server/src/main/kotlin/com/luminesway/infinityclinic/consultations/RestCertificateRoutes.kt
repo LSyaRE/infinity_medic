@@ -145,7 +145,7 @@ class RestCertificateService(private val db: Database) {
             field("Lugar y fecha", listOfNotNull(place?.takeIf { it.isNotBlank() }, pdfDate(cert.createdAt, time = false)).joinToString(", "))
 
             heading("Paciente")
-            field("Apellidos y nombres", listOfNotNull(patient.firstSurname, patient.secondSurname, patient.firstName, patient.middleName).joinToString(" "))
+            field("Apellidos y nombres", patient.displayLabel) // R-08: the document for a catastrophic disease
             field(patient.documentType?.let(::documentLabel) ?: "Documento", patient.document)
             field("Historia clínica n.º", patient.document) // R-03: the document is the record number
             field("Dirección", patient.address)

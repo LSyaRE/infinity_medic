@@ -92,7 +92,7 @@ private fun PatientRow(patient: PatientSummary, wide: Boolean, onClick: () -> Un
             }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(patient.fullName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(patient.displayLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The branch that registered it; narrow screens put the document in the same line.
                 val secondary = listOfNotNull(patient.document.takeIf { !wide }, patient.branchName).joinToString(" · ")
                 if (secondary.isNotEmpty()) {

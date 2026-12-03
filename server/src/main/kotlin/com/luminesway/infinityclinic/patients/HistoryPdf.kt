@@ -100,8 +100,7 @@ internal fun PdfWriter.establishment(clinic: ResultRow, branch: ResultRow?) {
 private fun PdfWriter.identification(p: PatientSummary, now: Long) {
     heading("Identificación del paciente")
     field("Historia clínica n.º", p.document) // R-03: the document is the record number
-    field("Apellidos", listOfNotNull(p.firstSurname, p.secondSurname).joinToString(" "))
-    field("Nombres", listOfNotNull(p.firstName, p.middleName).joinToString(" "))
+    field("Apellidos y nombres", p.displayLabel) // R-08: the document for a catastrophic disease
     field("Documento", "${p.documentType?.let(::documentLabel) ?: "Documento"} ${p.document}")
     val today = Instant.ofEpochMilli(now).atZone(PDF_ZONE).toLocalDate().toKotlinLocalDate()
     field("Fecha de nacimiento", "${p.birthDate.toJavaLocalDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))} (${p.ageOn(today)} años)")
