@@ -281,6 +281,7 @@
     <string name="access_action_print">Printed</string>
     <string name="access_action_reveal_name">Saw the name</string>
     <string name="action_more">More options</string>
+    <string name="patient_export">Export patient data</string>
     <string name="patient_delete">Delete patient</string>
     <string name="patient_download_pdf">Download history (PDF)</string>
     <string name="patient_pdf_saved">History saved.</string>

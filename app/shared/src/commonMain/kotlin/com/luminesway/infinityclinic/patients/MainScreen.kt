@@ -52,6 +52,7 @@ import com.luminesway.infinityclinic.clinics.ClinicsList
 import com.luminesway.infinityclinic.clinics.IncidentNotice
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.RoleTag
+import com.luminesway.infinityclinic.clinics.patientExportFileName
 import androidx.compose.ui.text.style.TextOverflow
 import demo1.app.shared.generated.resources.*
 import com.luminesway.infinityclinic.sync.LocalSync
@@ -236,6 +237,18 @@ fun MainScreen(
                 }
                 ApiResult.SessionExpired -> sessionExpired()
                 else -> notify(getString(Res.string.patient_delete_failed))
+            }
+        }
+    }
+
+    // R-41: the patient's data as JSON, under a name that doesn't identify them; the server logs the EXPORT.
+    val saveFile = rememberFileSaver { saved -> if (saved) scope.launch { notify(getString(Res.string.clinic_exported)) } }
+    fun exportPatient(target: PatientSummary) {
+        scope.launch {
+            when (val result = api.export(session.token, clinic.id, target.document)) {
+                is ApiResult.Ok -> saveFile(result.value, patientExportFileName())
+                ApiResult.SessionExpired -> sessionExpired()
+                else -> notify(getString(Res.string.clinic_export_failed))
             }
         }
     }
@@ -458,6 +471,7 @@ fun MainScreen(
                         },
                         onClose = { selectedPatient = null },
                         onDelete = if (patient.clinicId == clinic.id) ({ patientToDelete = patient }) else null,
+                        onExport = if (clinic.myStaffType.seesClinical) ({ exportPatient(patient) }) else null,
                         showClinical = clinic.myStaffType.seesClinical,
                         // R-21: the history is clinical data; the server refuses it to the rest too.
                         onDownloadPdf = if (clinic.myStaffType.seesClinical) ({ downloadPdf(patient) }) else null,

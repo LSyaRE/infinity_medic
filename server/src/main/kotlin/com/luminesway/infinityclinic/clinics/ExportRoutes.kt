@@ -16,6 +16,7 @@ import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.consultations.toConsultations
 import com.luminesway.infinityclinic.patients.PatientService
+import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.patients.today
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -29,6 +30,7 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -61,30 +63,10 @@ class ExportService(private val db: Database) {
         logAccess(by, id, "", AccessAction.EXPORT, now)
         Clinics.update({ Clinics.id eq id }) { it[exportedAt] = now }
         val row = Clinics.selectAll().where { Clinics.id eq id }.single()
-        val patientRows = patients.patientRows.selectAll()
-            .where { Patients.clinicId eq id }.orderBy(Patients.createdAt, SortOrder.ASC)
-            .map { ExportedPatient(patients.toPatient(it), it[Patients.version], it[Patients.createdAt], it[Patients.deletedAt]) }
-        val versions = PatientVersions.selectAll().where { PatientVersions.clinicId eq id }
-            .orderBy(PatientVersions.document to SortOrder.ASC, PatientVersions.version to SortOrder.ASC)
-            .map {
-                ExportedPatientVersion(
-                    it[PatientVersions.document], it[PatientVersions.version], it[PatientVersions.replacedBy],
-                    it[PatientVersions.replacedAt], json.parseToJsonElement(it[PatientVersions.data]),
-                )
-            }
-        val clinicalVersions = PatientClinicalVersions.selectAll().where { PatientClinicalVersions.clinicId eq id }
-            .orderBy(PatientClinicalVersions.document to SortOrder.ASC, PatientClinicalVersions.version to SortOrder.ASC)
-            .map {
-                ExportedClinicalVersion(
-                    it[PatientClinicalVersions.document], it[PatientClinicalVersions.version],
-                    it[PatientClinicalVersions.bloodType], it[PatientClinicalVersions.allergies],
-                    it[PatientClinicalVersions.conditions], it[PatientClinicalVersions.medications],
-                    it[PatientClinicalVersions.replacedBy], it[PatientClinicalVersions.replacedAt],
-                )
-            }
-        val consultations = toConsultations(
-            Consultations.selectAll().where { Consultations.clinicId eq id }.orderBy(Consultations.id, SortOrder.ASC).toList(),
-        )
+        val patientRows = exportedPatients(id)
+        val versions = exportedVersions(id)
+        val clinicalVersions = exportedClinicalVersions(id)
+        val consultations = exportedConsultations(id)
         zip(
             "LEEME.txt" to README,
             "clinica.json" to json.encodeToString(
@@ -142,6 +124,57 @@ class ExportService(private val db: Database) {
         return (logged + team + branches).maxOrNull() ?: 0
     }
 
+    /**
+     * R-41: one patient's data, from the clinic among [clinicIds] (the ones the caller sees) that holds it, deleted or
+     * not; null, and nothing logged, if none does. Logs an EXPORT by [by] for that patient (R-22), in the same transaction.
+     */
+    fun exportPatient(clinicIds: List<Long>, document: String, by: String, now: Long = System.currentTimeMillis()): ExportedPatientRecord? =
+        transaction(db) {
+            val id = Patients.selectAll().where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) }
+                .firstOrNull()?.get(Patients.clinicId) ?: return@transaction null
+            logAccess(by, id, document, AccessAction.EXPORT, now)
+            ExportedPatientRecord(
+                exportedPatients(id, document).single(), exportedVersions(id, document),
+                exportedClinicalVersions(id, document), exportedConsultations(id, document), now,
+            )
+        }
+
+    // The entries of both exports: the whole clinic, or only [document]'s when given. They run in the caller's transaction.
+
+    private fun exportedPatients(clinicId: Long, document: String? = null) = patients.patientRows.selectAll()
+        .where { Patients.clinicId eq clinicId }.apply { document?.let { d -> andWhere { Patients.document eq d } } }
+        .orderBy(Patients.createdAt, SortOrder.ASC)
+        .map { ExportedPatient(patients.toPatient(it), it[Patients.version], it[Patients.createdAt], it[Patients.deletedAt]) }
+
+    private fun exportedVersions(clinicId: Long, document: String? = null) = PatientVersions.selectAll()
+        .where { PatientVersions.clinicId eq clinicId }.apply { document?.let { d -> andWhere { PatientVersions.document eq d } } }
+        .orderBy(PatientVersions.document to SortOrder.ASC, PatientVersions.version to SortOrder.ASC)
+        .map {
+            ExportedPatientVersion(
+                it[PatientVersions.document], it[PatientVersions.version], it[PatientVersions.replacedBy],
+                it[PatientVersions.replacedAt], json.parseToJsonElement(it[PatientVersions.data]),
+            )
+        }
+
+    private fun exportedClinicalVersions(clinicId: Long, document: String? = null) = PatientClinicalVersions.selectAll()
+        .where { PatientClinicalVersions.clinicId eq clinicId }
+        .apply { document?.let { d -> andWhere { PatientClinicalVersions.document eq d } } }
+        .orderBy(PatientClinicalVersions.document to SortOrder.ASC, PatientClinicalVersions.version to SortOrder.ASC)
+        .map {
+            ExportedClinicalVersion(
+                it[PatientClinicalVersions.document], it[PatientClinicalVersions.version],
+                it[PatientClinicalVersions.bloodType], it[PatientClinicalVersions.allergies],
+                it[PatientClinicalVersions.conditions], it[PatientClinicalVersions.medications],
+                it[PatientClinicalVersions.replacedBy], it[PatientClinicalVersions.replacedAt],
+            )
+        }
+
+    private fun exportedConsultations(clinicId: Long, document: String? = null) = toConsultations(
+        Consultations.selectAll().where { Consultations.clinicId eq clinicId }
+            .apply { document?.let { d -> andWhere { Consultations.document eq d } } }
+            .orderBy(Consultations.id, SortOrder.ASC).toList(),
+    )
+
     private fun zip(vararg files: Pair<String, String>): ByteArray = ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use { zip ->
             for ((name, text) in files) {
@@ -186,6 +219,7 @@ class ExportService(private val db: Database) {
 /**
  * `GET /clinics/{id}/export` and `POST /clinics/{id}/terminate`, for the clinic's administrator only (R-33); anyone
  * else gets 404, as for the access log. Terminating answers 400 for a wrong name and 409 without a fresh export.
+ * Also `GET /clinics/{id}/patients/{document}/export`, one patient's data (R-41).
  */
 fun Route.exportRoutes(service: ExportService, clinics: ClinicService) {
     authenticate(AUTH_BEARER) {
@@ -201,6 +235,20 @@ fun Route.exportRoutes(service: ExportService, clinics: ClinicService) {
                     ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, exportFileName(today())).toString(),
                 )
                 call.respondBytes(zip, ContentType.Application.Zip)
+            }
+            // R-41: one patient's data as JSON, for the health chain only (R-21: it carries clinical data), any role.
+            // A patient of another sharing clinic is exported too, as the record itself is visible here.
+            get("/patients/{document}/export") {
+                val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
+                    ?: return@get call.respond(HttpStatusCode.NotFound)
+                if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
+                val record = service.exportPatient(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), call.owner)
+                    ?: return@get call.respond(HttpStatusCode.NotFound)
+                call.response.header(
+                    HttpHeaders.ContentDisposition,
+                    ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, patientExportFileName()).toString(),
+                )
+                call.respond(record)
             }
             post("/terminate") {
                 val clinic = adminClinic(call) ?: return@post call.respond(HttpStatusCode.NotFound)

@@ -10,6 +10,7 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ExportedClinic
 import com.luminesway.infinityclinic.clinics.ExportedClinicalVersion
 import com.luminesway.infinityclinic.clinics.ExportedPatient
+import com.luminesway.infinityclinic.clinics.ExportedPatientRecord
 import com.luminesway.infinityclinic.clinics.ExportedPatientVersion
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
@@ -25,6 +26,7 @@ import io.ktor.client.call.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
@@ -163,5 +165,47 @@ class ExportTest {
         admin.get("/clinics/${clinic.id}/export")
         admin.put("/clinics/${clinic.id}") { contentType(ContentType.Application.Json); setBody(clinic.copy(name = "Sur")) }
         assertEquals(HttpStatusCode.Conflict, admin.terminate(clinic.id, "Sur").status)
+    }
+
+    /** R-41: one patient's data as JSON that reads back with core's types, logged as EXPORT, for the health chain only. */
+    @Test
+    fun exportsOnePatientAsJson() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        admin.post("/clinics/${clinic.id}/members") {
+            contentType(ContentType.Application.Json)
+            setBody(Member("recepcion@clinica.com", Role.WORKER, clinic.branches.single().id, staffType = StaffType.RECEPCION))
+        }
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id, allergies = "Penicilina")
+        val other = ana.copy(firstName = "Luis", document = "1700000002")
+        for (p in listOf(ana, other)) admin.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(p) }
+        admin.put("/clinics/${clinic.id}/patients/1700000001") { contentType(ContentType.Application.Json); setBody(ana.copy(phone = "0991234567", allergies = "Látex")) }
+        admin.post("/clinics/${clinic.id}/patients/1700000001/consultations") { contentType(ContentType.Application.Json); setBody(Consultation(reason = "Tos")) }
+        admin.post("/clinics/${clinic.id}/patients/1700000002/consultations") { contentType(ContentType.Application.Json); setBody(Consultation(reason = "Fiebre")) }
+
+        val url = "/clinics/${clinic.id}/patients/1700000001/export"
+        assertEquals(HttpStatusCode.Forbidden, signUp("recepcion@clinica.com").get(url).status) // R-21
+        assertEquals(HttpStatusCode.NotFound, signUp("otro@clinica.com").get(url).status)
+        assertEquals(HttpStatusCode.NotFound, admin.get("/clinics/${clinic.id}/patients/0000000000/export").status)
+
+        val response = admin.get(url)
+        assertEquals(HttpStatusCode.OK, response.status)
+        val disposition = response.headers[HttpHeaders.ContentDisposition].orEmpty()
+        assertTrue(Regex("""paciente-[0-9a-f]{12}\.json""").containsMatchIn(disposition), disposition) // like R-40
+        val record = Json.decodeFromString<ExportedPatientRecord>(response.bodyAsText())
+        assertEquals("0991234567", record.patient.patient.phone)
+        assertEquals("Látex", record.patient.patient.allergies)
+        // Only this patient's versions and consultations, not the other one's.
+        assertNull(Json.decodeFromJsonElement<PatientSummary>(record.versions.single().data).phone)
+        assertEquals("Penicilina", record.clinicalVersions.single().allergies)
+        assertEquals(listOf("Tos"), record.consultations.map { it.reason })
+
+        val logged = admin.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first() // R-22
+        assertEquals(AccessAction.EXPORT, logged.action)
+        assertEquals("1700000001", logged.document)
     }
 }

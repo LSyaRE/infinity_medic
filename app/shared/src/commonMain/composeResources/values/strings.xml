@@ -282,6 +282,7 @@
     <string name="access_action_print">Imprimió</string>
     <string name="access_action_reveal_name">Vio el nombre</string>
     <string name="action_more">Más opciones</string>
+    <string name="patient_export">Exportar datos del paciente</string>
     <string name="patient_delete">Eliminar paciente</string>
     <string name="patient_download_pdf">Descargar historia (PDF)</string>
     <string name="patient_pdf_saved">Historia guardada.</string>

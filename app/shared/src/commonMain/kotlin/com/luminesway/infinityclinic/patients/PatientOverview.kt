@@ -35,7 +35,7 @@ enum class PatientSection(val title: StringResource, val description: StringReso
 /**
  * Selected patient: identity header plus one button per record section.
  * Without [showClinical] (R-21: reception and administration) the clinical sections aren't offered.
- * [onDownloadPdf], when given, adds «Descargar historia (PDF)» to the ⋮ menu (R-40).
+ * [onDownloadPdf] (R-40), [onExport] (R-41) and [onDelete] go in the ⋮ menu; null leaves the option out.
  */
 @Composable
 fun PatientOverview(
@@ -43,12 +43,13 @@ fun PatientOverview(
     onSectionClick: (PatientSection) -> Unit,
     onClose: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    onExport: (() -> Unit)? = null,
     showClinical: Boolean = true,
     onDownloadPdf: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        PatientHeader(patient, onClose, onDelete, onDownloadPdf)
+        PatientHeader(patient, onClose, onDelete, onExport, onDownloadPdf)
         Spacer(Modifier.height(24.dp))
         BoxWithConstraints {
             val columns = when {
@@ -71,7 +72,13 @@ fun PatientOverview(
 }
 
 @Composable
-private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit, onDelete: (() -> Unit)?, onDownloadPdf: (() -> Unit)?) {
+private fun PatientHeader(
+    patient: PatientSummary,
+    onClose: () -> Unit,
+    onDelete: (() -> Unit)?,
+    onExport: (() -> Unit)?,
+    onDownloadPdf: (() -> Unit)?,
+) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(56.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
@@ -105,6 +112,7 @@ private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit, onDelete
         OverflowMenu(
             listOfNotNull(
                 onDownloadPdf?.let { MenuAction(Res.string.patient_download_pdf, onClick = it) },
+                onExport?.let { MenuAction(Res.string.patient_export, onClick = it) },
                 onDelete?.let { MenuAction(Res.string.patient_delete, destructive = true, onClick = it) },
             ),
         )
