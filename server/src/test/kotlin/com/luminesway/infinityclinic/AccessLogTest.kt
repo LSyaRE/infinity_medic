@@ -2,6 +2,9 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.audit.eraseAccessLogOf
+import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.verifyAccessLog
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.Credentials
@@ -132,5 +135,24 @@ class AccessLogTest {
         assertTrue(log.entries.all { it.email == "doc@clinica.com" && it.member == "ana@clinica.com" && it.document == "" && it.at >= before })
         transaction(db) { exec("UPDATE access_log SET member = 'otro@clinica.com' WHERE action = 'MEMBER_UPDATE'") }
         assertFalse(verifyAccessLog(db)) // the member is part of the hash
+    }
+
+    /** R-33, R-22 (C20): erasing a terminated clinic's lines relinks the chain, but never hides an earlier tampering. */
+    @Test
+    fun erasingAClinicsLinesKeepsTheOthersVerifiableAndTamperingVisible() {
+        fun logWith(tamper: Boolean) = testDatabase().also { db ->
+            transaction(db) {
+                for ((clinic, document) in listOf(1L to "a1", 2L to "b1", 1L to "a2", 2L to "b2", 2L to "b3")) {
+                    logAccess("doc@clinica.com", clinic, document, AccessAction.READ)
+                }
+                if (tamper) exec("UPDATE access_log SET email = 'nadie@clinica.com' WHERE document = 'b3'")
+                eraseAccessLogOf(1)
+            }
+        }
+        val clean = logWith(tamper = false)
+        assertTrue(verifyAccessLog(clean))
+        assertEquals(listOf("b3", "b2", "b1"), accessLogOf(clean, 2).entries.map { it.document })
+        assertEquals(emptyList(), accessLogOf(clean, 1).entries)
+        assertFalse(verifyAccessLog(logWith(tamper = true)))
     }
 }

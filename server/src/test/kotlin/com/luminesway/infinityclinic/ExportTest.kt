@@ -2,7 +2,9 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.verifyAccessLog
+import com.luminesway.infinityclinic.auth.PasswordConfirmation
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.clinics.Branch
@@ -12,6 +14,7 @@ import com.luminesway.infinityclinic.clinics.ExportedClinicalVersion
 import com.luminesway.infinityclinic.clinics.ExportedPatient
 import com.luminesway.infinityclinic.clinics.ExportedPatientRecord
 import com.luminesway.infinityclinic.clinics.ExportedPatientVersion
+import com.luminesway.infinityclinic.clinics.ExportService
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
@@ -36,9 +39,11 @@ import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.util.zip.ZipInputStream
 import kotlin.test.*
+import kotlin.time.Duration.Companion.days
 
 /** R-33: the administrator exports everything, and only an exported clinic can be terminated (erased). */
 class ExportTest {
@@ -221,5 +226,69 @@ class ExportTest {
         val logged = admin.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first() // R-22
         assertEquals(AccessAction.EXPORT, logged.action)
         assertEquals("1700000001", logged.document)
+    }
+
+    /**
+     * C20 (R-22, R-33): the access log goes in the export, a read after it makes it stale, and termination erases the
+     * clinic's lines but leaves the chain verifiable for another clinic whose lines sat in between.
+     */
+    @Test
+    fun terminationErasesTheClinicsAccessLogAndKeepsTheChainForOthers() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val admin = signUp("admin@clinica.com")
+        val other = signUp("otro@clinica.com")
+        val norte = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        val sur = other.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Sur")) }.body<Clinic>()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        admin.post("/clinics/${norte.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+        other.post("/clinics/${sur.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+        admin.get("/clinics/${norte.id}/patients/1700000001")
+        other.get("/clinics/${sur.id}/patients/1700000001")
+        val surLog = other.get("/clinics/${sur.id}/access-log").body<AccessLog>()
+
+        admin.get("/clinics/${norte.id}/export")
+        admin.get("/clinics/${norte.id}/patients/1700000001") // a read after the export isn't in it
+        assertEquals(HttpStatusCode.Conflict, admin.terminate(norte.id, "Norte").status)
+        val files = unzip(admin.get("/clinics/${norte.id}/export").body<ByteArray>())
+        assertEquals(2, Json.decodeFromString<AccessLog>(files.getValue("bitacora.json")).entries.count { it.action == AccessAction.READ })
+        assertEquals(HttpStatusCode.OK, admin.terminate(norte.id, "Norte").status)
+
+        assertTrue(verifyAccessLog(db))
+        assertEquals(surLog, other.get("/clinics/${sur.id}/access-log").body<AccessLog>())
+        // Only the termination line is left of Norte: it marks where the chain was relinked.
+        assertEquals(listOf(AccessAction.DELETE), accessLogOf(db, norte.id).entries.map { it.action })
+    }
+
+    /**
+     * C06 (R-33): the account purge leaves no administrator, so it exports every clinic of the account first and keeps
+     * the export, logged by [PURGED_BY]; terminating the clinic later erases that copy too.
+     */
+    @Test
+    fun theAccountPurgeExportsItsClinicsFirst() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val admin = signUp("admin@clinica.com")
+        val norte = admin.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = norte.branches.single().id)
+        assertEquals(HttpStatusCode.Created, admin.post("/clinics/${norte.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }.status)
+        admin.post("/auth/delete-account") { contentType(ContentType.Application.Json); setBody(PasswordConfirmation("secreto123")) }
+
+        assertEquals(1, purgeClosedAccounts(db, System.currentTimeMillis() + 366.days.inWholeMilliseconds))
+        val stored = transaction(db) { ClinicExports.selectAll().map { it[ClinicExports.clinicId] to it[ClinicExports.zip].bytes } }
+        assertEquals(listOf(norte.id), stored.map { it.first })
+        val files = unzip(stored.single().second)
+        val json = Json { ignoreUnknownKeys = true }
+        assertEquals("admin@clinica.com", json.decodeFromString<ExportedClinic>(files.getValue("clinica.json")).adminEmail)
+        assertEquals(listOf("1700000001"), json.decodeFromString<List<ExportedPatient>>(files.getValue("pacientes.json")).map { it.patient.document })
+        val export = accessLogOf(db, norte.id).entries.first()
+        assertEquals(AccessAction.EXPORT to PURGED_BY, export.action to export.email)
+
+        // Fresh enough to terminate (by an operator tool, once there is one), which erases the kept copy as well.
+        assertEquals(ExportService.Termination.Done, ExportService(db).terminate(norte, "Norte", "operador"))
+        assertEquals(0L, transaction(db) { ClinicExports.selectAll().count() })
     }
 }

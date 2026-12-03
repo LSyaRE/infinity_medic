@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic.clinics
 
 import com.luminesway.infinityclinic.AccessLogTable
 import com.luminesway.infinityclinic.Branches
+import com.luminesway.infinityclinic.ClinicExports
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.ConsentAttachments
 import com.luminesway.infinityclinic.Consents
@@ -19,6 +20,7 @@ import com.luminesway.infinityclinic.Prescriptions
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.audit.eraseAccessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.consultations.toConsultations
@@ -98,7 +100,8 @@ class ExportService(private val db: Database) {
     /**
      * Erases [clinic] and everything in it, physically: the only purge of clinical records there is, asked for by the
      * clinic itself after receiving its data (R-33). Needs [typedName] to be its name and an export at or after its
-     * last change. The access log stays: it is hash-chained across clinics (R-22), so a line can't go without breaking it.
+     * last change. Its access-log lines go too (C20, R-22 vs R-33: they are in the export), relinking the chain for the
+     * other clinics (see [eraseAccessLogOf]); the DELETE line logged last is all that stays of it, and marks the relink.
      */
     fun terminate(clinic: Clinic, typedName: String, by: String): Termination = transaction(db) {
         val id = clinic.id
@@ -130,22 +133,20 @@ class ExportService(private val db: Database) {
         // rewritten; answer a clear conflict if clinics that share patients ever need to terminate one by one.
         Branches.deleteWhere { Branches.clinicId eq id }
         Clinics.deleteWhere { Clinics.id eq id }
+        ClinicExports.deleteWhere { ClinicExports.clinicId eq id } // R-33: the copy kept by the account purge, if any
+        eraseAccessLogOf(id)
         logAccess(by, id, "", AccessAction.DELETE)
         Termination.Done
     }
 
     /**
-     * The newest write to the clinic's data: every patient and consultation write and every team change is in the
+     * The newest change to the clinic's data: every patient and consultation write and every team change is in the
      * access log (R-22; team members' own dates cover additions and removals from before that), and editing the
-     * clinic or its branches clears [Clinics.exportedAt] instead.
+     * clinic or its branches clears [Clinics.exportedAt] instead. Any log line counts, reads too: the log itself is
+     * erased on termination, so it must all be in the export first (C20).
      */
     private fun lastChange(id: Long): Long {
-        val writes = listOf(
-            AccessAction.CREATE, AccessAction.UPDATE, AccessAction.DELETE, AccessAction.RESTORE,
-            AccessAction.MEMBER_ADD, AccessAction.MEMBER_UPDATE, AccessAction.MEMBER_REMOVE,
-        ).map { it.name }
-        val logged = AccessLogTable.selectAll().where { (AccessLogTable.clinicId eq id) and (AccessLogTable.action inList writes) }
-            .map { it[AccessLogTable.at] }
+        val logged = AccessLogTable.selectAll().where { AccessLogTable.clinicId eq id }.map { it[AccessLogTable.at] }
         val team = Members.selectAll().where { Members.clinicId eq id }.flatMap { listOfNotNull(it[Members.createdAt], it[Members.deletedAt]) }
         val branches = Branches.selectAll().where { Branches.clinicId eq id }.map { it[Branches.createdAt] }
         return (logged + team + branches).maxOrNull() ?: 0

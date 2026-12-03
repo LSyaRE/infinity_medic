@@ -6,14 +6,16 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
 import java.security.MessageDigest
 
 /*
- * R-22: the access log only grows. There is deliberately no update or delete here, and the account purge doesn't
- * touch it. Each row's hash covers the previous row's hash plus its own content, so changing or removing any row
+ * R-22: the access log only grows. The one exception is [eraseAccessLogOf], when a clinic's contract ends (R-33);
+ * the account purge doesn't touch it. Each row's hash covers the previous row's hash plus its own content, so changing or removing any row
  * breaks the chain from there on, which [verifyAccessLog] detects.
  */
 
@@ -108,3 +110,35 @@ private fun hashOf(prev: String, e: AccessEntry): String =
                 .joinToString("\u0000").toByteArray(),
         )
         .joinToString("") { "%02x".format(it) }
+
+/**
+ * R-33, R-22 (C20): erases [clinicId]'s lines when its contract ends; they went to the clinic in its export first.
+ * Runs in the caller's transaction, which logs the termination right after: that line marks where the chain was relinked.
+ *
+ * The chain runs across clinics, so every line after the first erased one is linked again to the line kept before
+ * it, with the same content and order, and [verifyAccessLog] still passes for the other clinics. Only lines that
+ * verified are relinked: one already broken (tampered with) is left as it was, so erasing never hides it.
+ * ponytail: rewrites every later line in one transaction; fine for the thousands, batch it past ~100k lines.
+ */
+fun eraseAccessLogOf(clinicId: Long) {
+    val rows = AccessLogTable.selectAll().orderBy(AccessLogTable.id, SortOrder.ASC).toList()
+    AccessLogTable.deleteWhere { AccessLogTable.clinicId eq clinicId }
+    var stored = "" // the stored hash of the line before, erased or not
+    var kept = "" // the hash, after relinking, of the last line kept
+    for (r in rows) {
+        val hash = r[AccessLogTable.hash]
+        if (r[AccessLogTable.clinicId] != clinicId) {
+            val entry = toEntry(r)
+            val valid = r[AccessLogTable.prevHash] == stored && hash == hashOf(stored, entry)
+            val relinked = if (valid) hashOf(kept, entry) else hash
+            if (relinked != hash) {
+                AccessLogTable.update({ AccessLogTable.id eq r[AccessLogTable.id] }) {
+                    it[prevHash] = kept
+                    it[AccessLogTable.hash] = relinked
+                }
+            }
+            kept = relinked
+        }
+        stored = hash
+    }
+}
