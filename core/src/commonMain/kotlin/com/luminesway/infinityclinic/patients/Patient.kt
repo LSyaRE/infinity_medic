@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.patients
 
 import com.luminesway.infinityclinic.auth.EMAIL_REGEX
+import com.luminesway.infinityclinic.isValidCedula
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
@@ -9,6 +10,12 @@ import kotlin.time.Clock
 
 /** Biological sex: drives clinical reference ranges and dosing, not identity. */
 enum class Sex { FEMALE, MALE }
+
+/**
+ * R-02: the kind of ID [PatientSummary.document] is. Only a [CEDULA] has a check digit to validate ([isValidCedula]).
+ * "No document" and its temporary 17-digit code are left out: their format (AM 4934) hasn't been read.
+ */
+enum class DocumentType { CEDULA, PASAPORTE, REFUGIADO }
 
 val BLOOD_TYPES = listOf("O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-")
 
@@ -21,6 +28,9 @@ const val MAX_NAME_PART = 60
  *
  * R-01: surnames and given names go in separate fields, as on the cédula. [nameNeedsReview] marks patients from
  * before that split: their old full name sits whole in [firstName] until someone fills in the surnames.
+ *
+ * R-02/R-03: [document] is the clinical record number, of kind [documentType]. A null [documentType] marks a patient
+ * from before the type existed whose document isn't a valid cédula: the record asks for it to be completed.
  */
 @Serializable
 data class PatientSummary(
@@ -46,6 +56,7 @@ data class PatientSummary(
     val secondSurname: String? = null,
     val middleName: String? = null,
     val nameNeedsReview: Boolean = false,
+    val documentType: DocumentType? = null,
 ) {
     /** "Torres Pérez Ana María": the cédula's order. What lists show and search looks in. */
     val fullName: String
@@ -91,7 +102,7 @@ fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 fun cleanName(name: String): String = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
 enum class PatientError {
-    FIRST_SURNAME_REQUIRED, FIRST_NAME_REQUIRED, NAME_TOO_LONG, DOCUMENT_REQUIRED, DOCUMENT_TAKEN, BIRTH_DATE_REQUIRED, BIRTH_DATE_FUTURE,
+    FIRST_SURNAME_REQUIRED, FIRST_NAME_REQUIRED, NAME_TOO_LONG, DOCUMENT_REQUIRED, DOCUMENT_INVALID, DOCUMENT_TAKEN, BIRTH_DATE_REQUIRED, BIRTH_DATE_FUTURE,
     SEX_REQUIRED, EMAIL_INVALID, BLOOD_TYPE_INVALID, BRANCH_REQUIRED,
 }
 
@@ -99,6 +110,8 @@ enum class PatientError {
  * Shared by the app (instant feedback, every problem at once) and the server (the real gate).
  * R-01: first surname and first name are required, each name part at most [MAX_NAME_PART] long. A patient whose
  * name still [needs review][PatientSummary.nameNeedsReview] only needs [firstName], so it stays editable and syncable.
+ * R-02: a [DocumentType.CEDULA] must pass [isValidCedula]. A null [documentType] (from before R-02) isn't checked,
+ * for the same reason; the form always sends one.
  */
 fun validateNewPatient(
     firstSurname: String,
@@ -115,6 +128,7 @@ fun validateNewPatient(
     branchId: Long? = null,
     branchIds: Set<Long> = emptySet(),
     nameNeedsReview: Boolean = false,
+    documentType: DocumentType? = null,
 ): Set<PatientError> = buildSet {
     if (cleanName(firstName).isEmpty()) add(PatientError.FIRST_NAME_REQUIRED)
     if (!nameNeedsReview) {
@@ -125,6 +139,7 @@ fun validateNewPatient(
     }
     when {
         document.isBlank() -> add(PatientError.DOCUMENT_REQUIRED)
+        documentType == DocumentType.CEDULA && !isValidCedula(document.trim()) -> add(PatientError.DOCUMENT_INVALID)
         document.trim() in existingDocuments -> add(PatientError.DOCUMENT_TAKEN)
     }
     when {
@@ -141,5 +156,5 @@ fun validateNewPatient(
 fun PatientSummary.validate(existingDocuments: Set<String>, today: LocalDate, branchIds: Set<Long> = emptySet()): Set<PatientError> =
     validateNewPatient(
         firstSurname, secondSurname.orEmpty(), firstName, middleName.orEmpty(), document, birthDate, sex, email.orEmpty(),
-        existingDocuments, today, bloodType, branchId, branchIds, nameNeedsReview,
+        existingDocuments, today, bloodType, branchId, branchIds, nameNeedsReview, documentType,
     )

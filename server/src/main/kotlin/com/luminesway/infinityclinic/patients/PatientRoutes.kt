@@ -56,12 +56,19 @@ class PatientService(private val db: Database) {
         patient
     }
 
-    /** Stores an already validated, cleaned patient in [clinicId]. Returns false if the document is taken there. */
-    fun create(clinicId: Long, p: PatientSummary, by: String): Boolean = transaction(db) {
+    /**
+     * Stores an already validated, cleaned patient in [clinicId]. Returns false if the document is taken there or in
+     * any clinic of [sharedWith] (the clinics that share patients with it): R-03, one record number per patient.
+     */
+    fun create(clinicId: Long, p: PatientSummary, by: String, sharedWith: List<Long> = listOf(clinicId)): Boolean = transaction(db) {
+        if (!Patients.selectAll().where { (Patients.clinicId inList sharedWith) and (Patients.document eq p.document) }.empty()) {
+            return@transaction false
+        }
         // INSERT OR IGNORE on the primary key: a duplicate document can't slip in between a check and the insert.
         val created = Patients.insertIgnore {
             it[Patients.clinicId] = clinicId
             it[document] = p.document
+            it[documentType] = p.documentType?.name
             it.setNames(p)
             it[birthDate] = p.birthDate.toString()
             it[sex] = p.sex?.name
@@ -101,6 +108,7 @@ class PatientService(private val db: Database) {
         }
         Patients.update(where) {
             it.setNames(p)
+            it[Patients.documentType] = p.documentType?.name
             it[birthDate] = p.birthDate.toString()
             it[sex] = p.sex?.name
             it[phone] = p.phone
@@ -161,6 +169,7 @@ class PatientService(private val db: Database) {
         middleName = r[Patients.middleName],
         nameNeedsReview = r[Patients.nameNeedsReview],
         document = r[Patients.document],
+        documentType = r[Patients.documentType]?.let(DocumentType::valueOf),
         birthDate = LocalDate.parse(r[Patients.birthDate]),
         sex = r[Patients.sex]?.let(Sex::valueOf),
         phone = r[Patients.phone],
@@ -201,7 +210,7 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             call.respond(service.get(visible, document, call.owner) ?: return@get call.respond(HttpStatusCode.NotFound))
         }
         post {
-            val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
             val branchIds = clinic.branches.mapTo(HashSet()) { it.id }
             // Without branches there is none to record, whatever the app sent.
             val sent = call.receive<PatientSummary>().cleaned()
@@ -211,11 +220,11 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
                 branchId = received.branchId.takeIf { it in branchIds },
                 branchName = clinic.branches.firstOrNull { it.id == received.branchId }?.name,
             )
-            // Duplicates within this clinic are left to the insert, so only shape problems are checked here.
+            // Duplicates (here or in a sharing clinic, R-03) are left to create, so only shape problems are checked here.
             val errors = received.validate(existingDocuments = emptySet(), today = today(), branchIds = branchIds)
             when {
                 errors.isNotEmpty() -> call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-                !service.create(clinic.id, patient, call.owner) ->
+                !service.create(clinic.id, patient, call.owner, sharedWith = visible) ->
                     call.respond(HttpStatusCode.Conflict, listOf(PatientError.DOCUMENT_TAKEN.name))
                 else -> call.respond(HttpStatusCode.Created, patient.copy(clinicId = clinic.id))
             }

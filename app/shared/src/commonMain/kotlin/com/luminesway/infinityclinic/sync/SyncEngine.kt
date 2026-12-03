@@ -72,7 +72,7 @@ internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone", "typolog
 // nameNeedsReview isn't merged: each server clears it itself once the first surname is filled in.
 internal val PATIENT_FIELDS = listOf(
     "firstSurname", "secondSurname", "firstName", "middleName", "birthDate", "sex", "phone", "email", "address", "emergencyName", "emergencyRelation", "emergencyPhone",
-    "bloodType", "allergies", "conditions", "medications",
+    "bloodType", "allergies", "conditions", "medications", "documentType",
 )
 
 private fun fieldsOf(kind: SyncKind) = when (kind) {

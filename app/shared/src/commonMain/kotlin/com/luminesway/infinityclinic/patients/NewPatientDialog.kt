@@ -54,10 +54,18 @@ val PatientError.step: NewPatientStep
 val PatientError.message: StringResource
     get() = when (this) {
         PatientError.DOCUMENT_TAKEN -> Res.string.new_patient_document_taken
+        PatientError.DOCUMENT_INVALID -> Res.string.new_patient_document_invalid
         PatientError.BIRTH_DATE_FUTURE -> Res.string.new_patient_birth_future
         PatientError.EMAIL_INVALID -> Res.string.new_patient_email_invalid
         PatientError.NAME_TOO_LONG -> Res.string.new_patient_name_too_long
         else -> Res.string.new_patient_required
+    }
+
+private val DocumentType.label: StringResource
+    get() = when (this) {
+        DocumentType.CEDULA -> Res.string.document_type_cedula
+        DocumentType.PASAPORTE -> Res.string.document_type_pasaporte
+        DocumentType.REFUGIADO -> Res.string.document_type_refugiado
     }
 
 internal fun LocalDate.display(): String =
@@ -73,6 +81,7 @@ private fun String.orNull(): String? = trim().ifEmpty { null }
  * With [branches], the user picks the one registering the patient ([initialBranchId] preselected); it is required.
  * R-01: the name is asked in four fields, as on the cédula; [initialName] (what was typed in search) goes whole into
  * the first surname, for the user to move if needed.
+ * R-02: the document comes with its type, cédula by default; a cédula is checked with its check digit.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -91,6 +100,7 @@ fun NewPatientDialog(
     var firstName by remember { mutableStateOf("") }
     var middleName by remember { mutableStateOf("") }
     var document by remember { mutableStateOf("") }
+    var documentType by remember { mutableStateOf(DocumentType.CEDULA) }
     var birthDate by remember { mutableStateOf<LocalDate?>(null) }
     var sex by remember { mutableStateOf<Sex?>(null) }
     var phone by remember { mutableStateOf("") }
@@ -110,7 +120,7 @@ fun NewPatientDialog(
     val today = remember { today() }
     val errors = validateNewPatient(
         firstSurname, secondSurname, firstName, middleName, document, birthDate, sex, email, existingDocuments, today,
-        branchId = branchId, branchIds = branches.mapTo(HashSet()) { it.id },
+        branchId = branchId, branchIds = branches.mapTo(HashSet()) { it.id }, documentType = documentType,
     )
     fun errorOf(vararg kinds: PatientError) = kinds.firstOrNull { it in errors && it.step in attempted }?.message
 
@@ -130,6 +140,7 @@ fun NewPatientDialog(
                     firstName = cleanName(firstName),
                     middleName = cleanName(middleName).ifEmpty { null },
                     document = document.trim(),
+                    documentType = documentType,
                     birthDate = date,
                     phone = phone.orNull(),
                     email = email.orNull(),
@@ -211,9 +222,14 @@ fun NewPatientDialog(
                             middleName, { middleName = it }, stringResource(Res.string.new_patient_middle_name),
                             error = errorOf(PatientError.NAME_TOO_LONG),
                         )
+                        ChipField(stringResource(Res.string.new_patient_document_type), error = null) {
+                            DocumentType.entries.forEach { type ->
+                                FilterChip(selected = documentType == type, onClick = { documentType = type }, label = { Text(stringResource(type.label)) })
+                            }
+                        }
                         FormField(
                             document, { document = it }, stringResource(Res.string.new_patient_document),
-                            error = errorOf(PatientError.DOCUMENT_REQUIRED, PatientError.DOCUMENT_TAKEN),
+                            error = errorOf(PatientError.DOCUMENT_REQUIRED, PatientError.DOCUMENT_INVALID, PatientError.DOCUMENT_TAKEN),
                         )
                         // Read-only: the date comes from the picker, so it is always a real date.
                         val dateClicks = remember { MutableInteractionSource() }
@@ -233,40 +249,18 @@ fun NewPatientDialog(
                                 }
                             },
                         )
-                        val sexError = errorOf(PatientError.SEX_REQUIRED)
-                        Text(
-                            stringResource(Res.string.new_patient_sex),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (sexError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChipField(stringResource(Res.string.new_patient_sex), errorOf(PatientError.SEX_REQUIRED)) {
                             listOf(Sex.FEMALE to Res.string.new_patient_sex_female, Sex.MALE to Res.string.new_patient_sex_male)
                                 .forEach { (value, label) ->
                                     FilterChip(selected = sex == value, onClick = { sex = value }, label = { Text(stringResource(label)) })
                                 }
                         }
-                        Text(
-                            sexError?.let { stringResource(it) }.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
                         if (branches.isNotEmpty()) {
-                            val branchError = errorOf(PatientError.BRANCH_REQUIRED)
-                            Text(
-                                stringResource(Res.string.new_patient_branch),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (branchError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChipField(stringResource(Res.string.new_patient_branch), errorOf(PatientError.BRANCH_REQUIRED)) {
                                 branches.forEach { branch ->
                                     FilterChip(selected = branchId == branch.id, onClick = { branchId = branch.id }, label = { Text(branch.name) })
                                 }
                             }
-                            Text(
-                                branchError?.let { stringResource(it) }.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
                         }
                     }
                     NewPatientStep.CONTACT -> {
@@ -373,6 +367,16 @@ fun NewPatientDialog(
             },
         ) { DatePicker(state) }
     }
+}
+
+/** A labeled choice between chips, with its [error] below in reserved space, like [FormField] for text. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChipField(label: String, error: StringResource?, chips: @Composable FlowRowScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Text(label, style = MaterialTheme.typography.labelLarge, color = if (error != null) colors.error else colors.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), content = chips)
+    Text(error?.let { stringResource(it) }.orEmpty(), style = MaterialTheme.typography.bodySmall, color = colors.error)
 }
 
 @Composable

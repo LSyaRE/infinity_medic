@@ -76,6 +76,7 @@
     <string name="new_patient_middle_name">Segundo nombre</string>
     <string name="new_patient_name_too_long">Máximo 60 caracteres.</string>
     <string name="patient_name_needs_review">Nombre por revisar: separa apellidos y nombres como en la cédula.</string>
+    <string name="patient_document_type_missing">Falta el tipo de documento: complétalo en la ficha.</string>
     <string name="new_patient_document">Documento de identidad *</string>
     <string name="new_patient_birth_date">Fecha de nacimiento *</string>
     <string name="new_patient_phone">Teléfono</string>
@@ -86,6 +87,11 @@
     <string name="new_patient_save">Guardar paciente</string>
     <string name="new_patient_required">Este campo es obligatorio.</string>
     <string name="new_patient_document_taken">Ya hay un paciente con este documento.</string>
+    <string name="new_patient_document_invalid">Cédula no válida: revisa los dígitos.</string>
+    <string name="new_patient_document_type">Tipo de documento *</string>
+    <string name="document_type_cedula">Cédula</string>
+    <string name="document_type_pasaporte">Pasaporte</string>
+    <string name="document_type_refugiado">Carné de refugiado</string>
     <string name="new_patient_birth_future">La fecha no puede ser futura.</string>
     <string name="new_patient_email_invalid">Revisa el correo, por ejemplo nombre@correo.com.</string>
     <string name="new_patient_saved">«%1$s» registrado.</string>
