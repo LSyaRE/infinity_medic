@@ -24,10 +24,14 @@ class RestCertificateApi(
         client.get(url(clinicId, document)) { bearerAuth(token) }
     }
 
-    /** [ApiResult.Conflict]: the original was already annulled by someone else. */
-    suspend fun issue(token: String, clinicId: Long, document: String, certificate: RestCertificate): ApiResult<RestCertificate> = apiCall {
+    /**
+     * [ApiResult.Conflict]: the original was already annulled by someone else.
+     * [syncedAt]: only for a desktop sync of the account's own record made on another server, its original time (R-11).
+     */
+    suspend fun issue(token: String, clinicId: Long, document: String, certificate: RestCertificate, syncedAt: Long? = null): ApiResult<RestCertificate> = apiCall {
         client.post(url(clinicId, document)) {
             bearerAuth(token)
+            syncedAt?.let { header(SYNC_CREATED_AT_HEADER, it) }
             contentType(ContentType.Application.Json)
             setBody(certificate)
         }

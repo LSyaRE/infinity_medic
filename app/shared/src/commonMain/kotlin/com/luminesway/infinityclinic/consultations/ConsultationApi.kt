@@ -25,10 +25,14 @@ class ConsultationApi(
         client.get(url(clinicId, document)) { bearerAuth(token) }
     }
 
-    /** [ApiResult.Conflict]: the original was already corrected by someone else; reload and correct the newest. */
-    suspend fun create(token: String, clinicId: Long, document: String, consultation: Consultation): ApiResult<Consultation> = apiCall {
+    /**
+     * [ApiResult.Conflict]: the original was already corrected by someone else; reload and correct the newest.
+     * [syncedAt]: only for a desktop sync of the account's own record made on another server, its original time (R-11).
+     */
+    suspend fun create(token: String, clinicId: Long, document: String, consultation: Consultation, syncedAt: Long? = null): ApiResult<Consultation> = apiCall {
         client.post(url(clinicId, document)) {
             bearerAuth(token)
+            syncedAt?.let { header(SYNC_CREATED_AT_HEADER, it) }
             contentType(ContentType.Application.Json)
             setBody(consultation)
         }

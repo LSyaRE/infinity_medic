@@ -10,6 +10,14 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicApi
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.patients.CONTACT_FIELDS
+import com.luminesway.infinityclinic.consultations.Consent
+import com.luminesway.infinityclinic.consultations.ConsentApi
+import com.luminesway.infinityclinic.consultations.Consultation
+import com.luminesway.infinityclinic.consultations.ConsultationApi
+import com.luminesway.infinityclinic.consultations.Prescription
+import com.luminesway.infinityclinic.consultations.PrescriptionApi
+import com.luminesway.infinityclinic.consultations.RestCertificate
+import com.luminesway.infinityclinic.consultations.RestCertificateApi
 import com.luminesway.infinityclinic.patients.PatientApi
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.cleanName
@@ -105,6 +113,13 @@ private fun <T> ApiResult<T>.ok(remote: Boolean): T = when (this) {
     ApiResult.Conflict, ApiResult.Failed -> throw SyncFailure(SyncError.NETWORK)
 }
 
+/** A listing; null if the server refused it (403: staff without clinical access, R-21). */
+private fun <T> ApiResult<List<T>>.listedOrNull(remote: Boolean): List<T>? = if (this == ApiResult.Rejected) null else ok(remote)
+
+/** What the server created; null if it refused it (400, 403, 409), so it stays on this side and is tried again. */
+private fun <T> ApiResult<T>.createdOrNull(remote: Boolean): T? =
+    if (this == ApiResult.Rejected || this == ApiResult.Conflict) null else ok(remote)
+
 /**
  * Signs in to the remote server as [email], creating the account there if it doesn't exist yet. If it exists,
  * [password] must be the remote one, so nobody takes over an account on the server from a computer of their own.
@@ -124,7 +139,8 @@ suspend fun connectRemote(remoteUrl: String, email: String, password: String): S
  * Syncs one account's data between this computer's server and a remote one: profile, the clinics it owns with their
  * branches and team, and their patients; in clinics where it is a member, only the patients of its branch. Local first: what's here goes up, then what was created on the server from
  * another device comes down. Something synced before and missing on one side was deleted there and isn't brought back.
- * Records changed on both sides become [SyncConflict]s instead of being overwritten.
+ * Records changed on both sides become [SyncConflict]s instead of being overwritten. The patients' clinical records
+ * are never changed (R-12), so they are only added where missing, without merging ([syncClinical]).
  * ponytail: one pass over everything per run; send only what changed since [SyncState.lastSync] past a few thousand patients.
  */
 class SyncEngine(
@@ -136,10 +152,10 @@ class SyncEngine(
 ) {
     init { requireAllowedServer(remoteUrl) }
 
-    private val local = Side(AuthApi(server = localUrl), ClinicApi(server = localUrl), PatientApi(server = localUrl), localToken, remote = false)
-    private val remote = Side(
-        AuthApi(server = { remoteUrl }), ClinicApi(server = { remoteUrl }), PatientApi(server = { remoteUrl }), remoteToken, remote = true,
-    )
+    private val local = Side(localUrl, localToken, remote = false)
+    private val remote = Side({ remoteUrl }, remoteToken, remote = true)
+    /** The account's e-mail, the same on both servers: only its own clinical records travel (R-11). */
+    private var email = ""
     private val clinicMap = initial.clinics.toMutableMap()
     private val branchMap = initial.branches.toMutableMap()
     private val base = initial.base.toMutableMap()
@@ -150,11 +166,20 @@ class SyncEngine(
     /** Everything done so far, also after a failure: saving it keeps what was uploaded. */
     val state: SyncState get() = SyncState(clinicMap, branchMap, base, conflicts.toList(), lastSync, pending)
 
-    private class Side(val auth: AuthApi, val clinics: ClinicApi, val patients: PatientApi, val token: String, val remote: Boolean)
+    private class Side(url: () -> String, val token: String, val remote: Boolean) {
+        val auth = AuthApi(server = url)
+        val clinics = ClinicApi(server = url)
+        val patients = PatientApi(server = url)
+        val consultations = ConsultationApi(server = url)
+        val prescriptions = PrescriptionApi(server = url)
+        val certificates = RestCertificateApi(server = url)
+        val consents = ConsentApi(server = url)
+    }
 
     /** [progress] gets (done, total) records as the upload goes. */
     suspend fun run(progress: (Int, Int) -> Unit = { _, _ -> }) {
         val profile = local.profile()
+        email = profile.email
         syncRecord(SyncTarget(SyncKind.PROFILE), profile.displayName, encode(Profile.serializer(), profile), encode(Profile.serializer(), remote.profile()))
 
         val localClinics = local.ownClinics()
@@ -339,7 +364,81 @@ class SyncEngine(
                 base -= k
             }
         }
+        val there = remote.patientsOf(rid).map { it.document }.toSet()
+        for (p in mine) if (p.document in there) syncClinical(lid, rid, p.document)
         return uploaded
+    }
+
+    /**
+     * R-12: one patient's consultations, prescriptions, rest certificates and consents with their scans. They are never
+     * edited, so nothing merges: what one side lacks is created there, a correction after its original with
+     * [Consultation.replacesId] (and the consultation a document hangs from) in that side's ids. A record is the same
+     * on both sides when author and creation time match, so a second sync, or one cut short, never duplicates.
+     * R-11: only the account's own records travel, keeping author, time and issuer copy (the server checks it,
+     * `SYNC_CREATED_AT_HEADER`); a colleague's wait until they sync from here with their own account. Staff who don't
+     * see clinical data (403, R-21) skip it all. A record the other server refuses (say, already corrected there) stays
+     * on this side and is tried again next time.
+     * ponytail: lists every patient's records on every run; a per-clinic "changed since" listing past a few thousand.
+     */
+    private suspend fun syncClinical(lid: Long, rid: Long, document: String) {
+        val consultations = syncInserts(CONSULTATIONS, lid, rid, document, emptyList()) ?: return
+        syncInserts(PRESCRIPTIONS, lid, rid, document, consultations)
+        syncInserts(CERTIFICATES, lid, rid, document, consultations)
+        val consents = syncInserts(CONSENTS, lid, rid, document, consultations) ?: return
+        // The scan, added once (R-12), goes to whichever side lacks it, with who added it and when.
+        for ((l, r) in consents) when {
+            l.hasAttachment && !r.hasAttachment && l.attachedBy == email -> copyScan(document, local, lid, l, remote, rid, r.id)
+            r.hasAttachment && !l.hasAttachment && r.attachedBy == email -> copyScan(document, remote, rid, r, local, lid, l.id)
+        }
+    }
+
+    /** The scan of [consent] on [from] added to consent [toId] on [to], with the time the account added it (R-11). */
+    private suspend fun copyScan(document: String, from: Side, fromClinic: Long, consent: Consent, to: Side, toClinic: Long, toId: Long) {
+        val bytes = from.consents.attachment(from.token, fromClinic, document, consent.id).ok(from.remote)
+        to.consents.attach(to.token, toClinic, document, toId, bytes, consent.attachedAt, email).createdOrNull(to.remote)
+    }
+
+    /**
+     * One [kind] of a patient's records between both sides (see [syncClinical]); [consultations] pairs this side's
+     * consultations with the server's. Returns every record present on both, as (here, there); null if a side refused
+     * the listing (no clinical access).
+     */
+    private suspend fun <T : Any> syncInserts(
+        kind: Inserts<T>, lid: Long, rid: Long, document: String, consultations: List<Pair<Consultation, Consultation>>,
+    ): List<Pair<T, T>>? {
+        val mine = kind.list(local, lid, document).listedOrNull(false) ?: return null
+        val theirs = kind.list(remote, rid, document).listedOrNull(true) ?: return null
+        val pairs = mine.mapNotNull { l ->
+            theirs.firstOrNull { kind.author(it) == kind.author(l) && kind.createdAt(it) == kind.createdAt(l) }?.let { l to it }
+        }.toMutableList()
+        val up = Ids(
+            own = { id -> pairs.firstOrNull { kind.id(it.first) == id }?.let { kind.id(it.second) } },
+            consultation = { id -> consultations.firstOrNull { it.first.id == id }?.second?.id },
+            branch = { branchMap[it] },
+        )
+        val down = Ids(
+            own = { id -> pairs.firstOrNull { kind.id(it.second) == id }?.let { kind.id(it.first) } },
+            consultation = { id -> consultations.firstOrNull { it.second.id == id }?.first?.id },
+            branch = { id -> branchMap.entries.firstOrNull { it.value == id }?.key },
+        )
+        /** [r] with its references in the other side's [ids]; null while one of them isn't there. */
+        fun move(r: T, ids: Ids): T? {
+            val replaces = kind.replacesId(r)?.let { ids.own(it) ?: return null }
+            val consultation = kind.consultationId(r)?.let { ids.consultation(it) ?: return null }
+            return kind.moved(r, replaces, consultation, ids.branch)
+        }
+        // Oldest first, so an original is there before what corrects it.
+        for (l in mine.sortedBy(kind.id)) {
+            if (pairs.any { it.first === l } || kind.author(l) != email) continue
+            val sent = move(l, up) ?: continue
+            kind.create(remote, rid, document, sent, kind.createdAt(l)).createdOrNull(true)?.let { pairs += l to it }
+        }
+        for (r in theirs.sortedBy(kind.id)) {
+            if (pairs.any { it.second === r } || kind.author(r) != email) continue
+            val sent = move(r, down) ?: continue
+            kind.create(local, lid, document, sent, kind.createdAt(r)).createdOrNull(false)?.let { pairs += it to r }
+        }
+        return pairs
     }
 
     /** Merges one record; writes the result where it differs, or files a conflict. Open conflicts wait for the user. */
@@ -398,6 +497,43 @@ class SyncEngine(
             ApiResult.Rejected -> patients.update(token, clinicId, p.withoutContact()).ok(remote)
             else -> result.ok(remote)
         }
+    /** Ids on the other side of a record of the same kind, of a consultation and of a branch; null if not there (yet). */
+    private class Ids(val own: (Long) -> Long?, val consultation: (Long) -> Long?, val branch: (Long) -> Long?)
+
+    /**
+     * One kind of insert-only clinical record (R-12): how to list and create it on a side ([create] gets the original
+     * creation time), what identifies it, and [moved]: the record with its replacesId, consultation and branch already
+     * put in the other side's ids.
+     */
+    private class Inserts<T>(
+        val list: suspend (Side, Long, String) -> ApiResult<List<T>>,
+        val create: suspend (Side, Long, String, T, Long) -> ApiResult<T>,
+        val id: (T) -> Long,
+        val author: (T) -> String,
+        val createdAt: (T) -> Long,
+        val replacesId: (T) -> Long?,
+        val consultationId: (T) -> Long?,
+        val moved: (T, replaces: Long?, consultation: Long?, branch: (Long) -> Long?) -> T,
+    )
+
+    private companion object {
+        val CONSULTATIONS = Inserts<Consultation>(
+            { s, c, d -> s.consultations.list(s.token, c, d) }, { s, c, d, r, at -> s.consultations.create(s.token, c, d, r, at) },
+            { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { null },
+        ) { r, replaces, _, branch -> r.copy(replacesId = replaces, branchId = r.branchId?.let(branch)) }
+        val PRESCRIPTIONS = Inserts<Prescription>(
+            { s, c, d -> s.prescriptions.list(s.token, c, d) }, { s, c, d, r, at -> s.prescriptions.create(s.token, c, d, r, at) },
+            { it.id }, { it.authorEmail }, { it.issuedAt }, { it.replacesId }, { it.consultationId },
+        ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
+        val CERTIFICATES = Inserts<RestCertificate>(
+            { s, c, d -> s.certificates.list(s.token, c, d) }, { s, c, d, r, at -> s.certificates.issue(s.token, c, d, r, at) },
+            { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
+        ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
+        val CONSENTS = Inserts<Consent>(
+            { s, c, d -> s.consents.list(s.token, c, d) }, { s, c, d, r, at -> s.consents.create(s.token, c, d, r, at) },
+            { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
+        ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
+    }
 
     private suspend fun Side.profile(): Profile = auth.profile(token).ok(remote)
     private suspend fun Side.ownClinics(): List<Clinic> = clinics.list(token).ok(remote).filter { it.isAdmin }

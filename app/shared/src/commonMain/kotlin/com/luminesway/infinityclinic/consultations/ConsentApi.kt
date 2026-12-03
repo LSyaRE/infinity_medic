@@ -24,10 +24,14 @@ class ConsentApi(
         client.get(url(clinicId, document)) { bearerAuth(token) }
     }
 
-    /** [ApiResult.Conflict]: someone already revoked it. */
-    suspend fun create(token: String, clinicId: Long, document: String, consent: Consent): ApiResult<Consent> = apiCall {
+    /**
+     * [ApiResult.Conflict]: someone already revoked it.
+     * [syncedAt]: only for a desktop sync of the account's own record made on another server, its original time (R-11).
+     */
+    suspend fun create(token: String, clinicId: Long, document: String, consent: Consent, syncedAt: Long? = null): ApiResult<Consent> = apiCall {
         client.post(url(clinicId, document)) {
             bearerAuth(token)
+            syncedAt?.let { header(SYNC_CREATED_AT_HEADER, it) }
             contentType(ContentType.Application.Json)
             setBody(consent)
         }
@@ -38,12 +42,18 @@ class ConsentApi(
         client.get("${url(clinicId, document)}/$id/pdf") { bearerAuth(token) }
     }
 
-    /** Adds the signed scan; [ApiResult.Conflict] if it already has one. */
-    suspend fun attach(token: String, clinicId: Long, document: String, id: Long, bytes: ByteArray): ApiResult<ConsentAttachment> = apiCall {
+    /**
+     * Adds the signed scan; [ApiResult.Conflict] if it already has one. [syncedAt] and [syncedBy]: only for a desktop
+     * sync of a scan the account itself added on another server, when it did (R-11).
+     */
+    suspend fun attach(
+        token: String, clinicId: Long, document: String, id: Long, bytes: ByteArray, syncedAt: Long? = null, syncedBy: String = "",
+    ): ApiResult<ConsentAttachment> = apiCall {
         client.post("${url(clinicId, document)}/$id/attachment") {
             bearerAuth(token)
+            syncedAt?.let { header(SYNC_CREATED_AT_HEADER, it) }
             contentType(ContentType.Application.Json)
-            setBody(ConsentAttachment(Base64.encode(bytes)))
+            setBody(ConsentAttachment(Base64.encode(bytes), uploadedBy = syncedBy))
         }
     }
 

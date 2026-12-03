@@ -76,9 +76,10 @@ class ConsentService(private val db: Database) {
     /**
      * Records [c] for a live patient among [clinicIds] as [by]. AM 5316: a minor or legally incapable patient consents
      * through the representative on their record (R-06), copied into the consent; without one it is refused. Logs a
-     * CREATE (R-22).
+     * CREATE (R-22). [syncedAt]: the original time of [by]'s own consent brought by a desktop sync ([syncedCreatedAt]),
+     * kept with its [Consent.issuer] copy instead of now and the profile now.
      */
-    fun create(clinicIds: List<Long>, document: String, c: Consent, by: String): Outcome = transaction(db) {
+    fun create(clinicIds: List<Long>, document: String, c: Consent, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
         Consultations.selectAll()
             .where { (Consultations.id eq c.consultationId) and (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
@@ -102,7 +103,8 @@ class ConsentService(private val db: Database) {
             it[Consents.clinicId] = clinicId
             it[Consents.document] = document
             it[authorEmail] = by
-            it[createdAt] = System.currentTimeMillis()
+            it[createdAt] = syncedAt ?: System.currentTimeMillis()
+            if (syncedAt != null) it[receivedAt] = System.currentTimeMillis()
             it[status] = c.status.name
             it[procedure] = c.procedure?.let { p -> Json.encodeToString(p) }
             it[refusedToSign] = c.refusedToSign
@@ -115,27 +117,31 @@ class ConsentService(private val db: Database) {
                 it[representativePhone] = patient.representativePhone
             }
             it[replacesId] = c.replacesId
-            Consents.issuer.write(it, issuerOf(by))
+            Consents.issuer.write(it, c.issuer.orProfileOf(by, syncedAt != null))
         }[Consents.id]
         logAccess(by, clinicId, document, AccessAction.CREATE)
         Outcome.Created(consentsOf(clinicId, document).single { it.id == id })
     }
 
-    /** Adds the signed scan [data] (Base64) to consent [id], once (R-12). Logs a CREATE by [by] (R-22). */
-    fun attach(clinicIds: List<Long>, document: String, id: Long, data: String, by: String): Attached = transaction(db) {
+    /**
+     * Adds the signed scan [data] (Base64) to consent [id], once (R-12). Logs a CREATE by [by] (R-22). [syncedAt]: when
+     * [by] added it on another server, for a desktop sync ([syncedCreatedAt]).
+     */
+    fun attach(clinicIds: List<Long>, document: String, id: Long, data: String, by: String, syncedAt: Long? = null): Attached = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction Attached.NoConsent
         consentRow(clinicId, document, id) ?: return@transaction Attached.NoConsent
         val bytes = runCatching { Base64.getDecoder().decode(data) }.getOrNull()
         val errors = consentAttachmentErrors(bytes)
         if (errors.isNotEmpty() || bytes == null) return@transaction Attached.Invalid(errors)
         if (!ConsentAttachments.selectAll().where { ConsentAttachments.consentId eq id }.empty()) return@transaction Attached.AlreadyAttached
-        val now = System.currentTimeMillis()
+        val now = syncedAt ?: System.currentTimeMillis()
         val stored = Base64.getEncoder().encodeToString(bytes)
         ConsentAttachments.insert {
             it[consentId] = id
             it[ConsentAttachments.data] = stored
             it[uploadedBy] = by
             it[uploadedAt] = now
+            if (syncedAt != null) it[receivedAt] = System.currentTimeMillis()
         }
         logAccess(by, clinicId, document, AccessAction.CREATE)
         Attached.Done(ConsentAttachment(stored, id, by, now))
@@ -280,7 +286,7 @@ internal fun toConsents(rows: List<ResultRow>): List<Consent> {
     // R-12: "revoked" is derived from the revocation pointing back, so the original row is never touched.
     val revokedBy = rows.mapNotNull { r -> r[Consents.replacesId]?.let { it to r[Consents.id] } }.toMap()
     val ids = rows.map { it[Consents.id] }
-    val attached = ConsentAttachments.selectAll().where { ConsentAttachments.consentId inList ids }.map { it[ConsentAttachments.consentId] }.toSet()
+    val attached = ConsentAttachments.selectAll().where { ConsentAttachments.consentId inList ids }.associateBy { it[ConsentAttachments.consentId] }
     val names = Users.selectAll().where { Users.email inList rows.map { it[Consents.authorEmail] }.distinct() }
         .associate { it[Users.email] to it[Users.name]?.trim()?.ifEmpty { null } }
     return rows.map { r ->
@@ -304,6 +310,9 @@ internal fun toConsents(rows: List<ResultRow>): List<Consent> {
             representativePhone = r[Consents.representativePhone],
             replacedById = revokedBy[r[Consents.id]],
             hasAttachment = r[Consents.id] in attached,
+            issuer = r.issuer(Consents.issuer, r[Consents.authorEmail]),
+            attachedBy = attached[r[Consents.id]]?.get(ConsentAttachments.uploadedBy),
+            attachedAt = attached[r[Consents.id]]?.get(ConsentAttachments.uploadedAt),
         )
     }
 }
@@ -334,7 +343,8 @@ fun Route.consentRoutes(service: ConsentService, clinics: ClinicService) {
                 val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
                 if (!clinic.myStaffType.prescribes) return@post call.respond(HttpStatusCode.Forbidden)
                 val sent = call.receive<Consent>().cleaned()
-                when (val outcome = service.create(visible, call.parameters["document"].orEmpty(), sent, call.owner)) {
+                val syncedAt = call.syncedCreatedAt(sent.authorEmail)
+                when (val outcome = service.create(visible, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt)) {
                     is ConsentService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.consent)
                     ConsentService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
                     ConsentService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
@@ -364,8 +374,9 @@ fun Route.consentRoutes(service: ConsentService, clinics: ClinicService) {
                     val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
                     if (!clinic.seesClinical) return@post call.respond(HttpStatusCode.Forbidden)
                     val id = call.parameters["consentId"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
-                    val data = call.receive<ConsentAttachment>().data
-                    when (val outcome = service.attach(visible, call.parameters["document"].orEmpty(), id, data, call.owner)) {
+                    val sent = call.receive<ConsentAttachment>()
+                    val syncedAt = call.syncedCreatedAt(sent.uploadedBy)
+                    when (val outcome = service.attach(visible, call.parameters["document"].orEmpty(), id, sent.data, call.owner, syncedAt)) {
                         is ConsentService.Attached.Done -> call.respond(HttpStatusCode.Created, outcome.attachment.copy(data = ""))
                         ConsentService.Attached.NoConsent -> call.respond(HttpStatusCode.NotFound)
                         is ConsentService.Attached.Invalid -> call.respond(HttpStatusCode.BadRequest, outcome.errors.map { it.name })
