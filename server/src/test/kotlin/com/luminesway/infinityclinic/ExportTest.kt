@@ -103,7 +103,7 @@ class ExportTest {
         assertTrue(Regex("""infinity-clinic-export-\d{4}-\d{2}-\d{2}\.zip""").containsMatchIn(disposition), disposition)
         val files = unzip(response.body<ByteArray>())
         assertEquals(
-            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "bitacora.json"),
+            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "bitacora.json"),
             files.keys,
         )
         val json = Json { ignoreUnknownKeys = true }

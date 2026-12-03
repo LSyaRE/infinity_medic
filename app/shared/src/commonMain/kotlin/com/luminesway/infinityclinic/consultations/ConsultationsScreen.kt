@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.confidentialFileName
+import com.luminesway.infinityclinic.rememberFileSaver
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DiagnosisPicker
@@ -31,18 +34,29 @@ import kotlin.time.Clock
  * A patient's consultations (R-10), opened from the overview's clinical history. Only for staff who see clinical
  * data (R-21): the caller doesn't show it to anyone else, and the server answers 403 anyway.
  * R-12: nothing is edited or deleted; «Corregir» saves a new version and the replaced ones stay visible below it.
+ * R-44: the ⋮ of a consultation with diagnoses issues a rest certificate, if [clinic]'s staff type may; the limit uses
+ * [specialty] (the signed-in profile's) and the typology of the branch where it took place. Certificates are listed
+ * under their consultation.
  */
 @Composable
 fun ConsultationsScreen(
     token: String,
-    clinicId: Long,
+    clinic: Clinic,
     document: String,
+    specialty: String?,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val clinicId = clinic.id
     val api = remember { ConsultationApi() }
+    val certificateApi = remember { RestCertificateApi() }
+    var certificates by remember { mutableStateOf(emptyList<RestCertificate>()) }
+    // The consultation a certificate is being issued from, and the certificate it annuls if any; null = closed.
+    var certifying by remember { mutableStateOf<Pair<Consultation, RestCertificate?>?>(null) }
+    fun typologyOf(c: Consultation) = clinic.branches.firstOrNull { it.id == c.branchId }?.typology
+    fun limitFor(c: Consultation) = maxRestDays(clinic.myStaffType, specialty, typologyOf(c))
     val scope = rememberCoroutineScope()
     var consultations by remember { mutableStateOf<List<Consultation>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -58,10 +72,20 @@ fun ConsultationsScreen(
             ApiResult.SessionExpired -> onSessionExpired()
             else -> failed = true
         }
+        (certificateApi.list(token, clinicId, document) as? ApiResult.Ok)?.let { certificates = it.value }
     }
     suspend fun notify(text: StringResource) {
         snackbar.currentSnackbarData?.dismiss()
         snackbar.showSnackbar(getString(text), withDismissAction = true)
+    }
+    // R-40: saved under a random name, never the patient's.
+    val savePdf = rememberFileSaver { saved -> if (saved) scope.launch { notify(Res.string.rest_certificate_pdf_saved) } }
+    fun downloadPdf(cert: RestCertificate) = scope.launch {
+        when (val result = certificateApi.pdf(token, clinicId, document, cert.id)) {
+            is ApiResult.Ok -> savePdf(result.value, confidentialFileName("certificado"))
+            ApiResult.SessionExpired -> onSessionExpired()
+            else -> notify(Res.string.rest_certificate_pdf_failed)
+        }
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
@@ -85,7 +109,21 @@ fun ConsultationsScreen(
                 EmptyState(Res.drawable.ic_description, Res.string.consultations_empty_title, Res.string.consultations_empty_body)
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                versionChains(list).forEach { chain -> ConsultationChain(chain, onCorrect = { draft = chain.first().toDraft() }) }
+                versionChains(list).forEach { chain ->
+                    val current = chain.first()
+                    Column {
+                        ConsultationChain(
+                            chain, onCorrect = { draft = current.toDraft() },
+                            onCertificate = if (current.diagnoses.isNotEmpty() && limitFor(current) != null) ({ certifying = current to null }) else null,
+                        )
+                        certificates.filter { cert -> chain.any { it.id == cert.consultationId } }.forEach { cert ->
+                            RestCertificateRow(
+                                cert, onPdf = { downloadPdf(cert) },
+                                onReplace = if (cert.replacedById == null) ({ certifying = chain.first { it.id == cert.consultationId } to cert }) else null,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -111,14 +149,37 @@ fun ConsultationsScreen(
             },
         )
     }
+
+    certifying?.let { (consultation, replacing) ->
+        RestCertificateDialog(
+            consultation, replacing,
+            maxDays = limitFor(consultation) ?: 0,
+            errorsOf = { it.validate(clinic.myStaffType, specialty, typologyOf(consultation), consultation.diagnoses) },
+            saving = saving,
+            onDismiss = { certifying = null },
+            onIssue = { cert ->
+                saving = true
+                scope.launch {
+                    val result = certificateApi.issue(token, clinicId, document, cert)
+                    saving = false
+                    when (result) {
+                        is ApiResult.Ok -> { certifying = null; reload++; notify(Res.string.rest_certificate_issued) }
+                        ApiResult.Conflict -> { certifying = null; reload++; notify(Res.string.rest_certificate_already_annulled) }
+                        ApiResult.SessionExpired -> { certifying = null; onSessionExpired() }
+                        ApiResult.Rejected, ApiResult.Failed -> notify(Res.string.rest_certificate_issue_failed)
+                    }
+                }
+            },
+        )
+    }
 }
 
 /** The current version of a consultation and, on demand, the ones it replaced. */
 @Composable
-private fun ConsultationChain(chain: List<Consultation>, onCorrect: () -> Unit) {
+private fun ConsultationChain(chain: List<Consultation>, onCorrect: () -> Unit, onCertificate: (() -> Unit)?) {
     var showOlder by remember { mutableStateOf(false) }
     Column {
-        ConsultationCard(chain.first(), replacedAt = null, onCorrect = onCorrect)
+        ConsultationCard(chain.first(), replacedAt = null, onCorrect = onCorrect, onCertificate = onCertificate)
         if (chain.size > 1) {
             TextButton(onClick = { showOlder = !showOlder }) {
                 Text(stringResource(if (showOlder) Res.string.consultation_hide_versions else Res.string.consultation_show_versions, chain.size - 1))
@@ -135,7 +196,7 @@ private fun ConsultationChain(chain: List<Consultation>, onCorrect: () -> Unit) 
 
 /** One version. [replacedAt] marks it as replaced (R-12) and mutes it; only the current one can be corrected. */
 @Composable
-private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() -> Unit)?) {
+private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() -> Unit)?, onCertificate: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     Surface(
@@ -170,7 +231,12 @@ private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() 
                 }
                 Detail(Res.string.consultation_plan, c.plan)
             }
-            OverflowMenu(listOfNotNull(onCorrect?.let { MenuAction(Res.string.consultation_correct, onClick = it) }))
+            OverflowMenu(
+                listOfNotNull(
+                    onCorrect?.let { MenuAction(Res.string.consultation_correct, onClick = it) },
+                    onCertificate?.let { MenuAction(Res.string.rest_certificate_new, onClick = it) },
+                ),
+            )
         }
     }
 }

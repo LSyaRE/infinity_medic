@@ -451,7 +451,7 @@ fun MainScreen(
                     CenteredState { NoPatientSelected() }
                 } else if (consultationsOpen && clinic.myStaffType.seesClinical) {
                     ConsultationsScreen(
-                        session.token, clinic.id, patient.document, snackbar,
+                        session.token, clinic, patient.document, profile?.specialty, snackbar,
                         onBack = { consultationsOpen = false }, onSessionExpired = ::sessionExpired,
                     )
                 } else {

@@ -83,16 +83,18 @@ class HistoryPdfService(private val db: Database) {
     }
 }
 
-private fun PdfWriter.establishment(clinic: ResultRow, patient: ResultRow) {
+/** The clinic's letterhead and the [branch]'s address (R-40, R-44): any row with [Branches] columns, or null. */
+internal fun PdfWriter.establishment(clinic: ResultRow, branch: ResultRow?) {
     heading("Establecimiento")
     field("Clínica", clinic[Clinics.name])
     field("RUC", clinic[Clinics.taxId])
     field("Teléfono", clinic[Clinics.phone])
     field("Correo", clinic[Clinics.email])
-    field("Sucursal", patient.getOrNull(Branches.name))
-    field("Dirección", listOfNotNull(patient.getOrNull(Branches.address), patient.getOrNull(Branches.city)).filter { it.isNotBlank() }.joinToString(", "))
-    field("Tipología", patient.getOrNull(Branches.typology)?.let { Typology.valueOf(it).code })
-    field("Unicódigo RUES", patient.getOrNull(Branches.ruesCode))
+    field("Sucursal", branch?.getOrNull(Branches.name))
+    field("Dirección", listOfNotNull(branch?.getOrNull(Branches.address), branch?.getOrNull(Branches.city)).filter { it.isNotBlank() }.joinToString(", "))
+    field("Teléfono de la sucursal", branch?.getOrNull(Branches.phone))
+    field("Tipología", branch?.getOrNull(Branches.typology)?.let { Typology.valueOf(it).code })
+    field("Unicódigo RUES", branch?.getOrNull(Branches.ruesCode))
 }
 
 private fun PdfWriter.identification(p: PatientSummary, now: Long) {
@@ -152,13 +154,13 @@ private fun vitalsLine(v: Vitals): String = listOfNotNull(
     v.heightCm?.let { "Talla $it cm" },
 ).joinToString(", ")
 
-private fun documentLabel(type: DocumentType) = when (type) {
+internal fun documentLabel(type: DocumentType) = when (type) {
     DocumentType.CEDULA -> "Cédula"
     DocumentType.PASAPORTE -> "Pasaporte"
     DocumentType.REFUGIADO -> "Documento de refugiado"
 }
 
-private fun professionLabel(p: Profession) = when (p) {
+internal fun professionLabel(p: Profession) = when (p) {
     Profession.MEDICINE -> "Medicina"
     Profession.DENTISTRY -> "Odontología"
     Profession.OBSTETRICS -> "Obstetricia"
