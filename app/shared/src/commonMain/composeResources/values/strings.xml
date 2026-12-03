@@ -274,6 +274,12 @@
     <string name="team_remove_body">Dejará de ver «%1$s» y sus pacientes. Los pacientes que registró se quedan en la clínica.</string>
     <string name="team_removed">Se quitó a %1$s.</string>
     <string name="team_remove_failed">No se pudo quitar. Revisa la conexión e inténtalo de nuevo.</string>
+    <string name="team_edit_title">Editar a %1$s</string>
+    <string name="team_updated">Se actualizó a %1$s.</string>
+    <string name="team_update_failed">No se pudo guardar. Revisa la conexión e inténtalo de nuevo.</string>
+    <string name="action_save_changes">Guardar cambios</string>
+    <string name="patient_edit_title">Editar paciente</string>
+    <string name="patient_updated">«%1$s» actualizado.</string>
     <string name="team_load_failed">No se pudo cargar el equipo.</string>
     <string name="team_no_branches_title">Primero agrega una sucursal</string>
     <string name="team_no_branches_body">El equipo trabaja en sucursales: cada persona pertenece a una. Agrégalas al editar la clínica.</string>

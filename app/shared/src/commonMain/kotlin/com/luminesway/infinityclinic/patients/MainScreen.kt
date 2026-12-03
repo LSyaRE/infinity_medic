@@ -235,6 +235,17 @@ fun MainScreen(
             else -> notify(getString(Res.string.patient_versions_failed))
         }
     }
+    // The patient open in the edit form, if any. R-08: the form shows the name, so a hidden one is revealed (and
+    // logged, R-22) first.
+    var editingPatient by remember { mutableStateOf<PatientSummary?>(null) }
+    fun editPatient(p: PatientSummary) = scope.launch {
+        if (!p.catastrophic || nameShownFor == p.document) { editingPatient = p; return@launch }
+        when (api.revealName(session.token, p.clinicId, p.document)) {
+            is ApiResult.Ok -> { nameShownFor = p.document; editingPatient = p }
+            ApiResult.SessionExpired -> sessionExpired()
+            else -> notify(getString(Res.string.patient_show_name_failed))
+        }
+    }
     // R-08: only the health chain marks it (R-21); the server keeps the replaced value (R-12).
     fun toggleCatastrophic(p: PatientSummary) = scope.launch {
         when (val result = api.update(session.token, p.clinicId, p.copy(catastrophic = !p.catastrophic))) {
@@ -346,9 +357,9 @@ fun MainScreen(
     // Desk shortcuts: "/" or Ctrl/⌘+K search, Ctrl/⌘+N new patient, Ctrl/⌘+1–9 clinic, "?" or F1 this list.
     // The palette and the dialogs handle their own keys.
     // Also when the clinic editor opens or closes: the button that opened it is gone and would take focus with it.
-    LaunchedEffect(searchOpen, newPatientName, clinicDraft) { if (!searchOpen && newPatientName == null) rootFocus.requestFocus() }
+    LaunchedEffect(searchOpen, newPatientName, editingPatient, clinicDraft) { if (!searchOpen && newPatientName == null && editingPatient == null) rootFocus.requestFocus() }
     val shortcuts = Modifier.focusRequester(rootFocus).focusable().onPreviewKeyEvent { event ->
-        if (searchOpen || newPatientName != null || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        if (searchOpen || newPatientName != null || editingPatient != null || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val command = event.isCtrlPressed || event.isMetaPressed
         when {
             drawer.isOpen && event.key == Key.Escape -> { scope.launch { drawer.close() }; true }
@@ -527,6 +538,8 @@ fun MainScreen(
                         onToggleCatastrophic = if (clinic.myStaffType.seesClinical) ({ toggleCatastrophic(patient) }) else null,
                         onEraseContact = if (clinic.isAdmin && patient.clinicId == clinic.id) ({ patientToErase = patient }) else null,
                         onShowVersions = { showVersions(patient) },
+                        // The server edits only this clinic's own patients, not a sharing clinic's.
+                        onEdit = if (patient.clinicId == clinic.id) ({ editPatient(patient) }) else null,
                     )
                     versionsShown?.let { PatientVersionsDialog(it, patient, nameShownFor == patient.document, onDismiss = { versionsShown = null }) }
                 }
@@ -580,6 +593,34 @@ fun MainScreen(
                 dismissLabel = stringResource(Res.string.action_keep_editing),
                 onDismiss = { pendingLeave = null },
                 onConfirm = { pendingLeave = null; clinicDirty = false; profileDirty = false; leave() },
+            )
+        }
+        editingPatient?.let { target ->
+            NewPatientDialog(
+                editing = target,
+                showClinical = clinic.myStaffType.seesClinical,
+                initialName = "",
+                existingDocuments = emptySet(),
+                saving = saving,
+                onDismiss = { editingPatient = null },
+                onSave = { patient ->
+                    saving = true
+                    scope.launch {
+                        val result = api.update(session.token, clinic.id, patient)
+                        saving = false
+                        // On failure the dialog stays open with everything typed, so the user can just retry.
+                        when (result) {
+                            is ApiResult.Ok -> {
+                                patients = patients.map { if (it.clinicId == target.clinicId && it.document == target.document) result.value else it }
+                                if (selectedPatient?.document == target.document) selectedPatient = result.value
+                                editingPatient = null
+                                notify(getString(Res.string.patient_updated, result.value.displayLabel))
+                            }
+                            ApiResult.SessionExpired -> { editingPatient = null; sessionExpired() }
+                            else -> notify(getString(Res.string.new_patient_save_failed))
+                        }
+                    }
+                },
             )
         }
         newPatientName?.let { prefill ->
