@@ -94,7 +94,7 @@
     <string name="new_patient_birth_future">The date can’t be in the future.</string>
     <string name="new_patient_email_invalid">Check the email, e.g. name@example.com.</string>
     <string name="new_patient_saved">“%1$s” registered.</string>
-    <string name="new_patient_step">Step %1$d of %2$d · %3$s</string>
+    <string name="wizard_step">Step %1$d of %2$d · %3$s</string>
     <string name="new_patient_step_identity">Identification</string>
     <string name="new_patient_step_identity_hint">Details to tell this patient apart. Fields marked with * are required.</string>
     <string name="new_patient_step_contact">Contact</string>

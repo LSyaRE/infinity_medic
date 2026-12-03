@@ -3,10 +3,8 @@ package com.luminesway.infinityclinic.patients
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -20,10 +18,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.StepDialog
 import demo1.app.shared.generated.resources.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -175,163 +172,131 @@ fun NewPatientDialog(
     val firstField = remember { FocusRequester() }
     LaunchedEffect(step) { runCatching { firstField.requestFocus() } }
 
-    Dialog(
-        onDismissRequest = cancel,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
+    StepDialog(
+        title = stringResource(Res.string.patients_create),
+        step = step.ordinal,
+        stepCount = steps.size,
+        stepTitle = stringResource(step.title),
+        stepHint = stringResource(step.hint),
+        saveLabel = stringResource(Res.string.new_patient_save),
+        saving = saving,
+        onCancel = cancel,
+        onBack = { step = steps[step.ordinal - 1] },
+        onNext = next,
     ) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            modifier = Modifier.padding(16.dp).widthIn(max = 520.dp).fillMaxWidth(),
-        ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {
-                Text(stringResource(Res.string.patients_create), style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { (step.ordinal + 1f) / steps.size },
-                    modifier = Modifier.fillMaxWidth(),
+        when (step) {
+            NewPatientStep.IDENTITY -> {
+                // Too long is flagged on every part, since the error doesn't say which one.
+                FormField(
+                    firstSurname, { firstSurname = it }, stringResource(Res.string.new_patient_first_surname),
+                    error = errorOf(PatientError.FIRST_SURNAME_REQUIRED, PatientError.NAME_TOO_LONG),
+                    modifier = if (initialName.isBlank()) Modifier.focusRequester(firstField) else Modifier,
                 )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    stringResource(Res.string.new_patient_step, step.ordinal + 1, steps.size, stringResource(step.title)),
-                    style = MaterialTheme.typography.titleMedium,
+                FormField(
+                    secondSurname, { secondSurname = it }, stringResource(Res.string.new_patient_second_surname),
+                    error = errorOf(PatientError.NAME_TOO_LONG),
                 )
-                Spacer(Modifier.height(4.dp))
+                FormField(
+                    firstName, { firstName = it }, stringResource(Res.string.new_patient_first_name),
+                    error = errorOf(PatientError.FIRST_NAME_REQUIRED, PatientError.NAME_TOO_LONG),
+                    modifier = if (initialName.isBlank()) Modifier else Modifier.focusRequester(firstField),
+                )
+                FormField(
+                    middleName, { middleName = it }, stringResource(Res.string.new_patient_middle_name),
+                    error = errorOf(PatientError.NAME_TOO_LONG),
+                )
+                ChipField(stringResource(Res.string.new_patient_document_type), error = null) {
+                    DocumentType.entries.forEach { type ->
+                        FilterChip(selected = documentType == type, onClick = { documentType = type }, label = { Text(stringResource(type.label)) })
+                    }
+                }
+                FormField(
+                    document, { document = it }, stringResource(Res.string.new_patient_document),
+                    error = errorOf(PatientError.DOCUMENT_REQUIRED, PatientError.DOCUMENT_INVALID, PatientError.DOCUMENT_TAKEN),
+                )
+                // Read-only: the date comes from the picker, so it is always a real date.
+                val dateClicks = remember { MutableInteractionSource() }
+                LaunchedEffect(dateClicks) {
+                    dateClicks.interactions.collect { if (it is PressInteraction.Release) pickingDate = true }
+                }
+                val age = birthDate?.takeIf { it <= today }?.let { PatientSummary("", "", "", it).ageOn(today) }
+                FormField(
+                    birthDate?.display().orEmpty(), {}, stringResource(Res.string.new_patient_birth_date),
+                    error = errorOf(PatientError.BIRTH_DATE_REQUIRED, PatientError.BIRTH_DATE_FUTURE),
+                    supporting = age?.let { stringResource(Res.string.new_patient_age, it) },
+                    readOnly = true,
+                    interactionSource = dateClicks,
+                    trailingIcon = {
+                        IconButton(onClick = { pickingDate = true }) {
+                            Icon(painterResource(Res.drawable.ic_event), stringResource(Res.string.new_patient_pick_date))
+                        }
+                    },
+                )
+                ChipField(stringResource(Res.string.new_patient_sex), errorOf(PatientError.SEX_REQUIRED)) {
+                    listOf(Sex.FEMALE to Res.string.new_patient_sex_female, Sex.MALE to Res.string.new_patient_sex_male)
+                        .forEach { (value, label) ->
+                            FilterChip(selected = sex == value, onClick = { sex = value }, label = { Text(stringResource(label)) })
+                        }
+                }
+                if (branches.isNotEmpty()) {
+                    ChipField(stringResource(Res.string.new_patient_branch), errorOf(PatientError.BRANCH_REQUIRED)) {
+                        branches.forEach { branch ->
+                            FilterChip(selected = branchId == branch.id, onClick = { branchId = branch.id }, label = { Text(branch.name) })
+                        }
+                    }
+                }
+            }
+            NewPatientStep.CONTACT -> {
+                FormField(
+                    phone, { phone = it }, stringResource(Res.string.new_patient_phone),
+                    keyboardType = KeyboardType.Phone,
+                    modifier = Modifier.focusRequester(firstField),
+                )
+                FormField(
+                    email, { email = it }, stringResource(Res.string.new_patient_email),
+                    error = errorOf(PatientError.EMAIL_INVALID),
+                    keyboardType = KeyboardType.Email,
+                )
+                FormField(
+                    address, { address = it }, stringResource(Res.string.new_patient_address),
+                    imeAction = ImeAction.Done, onDone = next,
+                )
+            }
+            NewPatientStep.EMERGENCY -> {
+                FormField(
+                    emergencyName, { emergencyName = it }, stringResource(Res.string.new_patient_emergency_name),
+                    modifier = Modifier.focusRequester(firstField),
+                )
+                FormField(emergencyRelation, { emergencyRelation = it }, stringResource(Res.string.new_patient_emergency_relation))
+                FormField(
+                    emergencyPhone, { emergencyPhone = it }, stringResource(Res.string.new_patient_emergency_phone),
+                    keyboardType = KeyboardType.Phone,
+                    imeAction = ImeAction.Done, onDone = next,
+                )
+            }
+            NewPatientStep.HEALTH -> {
                 Text(
-                    stringResource(step.hint),
-                    style = MaterialTheme.typography.bodyMedium,
+                    stringResource(Res.string.new_patient_blood_type),
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(20.dp))
-
-                when (step) {
-                    NewPatientStep.IDENTITY -> {
-                        // Too long is flagged on every part, since the error doesn't say which one.
-                        FormField(
-                            firstSurname, { firstSurname = it }, stringResource(Res.string.new_patient_first_surname),
-                            error = errorOf(PatientError.FIRST_SURNAME_REQUIRED, PatientError.NAME_TOO_LONG),
-                            modifier = if (initialName.isBlank()) Modifier.focusRequester(firstField) else Modifier,
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BLOOD_TYPES.forEach { type ->
+                        // Tap again to clear: "unknown" is a valid answer.
+                        FilterChip(
+                            selected = bloodType == type,
+                            onClick = { bloodType = if (bloodType == type) null else type },
+                            label = { Text(type) },
                         )
-                        FormField(
-                            secondSurname, { secondSurname = it }, stringResource(Res.string.new_patient_second_surname),
-                            error = errorOf(PatientError.NAME_TOO_LONG),
-                        )
-                        FormField(
-                            firstName, { firstName = it }, stringResource(Res.string.new_patient_first_name),
-                            error = errorOf(PatientError.FIRST_NAME_REQUIRED, PatientError.NAME_TOO_LONG),
-                            modifier = if (initialName.isBlank()) Modifier else Modifier.focusRequester(firstField),
-                        )
-                        FormField(
-                            middleName, { middleName = it }, stringResource(Res.string.new_patient_middle_name),
-                            error = errorOf(PatientError.NAME_TOO_LONG),
-                        )
-                        ChipField(stringResource(Res.string.new_patient_document_type), error = null) {
-                            DocumentType.entries.forEach { type ->
-                                FilterChip(selected = documentType == type, onClick = { documentType = type }, label = { Text(stringResource(type.label)) })
-                            }
-                        }
-                        FormField(
-                            document, { document = it }, stringResource(Res.string.new_patient_document),
-                            error = errorOf(PatientError.DOCUMENT_REQUIRED, PatientError.DOCUMENT_INVALID, PatientError.DOCUMENT_TAKEN),
-                        )
-                        // Read-only: the date comes from the picker, so it is always a real date.
-                        val dateClicks = remember { MutableInteractionSource() }
-                        LaunchedEffect(dateClicks) {
-                            dateClicks.interactions.collect { if (it is PressInteraction.Release) pickingDate = true }
-                        }
-                        val age = birthDate?.takeIf { it <= today }?.let { PatientSummary("", "", "", it).ageOn(today) }
-                        FormField(
-                            birthDate?.display().orEmpty(), {}, stringResource(Res.string.new_patient_birth_date),
-                            error = errorOf(PatientError.BIRTH_DATE_REQUIRED, PatientError.BIRTH_DATE_FUTURE),
-                            supporting = age?.let { stringResource(Res.string.new_patient_age, it) },
-                            readOnly = true,
-                            interactionSource = dateClicks,
-                            trailingIcon = {
-                                IconButton(onClick = { pickingDate = true }) {
-                                    Icon(painterResource(Res.drawable.ic_event), stringResource(Res.string.new_patient_pick_date))
-                                }
-                            },
-                        )
-                        ChipField(stringResource(Res.string.new_patient_sex), errorOf(PatientError.SEX_REQUIRED)) {
-                            listOf(Sex.FEMALE to Res.string.new_patient_sex_female, Sex.MALE to Res.string.new_patient_sex_male)
-                                .forEach { (value, label) ->
-                                    FilterChip(selected = sex == value, onClick = { sex = value }, label = { Text(stringResource(label)) })
-                                }
-                        }
-                        if (branches.isNotEmpty()) {
-                            ChipField(stringResource(Res.string.new_patient_branch), errorOf(PatientError.BRANCH_REQUIRED)) {
-                                branches.forEach { branch ->
-                                    FilterChip(selected = branchId == branch.id, onClick = { branchId = branch.id }, label = { Text(branch.name) })
-                                }
-                            }
-                        }
-                    }
-                    NewPatientStep.CONTACT -> {
-                        FormField(
-                            phone, { phone = it }, stringResource(Res.string.new_patient_phone),
-                            keyboardType = KeyboardType.Phone,
-                            modifier = Modifier.focusRequester(firstField),
-                        )
-                        FormField(
-                            email, { email = it }, stringResource(Res.string.new_patient_email),
-                            error = errorOf(PatientError.EMAIL_INVALID),
-                            keyboardType = KeyboardType.Email,
-                        )
-                        FormField(
-                            address, { address = it }, stringResource(Res.string.new_patient_address),
-                            imeAction = ImeAction.Done, onDone = next,
-                        )
-                    }
-                    NewPatientStep.EMERGENCY -> {
-                        FormField(
-                            emergencyName, { emergencyName = it }, stringResource(Res.string.new_patient_emergency_name),
-                            modifier = Modifier.focusRequester(firstField),
-                        )
-                        FormField(emergencyRelation, { emergencyRelation = it }, stringResource(Res.string.new_patient_emergency_relation))
-                        FormField(
-                            emergencyPhone, { emergencyPhone = it }, stringResource(Res.string.new_patient_emergency_phone),
-                            keyboardType = KeyboardType.Phone,
-                            imeAction = ImeAction.Done, onDone = next,
-                        )
-                    }
-                    NewPatientStep.HEALTH -> {
-                        Text(
-                            stringResource(Res.string.new_patient_blood_type),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BLOOD_TYPES.forEach { type ->
-                                // Tap again to clear: "unknown" is a valid answer.
-                                FilterChip(
-                                    selected = bloodType == type,
-                                    onClick = { bloodType = if (bloodType == type) null else type },
-                                    label = { Text(type) },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        FormField(
-                            allergies, { allergies = it }, stringResource(Res.string.new_patient_allergies),
-                            singleLine = false, modifier = Modifier.focusRequester(firstField),
-                        )
-                        FormField(conditions, { conditions = it }, stringResource(Res.string.new_patient_conditions), singleLine = false)
-                        FormField(medications, { medications = it }, stringResource(Res.string.new_patient_medications), singleLine = false)
                     }
                 }
-
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    TextButton(onClick = cancel) { Text(stringResource(Res.string.action_cancel)) }
-                    Spacer(Modifier.weight(1f))
-                    if (step != steps.first()) {
-                        OutlinedButton(onClick = { step = steps[step.ordinal - 1] }) { Text(stringResource(Res.string.action_back)) }
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Button(onClick = next, enabled = !saving) {
-                        Text(stringResource(if (isLast) Res.string.new_patient_save else Res.string.action_next))
-                    }
-                }
+                Spacer(Modifier.height(12.dp))
+                FormField(
+                    allergies, { allergies = it }, stringResource(Res.string.new_patient_allergies),
+                    singleLine = false, modifier = Modifier.focusRequester(firstField),
+                )
+                FormField(conditions, { conditions = it }, stringResource(Res.string.new_patient_conditions), singleLine = false)
+                FormField(medications, { medications = it }, stringResource(Res.string.new_patient_medications), singleLine = false)
             }
         }
     }

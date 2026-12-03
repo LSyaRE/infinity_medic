@@ -11,16 +11,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DiagnosisPicker
 import com.luminesway.infinityclinic.ui.EmptyState
-import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
+import com.luminesway.infinityclinic.ui.StepDialog
 import demo1.app.shared.generated.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
@@ -205,7 +203,7 @@ private val DiagnosisKind.label get() = when (this) {
     DiagnosisKind.DEFINITIVO -> Res.string.diagnosis_kind_definitive
 }
 
-/** The form is split in steps, like the new patient one, so it never shows a wall of fields. */
+/** The form is split in steps ([StepDialog]), like the new patient one, so it never shows a wall of fields. */
 private enum class ConsultationStep(val title: StringResource, val hint: StringResource) {
     REASON(Res.string.consultation_step_reason, Res.string.consultation_step_reason_hint),
     VITALS(Res.string.consultation_step_vitals, Res.string.consultation_step_vitals_hint),
@@ -255,72 +253,52 @@ private fun ConsultationDialog(
     }
     val cancel: () -> Unit = { if (d != initial) confirmDiscard = true else onDismiss() }
 
-    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            modifier = Modifier.padding(16.dp).widthIn(max = 560.dp).fillMaxWidth(),
-        ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {
-                Text(
-                    stringResource(if (initial.replaces == null) Res.string.consultation_new else Res.string.consultation_correct_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                // R-12: say up front that the original is kept.
-                if (initial.replaces != null) {
-                    Text(stringResource(Res.string.consultation_correct_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Spacer(Modifier.height(12.dp))
-                LinearProgressIndicator(progress = { (step.ordinal + 1f) / steps.size }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    stringResource(Res.string.new_patient_step, step.ordinal + 1, steps.size, stringResource(step.title)),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(stringResource(step.hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(16.dp))
-                when (step) {
-                    ConsultationStep.REASON -> {
-                        Field(d.reason, { d = d.copy(reason = it) }, Res.string.consultation_reason, errorOf(step))
-                        Field(d.currentIllness, { d = d.copy(currentIllness = it) }, Res.string.consultation_current_illness, multiline = true)
-                        Field(d.history, { d = d.copy(history = it) }, Res.string.consultation_history, multiline = true)
-                    }
-                    ConsultationStep.VITALS -> {
-                        Vital.entries.forEach { v ->
-                            Field(
-                                d.vitals[v].orEmpty(), { d = d.copy(vitals = d.vitals + (v to it)) }, v.label,
-                                keyboardType = if (v.decimal) KeyboardType.Decimal else KeyboardType.Number,
-                            )
-                        }
-                        errorOf(step)?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    }
-                    ConsultationStep.EXAM -> Field(d.exam, { d = d.copy(exam = it) }, Res.string.consultation_exam, multiline = true)
-                    ConsultationStep.DIAGNOSES -> {
-                        d.diagnoses.forEach { dx ->
-                            DiagnosisRow(
-                                dx,
-                                onKindChange = { kind -> d = d.copy(diagnoses = d.diagnoses.map { if (it == dx) it.copy(kind = kind) else it }) },
-                                onRemove = { d = d.copy(diagnoses = d.diagnoses - dx) },
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        DiagnosisPicker(query, { query = it }, onSelect = { d = d.withDiagnosis(it); query = "" })
-                        errorOf(step)?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    }
-                    ConsultationStep.PLAN -> Field(d.plan, { d = d.copy(plan = it) }, Res.string.consultation_plan, multiline = true)
-                }
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = cancel) { Text(stringResource(Res.string.action_cancel)) }
-                    Spacer(Modifier.weight(1f))
-                    if (step != steps.first()) {
-                        OutlinedButton(onClick = { step = steps[step.ordinal - 1] }) { Text(stringResource(Res.string.action_back)) }
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    if (isLast) LoadingButton(stringResource(Res.string.consultation_save), loading = saving, onClick = next)
-                    else Button(onClick = next) { Text(stringResource(Res.string.action_next)) }
-                }
+    StepDialog(
+        title = stringResource(if (initial.replaces == null) Res.string.consultation_new else Res.string.consultation_correct_title),
+        step = step.ordinal,
+        stepCount = steps.size,
+        stepTitle = stringResource(step.title),
+        stepHint = stringResource(step.hint),
+        saveLabel = stringResource(Res.string.consultation_save),
+        saving = saving,
+        onCancel = cancel,
+        onBack = { step = steps[step.ordinal - 1] },
+        onNext = next,
+    ) {
+        // R-12: say up front that the original is kept.
+        if (initial.replaces != null) {
+            Text(stringResource(Res.string.consultation_correct_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(12.dp))
+        }
+        when (step) {
+            ConsultationStep.REASON -> {
+                Field(d.reason, { d = d.copy(reason = it) }, Res.string.consultation_reason, errorOf(step))
+                Field(d.currentIllness, { d = d.copy(currentIllness = it) }, Res.string.consultation_current_illness, multiline = true)
+                Field(d.history, { d = d.copy(history = it) }, Res.string.consultation_history, multiline = true)
             }
+            ConsultationStep.VITALS -> {
+                Vital.entries.forEach { v ->
+                    Field(
+                        d.vitals[v].orEmpty(), { d = d.copy(vitals = d.vitals + (v to it)) }, v.label,
+                        keyboardType = if (v.decimal) KeyboardType.Decimal else KeyboardType.Number,
+                    )
+                }
+                errorOf(step)?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+            ConsultationStep.EXAM -> Field(d.exam, { d = d.copy(exam = it) }, Res.string.consultation_exam, multiline = true)
+            ConsultationStep.DIAGNOSES -> {
+                d.diagnoses.forEach { dx ->
+                    DiagnosisRow(
+                        dx,
+                        onKindChange = { kind -> d = d.copy(diagnoses = d.diagnoses.map { if (it == dx) it.copy(kind = kind) else it }) },
+                        onRemove = { d = d.copy(diagnoses = d.diagnoses - dx) },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                DiagnosisPicker(query, { query = it }, onSelect = { d = d.withDiagnosis(it); query = "" })
+                errorOf(step)?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+            ConsultationStep.PLAN -> Field(d.plan, { d = d.copy(plan = it) }, Res.string.consultation_plan, multiline = true)
         }
     }
 

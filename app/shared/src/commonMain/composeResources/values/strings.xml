@@ -95,7 +95,7 @@
     <string name="new_patient_birth_future">La fecha no puede ser futura.</string>
     <string name="new_patient_email_invalid">Revisa el correo, por ejemplo nombre@correo.com.</string>
     <string name="new_patient_saved">«%1$s» registrado.</string>
-    <string name="new_patient_step">Paso %1$d de %2$d · %3$s</string>
+    <string name="wizard_step">Paso %1$d de %2$d · %3$s</string>
     <string name="new_patient_step_identity">Identificación</string>
     <string name="new_patient_step_identity_hint">Datos para reconocer al paciente sin confusiones. Los campos con * son obligatorios.</string>
     <string name="new_patient_step_contact">Contacto</string>

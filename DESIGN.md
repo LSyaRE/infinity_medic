@@ -51,7 +51,8 @@ state title → `bodyMedium` supporting text.
   disabled meanwhile), `ConfirmDialog` (yes/no before delete, remove or discard; confirm in `error`, "Cancelar" or
   "Seguir editando" beside it), `PasswordField` (masked, full width, password keyboard; an eye button shows or hides each field on its own),
   `DiagnosisPicker` (CIE‑10 search field by code or words, up to 8 matches below it; the only way to enter a diagnosis, R-13),
-  `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive). Use these instead of
+  `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive),
+  `StepDialog` (long form in steps: progress bar, "Paso n de m · …" and hint, Cancelar / Volver / Siguiente; new patient, consultation). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of
   guidance. No dead sentences. Inicio shows "Aún no has seleccionado un paciente" until a patient is picked;
@@ -78,7 +79,7 @@ state title → `bodyMedium` supporting text.
   5-step form (motivo → signos vitales → examen → diagnósticos with `DiagnosisPicker` → plan) on its data and saves a
   new version (R-12). "Ver versiones anteriores (n)" lists the replaced ones, muted and marked "Reemplazada el …".
 - **New patient modal (`NewPatientDialog.kt`):** opened by "Nuevo paciente", `Ctrl/⌘+N` or "Agregar nuevo paciente «…»"
-  in search (prefills the name). A 4-step wizard (progress bar + "Paso n de 4 · título" + one-line hint) so it
+  in search (prefills the name). A 4-step `StepDialog` (progress bar + "Paso n de 4 · título" + one-line hint) so it
   never shows more than ~4 fields at once: 1 Identificación (full name*, ID document*, date of birth* with picker
   and live age, biological sex* as chips), 2 Contacto (phone, email, address), 3 Contacto de emergencia (name,
   relationship, phone), 4 Salud (blood type chips, tap again to clear; allergies, chronic conditions, current
