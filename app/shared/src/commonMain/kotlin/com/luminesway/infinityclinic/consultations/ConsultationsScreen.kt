@@ -38,6 +38,8 @@ import kotlin.time.Clock
  * [specialty] (the signed-in profile's) and the typology of the branch where it took place. Certificates are listed
  * under their consultation.
  * Each consultation lists its prescriptions ([PrescriptionSection], R-43); [canPrescribe] staff may issue them.
+ * And its informed consents ([ConsentSection], R-15), which the same professionals record and revoke;
+ * [missingRepresentative] blocks them for a minor or incapable patient without a representative on record (R-06).
  */
 @Composable
 fun ConsultationsScreen(
@@ -50,6 +52,7 @@ fun ConsultationsScreen(
     onSessionExpired: () -> Unit,
     canPrescribe: Boolean,
     modifier: Modifier = Modifier,
+    missingRepresentative: Boolean = false,
 ) {
     val clinicId = clinic.id
     val api = remember { ConsultationApi() }
@@ -61,6 +64,8 @@ fun ConsultationsScreen(
     fun limitFor(c: Consultation) = maxRestDays(clinic.myStaffType, specialty, typologyOf(c))
     val prescriptionApi = remember { PrescriptionApi() }
     var prescriptions by remember { mutableStateOf(emptyList<Prescription>()) }
+    val consentApi = remember { ConsentApi() }
+    var consents by remember { mutableStateOf(emptyList<Consent>()) }
     val scope = rememberCoroutineScope()
     var consultations by remember { mutableStateOf<List<Consultation>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -75,6 +80,7 @@ fun ConsultationsScreen(
             is ApiResult.Ok -> {
                 consultations = result.value
                 (prescriptionApi.list(token, clinicId, document) as? ApiResult.Ok)?.let { prescriptions = it.value }
+                (consentApi.list(token, clinicId, document) as? ApiResult.Ok)?.let { consents = it.value }
             }
             ApiResult.SessionExpired -> onSessionExpired()
             else -> failed = true
@@ -132,6 +138,10 @@ fun ConsultationsScreen(
                         PrescriptionSection(
                             token, clinicId, document, prescriptions, chain.map { it.id }.toSet(), current.id,
                             current.diagnoses.isNotEmpty(), canPrescribe, snackbar, onChanged = { reload++ }, onSessionExpired,
+                        )
+                        ConsentSection(
+                            token, clinicId, document, consents, chain.map { it.id }.toSet(), current.id,
+                            canPrescribe, missingRepresentative, snackbar, onChanged = { reload++ }, onSessionExpired,
                         )
                     }
                 }

@@ -7,7 +7,9 @@ import com.luminesway.infinityclinic.consultations.ConsultationService
 import com.luminesway.infinityclinic.patients.HistoryPdfService
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.historyPdfRoutes
+import com.luminesway.infinityclinic.consultations.ConsentService
 import com.luminesway.infinityclinic.consultations.RestCertificateService
+import com.luminesway.infinityclinic.consultations.consentRoutes
 import com.luminesway.infinityclinic.consultations.restCertificateRoutes
 import com.luminesway.infinityclinic.consultations.PrescriptionService
 import com.luminesway.infinityclinic.consultations.prescriptionRoutes
@@ -92,6 +94,7 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
         historyPdfRoutes(HistoryPdfService(db), ClinicService(db))
         restCertificateRoutes(RestCertificateService(db), ClinicService(db))
         prescriptionRoutes(PrescriptionService(db), ClinicService(db))
+        consentRoutes(ConsentService(db), ClinicService(db))
     }
 }
 

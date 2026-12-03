@@ -3,7 +3,11 @@ package com.luminesway.infinityclinic.clinics
 import com.luminesway.infinityclinic.AccessLogTable
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Clinics
+import com.luminesway.infinityclinic.ConsentAttachments
+import com.luminesway.infinityclinic.Consents
 import com.luminesway.infinityclinic.ConsultationDiagnoses
+import com.luminesway.infinityclinic.consultations.toConsentAttachments
+import com.luminesway.infinityclinic.consultations.toConsents
 import com.luminesway.infinityclinic.Consultations
 import com.luminesway.infinityclinic.Members
 import com.luminesway.infinityclinic.PatientClinical
@@ -85,6 +89,8 @@ class ExportService(private val db: Database) {
             "consultas.json" to json.encodeToString(consultations),
             "certificados-reposo.json" to json.encodeToString(exportedRestCertificates(id)),
             "recetas.json" to json.encodeToString(exportedPrescriptions(id)),
+            "consentimientos.json" to json.encodeToString(exportedConsents(id)),
+            "consentimientos-adjuntos.json" to json.encodeToString(exportedConsentAttachments(id)),
             "bitacora.json" to json.encodeToString(accessLogOf(db, id)),
         )
     }
@@ -105,6 +111,10 @@ class ExportService(private val db: Database) {
         // Prescriptions point at consultations and at each other: newest first, before the consultations.
         val prescriptionIds = Prescriptions.selectAll().where { Prescriptions.clinicId eq id }.map { it[Prescriptions.id] }
         for (pid in prescriptionIds.sortedDescending()) Prescriptions.deleteWhere { Prescriptions.id eq pid }
+        // R-15: consents too; scans first, then revocations before what they revoke.
+        val consentIds = Consents.selectAll().where { Consents.clinicId eq id }.map { it[Consents.id] }
+        ConsentAttachments.deleteWhere { ConsentAttachments.consentId inList consentIds }
+        for (cid in consentIds.sortedDescending()) Consents.deleteWhere { Consents.id eq cid }
         val consultationIds = Consultations.selectAll().where { Consultations.clinicId eq id }.map { it[Consultations.id] }
         ConsultationDiagnoses.deleteWhere { ConsultationDiagnoses.consultationId inList consultationIds }
         // Newest first: a correction always comes after what it corrects and still points at it.
@@ -151,6 +161,8 @@ class ExportService(private val db: Database) {
                 exportedClinicalVersions(id, document), exportedConsultations(id, document), now,
                 exportedRestCertificates(id, document),
                 exportedPrescriptions(id, document),
+                exportedConsents(id, document),
+                exportedConsentAttachments(id, document),
             )
         }
 
@@ -202,6 +214,18 @@ class ExportService(private val db: Database) {
             .orderBy(Prescriptions.id, SortOrder.ASC).toList(),
     )
 
+    private fun exportedConsents(clinicId: Long, document: String? = null) = toConsents(
+        Consents.selectAll().where { Consents.clinicId eq clinicId }
+            .apply { document?.let { d -> andWhere { Consents.document eq d } } }
+            .orderBy(Consents.id, SortOrder.ASC).toList(),
+    )
+
+    private fun exportedConsentAttachments(clinicId: Long, document: String? = null) = toConsentAttachments(
+        (ConsentAttachments innerJoin Consents).selectAll().where { Consents.clinicId eq clinicId }
+            .apply { document?.let { d -> andWhere { Consents.document eq d } } }
+            .orderBy(ConsentAttachments.consentId, SortOrder.ASC).toList(),
+    )
+
     private fun zip(vararg files: Pair<String, String>): ByteArray = ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use { zip ->
             for ((name, text) in files) {
@@ -243,6 +267,11 @@ class ExportService(private val db: Database) {
             recetas.json              Recetas de cada consulta (consultationId), con sus medicamentos (items). Una
                                       anulación (status ANULADA) o una receta que reemplaza a otra apunta a ella con
                                       replacesId; la original sigue aquí y su replacedById apunta a esa.
+            consentimientos.json      Consentimientos informados (formulario 024) de cada consulta (consultationId):
+                                      ACEPTADO o NEGADO con el procedimiento (procedure), y REVOCADO con replacesId
+                                      apuntando al aceptado que revoca, cuyo replacedById apunta a la revocatoria.
+            consentimientos-adjuntos.json  Escaneo firmado de cada consentimiento (consentId): PNG, JPEG o PDF en
+                                      Base64 (data), con quién lo subió (uploadedBy) y cuándo (uploadedAt).
             bitacora.json             Bitácora de accesos: quién abrió o cambió qué historia y cuándo. "intact" indica
                                       si la cadena de verificación estaba íntegra al exportar.
         """.trimIndent() + "\n"

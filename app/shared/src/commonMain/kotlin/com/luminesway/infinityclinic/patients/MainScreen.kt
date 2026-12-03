@@ -456,6 +456,7 @@ fun MainScreen(
                         session.token, clinic, patient.document, profile?.specialty, snackbar,
                         onBack = { consultationsOpen = false }, onSessionExpired = ::sessionExpired,
                         canPrescribe = clinic.myStaffType.prescribes,
+                        missingRepresentative = patient.missingRepresentative(today()),
                     )
                 } else {
                     PatientOverview(
