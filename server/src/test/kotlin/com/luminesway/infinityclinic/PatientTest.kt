@@ -6,6 +6,7 @@ import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
@@ -30,7 +31,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 /** Clinics per account, patients per clinic, and opt-in sharing between an account's clinics. */
 class PatientTest {
     private val ana = PatientSummary(
-        name = "  Ana   Torres ", document = " 1700000001 ", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE,
+        firstSurname = "  Torres ", firstName = " Ana ", document = " 1700000001 ", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE,
         phone = "  ", allergies = "Penicilina", bloodType = "O+",
     )
     private val tinyPng = Base64.encode(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0))
@@ -67,20 +68,20 @@ class PatientTest {
         doc.newPatient(norte.id, ana)
         val path = "/clinics/${norte.id}/patients/1700000001"
 
-        val edited = doc.send(HttpMethod.Put, path, ana.copy(name = "Ana María Torres", allergies = "Penicilina, látex", document = "otro"))
+        val edited = doc.send(HttpMethod.Put, path, ana.copy(middleName = "María", allergies = "Penicilina, látex", document = "otro"))
         assertEquals(HttpStatusCode.OK, edited.status)
         val now = edited.body<PatientSummary>()
-        assertEquals("Ana María Torres", now.name)
+        assertEquals("Torres Ana María", now.fullName)
         assertEquals("1700000001", now.document) // the path decides, the body can't move it
         assertEquals("Penicilina, látex", doc.patients(norte.id).body<List<PatientSummary>>().single().allergies)
         // R-12: version 1 is kept whole, with who replaced it (R-11).
         val kept = transaction(db) { PatientVersions.selectAll().single() }
         assertEquals(1, kept[PatientVersions.version])
         assertEquals("doc@clinica.com", kept[PatientVersions.replacedBy])
-        assertTrue("Penicilina" in kept[PatientVersions.data] && "Ana Torres" in kept[PatientVersions.data])
+        assertTrue("Penicilina" in kept[PatientVersions.data] && "Torres" in kept[PatientVersions.data])
         assertEquals(2, transaction(db) { Patients.selectAll().single()[Patients.version] })
 
-        assertEquals(HttpStatusCode.BadRequest, doc.send(HttpMethod.Put, path, ana.copy(name = " ")).status)
+        assertEquals(HttpStatusCode.BadRequest, doc.send(HttpMethod.Put, path, ana.copy(firstSurname = " ")).status)
         assertEquals(HttpStatusCode.NotFound, doc.send(HttpMethod.Put, "/clinics/${norte.id}/patients/nadie", ana).status)
         assertEquals(HttpStatusCode.NotFound, signUp("otro@clinica.com").send(HttpMethod.Put, path, ana).status)
     }
@@ -215,7 +216,7 @@ class PatientTest {
         assertEquals(Role.WORKER, worker.clinics().single().role)
         assertEquals(HttpStatusCode.Forbidden, worker.members().status)
         assertEquals(HttpStatusCode.Created, admin.newPatient(clinic.id, ana.copy(branchId = valle.id)).status)
-        val luis = ana.copy(name = "Luis Paz", document = "1700000002", branchId = valle.id)
+        val luis = ana.copy(firstSurname = "Paz", firstName = "Luis", document = "1700000002", branchId = valle.id)
         assertEquals(centro.id, worker.newPatient(clinic.id, luis).body<PatientSummary>().branchId)
         assertEquals(listOf("Centro", "Valle"), worker.patients(clinic.id).body<List<PatientSummary>>().map { it.branchName })
         assertEquals(HttpStatusCode.NotFound, worker.send(HttpMethod.Put, "/clinics/${clinic.id}", clinic).status)
@@ -246,7 +247,7 @@ class PatientTest {
         val worker = signUp("ana@clinica.com")
         val path = "/clinics/${norte.id}/patients/${stored.document}"
         assertEquals(HttpStatusCode.NotFound, admin.send(HttpMethod.Delete, "/clinics/${sur.id}/patients/${stored.document}").status)
-        assertEquals(stored.name, worker.send(HttpMethod.Delete, path).body<PatientSummary>().name)
+        assertEquals(stored.fullName, worker.send(HttpMethod.Delete, path).body<PatientSummary>().fullName)
         assertEquals(emptyList(), admin.patients(norte.id).body<List<PatientSummary>>())
         assertEquals(emptyList(), admin.patients(sur.id).body<List<PatientSummary>>())
         assertEquals(1L, transaction(db) { Patients.selectAll().where { Patients.document eq stored.document }.count() }) // still stored
@@ -304,7 +305,7 @@ class PatientTest {
         val created = doc.newPatient(norte.id, ana)
         assertEquals(HttpStatusCode.Created, created.status)
         val stored = created.body<PatientSummary>()
-        assertEquals("Ana Torres", stored.name) // cleaned by the server
+        assertEquals("Torres Ana", stored.fullName) // cleaned by the server
         assertNull(stored.phone) // blank becomes null
 
         assertEquals(HttpStatusCode.Conflict, doc.newPatient(norte.id, ana).status)
@@ -312,7 +313,7 @@ class PatientTest {
         val invalid = doc.newPatient(norte.id, ana.copy(document = "2", sex = null, bloodType = "Z+"))
         assertEquals(setOf("SEX_REQUIRED", "BLOOD_TYPE_INVALID"), invalid.body<List<String>>().toSet())
 
-        doc.newPatient(norte.id, ana.copy(name = "Luis Paz", document = "1700000002"))
+        doc.newPatient(norte.id, ana.copy(firstSurname = "Paz", firstName = "Luis", document = "1700000002"))
         suspend fun documents(clinic: Long) = doc.patients(clinic).body<List<PatientSummary>>().map { it.document }
         assertEquals(listOf("1700000002", "1700000001"), documents(norte.id)) // newest first
         assertEquals(listOf("1700000001"), documents(sur.id))
@@ -372,16 +373,19 @@ class PatientTest {
     fun patientsFromBeforeBranchesKeepTheirDataAndGetNoBranch() {
         val file = kotlin.io.path.createTempFile("clinic-test", ".db").toFile().apply { deleteOnExit() }
         DriverManager.getConnection("jdbc:sqlite:${file.path}").use {
-            it.createStatement().executeUpdate("CREATE TABLE patients (clinic_id BIGINT, document TEXT, name TEXT, PRIMARY KEY (clinic_id, document))")
-            it.createStatement().executeUpdate("INSERT INTO patients VALUES (1, '1', 'Antiguo')")
+            it.createStatement().executeUpdate(
+                "CREATE TABLE patients (clinic_id BIGINT, document TEXT, name VARCHAR(200) NOT NULL, birth_date TEXT, sex TEXT, " +
+                    "phone TEXT, email TEXT, address TEXT, emergency_name TEXT, emergency_relation TEXT, emergency_phone TEXT, " +
+                    "blood_type TEXT, allergies TEXT, conditions TEXT, medications TEXT, created_at BIGINT, PRIMARY KEY (clinic_id, document))",
+            )
+            it.createStatement().executeUpdate("INSERT INTO patients (clinic_id, document, name, birth_date, created_at) VALUES (1, '1', 'Antiguo Pérez', '1990-01-01', 1)")
         }
         connectDatabase(file.path)
-        DriverManager.getConnection("jdbc:sqlite:${file.path}").use {
-            val rs = it.createStatement().executeQuery("SELECT name, branch_id FROM patients")
-            assertTrue(rs.next())
-            assertEquals("Antiguo", rs.getString(1))
-            assertNull(rs.getObject(2))
-        }
+        // R-01: the old name goes whole into the first name, flagged for review; it is never split by guessing.
+        val old = PatientService(connectDatabase(file.path)).list(listOf(1L)).single() // a second start changes nothing
+        assertEquals("" to "Antiguo Pérez", old.firstSurname to old.firstName)
+        assertTrue(old.nameNeedsReview)
+        assertNull(old.branchId)
     }
 
     @Test

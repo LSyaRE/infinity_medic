@@ -59,8 +59,9 @@ private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 internal val PROFILE_FIELDS = listOf("name", "phone", "title", "license", "photo")
 internal val CLINIC_FIELDS = listOf("name", "logo", "sharePatients", "taxId", "phone", "email")
 internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone")
+// nameNeedsReview isn't merged: each server clears it itself once the first surname is filled in.
 internal val PATIENT_FIELDS = listOf(
-    "name", "birthDate", "sex", "phone", "email", "address", "emergencyName", "emergencyRelation", "emergencyPhone",
+    "firstSurname", "secondSurname", "firstName", "middleName", "birthDate", "sex", "phone", "email", "address", "emergencyName", "emergencyRelation", "emergencyPhone",
     "bloodType", "allergies", "conditions", "medications",
 )
 
@@ -218,7 +219,7 @@ class SyncEngine(
             val target = SyncTarget(SyncKind.PATIENT, lid, document = p.document)
             val r = theirs[p.document]
             when {
-                r != null -> syncRecord(target, p.name, encode(PatientSummary.serializer(), p), encode(PatientSummary.serializer(), r))
+                r != null -> syncRecord(target, p.fullName, encode(PatientSummary.serializer(), p), encode(PatientSummary.serializer(), r))
                 target.key !in base -> {
                     val sent = p.copy(branchId = p.branchId?.let(branchMap::get), branchName = null, clinicId = 0)
                     when (val result = remote.patients.create(remoteToken, rid, sent)) {

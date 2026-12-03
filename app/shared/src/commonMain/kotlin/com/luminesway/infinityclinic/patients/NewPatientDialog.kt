@@ -56,6 +56,7 @@ val PatientError.message: StringResource
         PatientError.DOCUMENT_TAKEN -> Res.string.new_patient_document_taken
         PatientError.BIRTH_DATE_FUTURE -> Res.string.new_patient_birth_future
         PatientError.EMAIL_INVALID -> Res.string.new_patient_email_invalid
+        PatientError.NAME_TOO_LONG -> Res.string.new_patient_name_too_long
         else -> Res.string.new_patient_required
     }
 
@@ -70,6 +71,8 @@ private fun String.orNull(): String? = trim().ifEmpty { null }
  * The caller closes it once the server confirms; while [saving], the save button is disabled.
  * Clicking outside doesn't close it, so typed data isn't lost by accident; Esc and "Cancelar" do.
  * With [branches], the user picks the one registering the patient ([initialBranchId] preselected); it is required.
+ * R-01: the name is asked in four fields, as on the cédula; [initialName] (what was typed in search) goes whole into
+ * the first surname, for the user to move if needed.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -83,7 +86,10 @@ fun NewPatientDialog(
     initialBranchId: Long? = null,
 ) {
     var step by remember { mutableStateOf(NewPatientStep.IDENTITY) }
-    var name by remember { mutableStateOf(initialName) }
+    var firstSurname by remember { mutableStateOf(initialName) }
+    var secondSurname by remember { mutableStateOf("") }
+    var firstName by remember { mutableStateOf("") }
+    var middleName by remember { mutableStateOf("") }
     var document by remember { mutableStateOf("") }
     var birthDate by remember { mutableStateOf<LocalDate?>(null) }
     var sex by remember { mutableStateOf<Sex?>(null) }
@@ -103,7 +109,7 @@ fun NewPatientDialog(
     var pickingDate by remember { mutableStateOf(false) }
     val today = remember { today() }
     val errors = validateNewPatient(
-        name, document, birthDate, sex, email, existingDocuments, today,
+        firstSurname, secondSurname, firstName, middleName, document, birthDate, sex, email, existingDocuments, today,
         branchId = branchId, branchIds = branches.mapTo(HashSet()) { it.id },
     )
     fun errorOf(vararg kinds: PatientError) = kinds.firstOrNull { it in errors && it.step in attempted }?.message
@@ -119,7 +125,10 @@ fun NewPatientDialog(
             !isLast -> step = steps[step.ordinal + 1]
             errors.isEmpty() && date != null -> onSave(
                 PatientSummary(
-                    name = cleanName(name),
+                    firstSurname = cleanName(firstSurname),
+                    secondSurname = cleanName(secondSurname).ifEmpty { null },
+                    firstName = cleanName(firstName),
+                    middleName = cleanName(middleName).ifEmpty { null },
                     document = document.trim(),
                     birthDate = date,
                     phone = phone.orNull(),
@@ -142,8 +151,8 @@ fun NewPatientDialog(
     }
 
     // Cancel / Esc with something typed asks first: re-typing a patient is the costly mistake here.
-    val dirty = name != initialName || document.isNotEmpty() || birthDate != null || sex != null ||
-        listOf(phone, email, address, emergencyName, emergencyRelation, emergencyPhone, allergies, conditions, medications)
+    val dirty = firstSurname != initialName || document.isNotEmpty() || birthDate != null || sex != null ||
+        listOf(secondSurname, firstName, middleName, phone, email, address, emergencyName, emergencyRelation, emergencyPhone, allergies, conditions, medications)
             .any { it.isNotEmpty() } || bloodType != null
     var confirmDiscard by remember { mutableStateOf(false) }
     val cancel: () -> Unit = { if (dirty) confirmDiscard = true else onDismiss() }
@@ -183,22 +192,35 @@ fun NewPatientDialog(
 
                 when (step) {
                     NewPatientStep.IDENTITY -> {
+                        // Too long is flagged on every part, since the error doesn't say which one.
                         FormField(
-                            name, { name = it }, stringResource(Res.string.new_patient_name),
-                            error = errorOf(PatientError.NAME_REQUIRED),
+                            firstSurname, { firstSurname = it }, stringResource(Res.string.new_patient_first_surname),
+                            error = errorOf(PatientError.FIRST_SURNAME_REQUIRED, PatientError.NAME_TOO_LONG),
                             modifier = if (initialName.isBlank()) Modifier.focusRequester(firstField) else Modifier,
+                        )
+                        FormField(
+                            secondSurname, { secondSurname = it }, stringResource(Res.string.new_patient_second_surname),
+                            error = errorOf(PatientError.NAME_TOO_LONG),
+                        )
+                        FormField(
+                            firstName, { firstName = it }, stringResource(Res.string.new_patient_first_name),
+                            error = errorOf(PatientError.FIRST_NAME_REQUIRED, PatientError.NAME_TOO_LONG),
+                            modifier = if (initialName.isBlank()) Modifier else Modifier.focusRequester(firstField),
+                        )
+                        FormField(
+                            middleName, { middleName = it }, stringResource(Res.string.new_patient_middle_name),
+                            error = errorOf(PatientError.NAME_TOO_LONG),
                         )
                         FormField(
                             document, { document = it }, stringResource(Res.string.new_patient_document),
                             error = errorOf(PatientError.DOCUMENT_REQUIRED, PatientError.DOCUMENT_TAKEN),
-                            modifier = if (initialName.isBlank()) Modifier else Modifier.focusRequester(firstField),
                         )
                         // Read-only: the date comes from the picker, so it is always a real date.
                         val dateClicks = remember { MutableInteractionSource() }
                         LaunchedEffect(dateClicks) {
                             dateClicks.interactions.collect { if (it is PressInteraction.Release) pickingDate = true }
                         }
-                        val age = birthDate?.takeIf { it <= today }?.let { PatientSummary("", "", it).ageOn(today) }
+                        val age = birthDate?.takeIf { it <= today }?.let { PatientSummary("", "", "", it).ageOn(today) }
                         FormField(
                             birthDate?.display().orEmpty(), {}, stringResource(Res.string.new_patient_birth_date),
                             error = errorOf(PatientError.BIRTH_DATE_REQUIRED, PatientError.BIRTH_DATE_FUTURE),

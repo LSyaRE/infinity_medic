@@ -67,7 +67,12 @@
     <string name="pagination_go_to">Go to page</string>
     <string name="dashboard_empty_title">No patient selected yet</string>
     <string name="dashboard_empty_body">Search above or pick one in “Patients” to see their details, medical history and more.</string>
-    <string name="new_patient_name">Full name *</string>
+    <string name="new_patient_first_surname">First surname *</string>
+    <string name="new_patient_second_surname">Second surname</string>
+    <string name="new_patient_first_name">First name *</string>
+    <string name="new_patient_middle_name">Middle name</string>
+    <string name="new_patient_name_too_long">At most 60 characters.</string>
+    <string name="patient_name_needs_review">Name to review: split surnames and names as on the ID card.</string>
     <string name="new_patient_document">ID document *</string>
     <string name="new_patient_birth_date">Date of birth *</string>
     <string name="new_patient_phone">Phone</string>
@@ -289,6 +294,10 @@
     <string name="sync_kind_branch">The branch</string>
     <string name="sync_kind_patient">The patient</string>
     <string name="sync_field_name">Name</string>
+    <string name="sync_field_first_surname">First surname</string>
+    <string name="sync_field_second_surname">Second surname</string>
+    <string name="sync_field_first_name">First name</string>
+    <string name="sync_field_middle_name">Middle name</string>
     <string name="sync_field_phone">Phone</string>
     <string name="sync_field_title">Job title</string>
     <string name="sync_field_license">Professional registration</string>
