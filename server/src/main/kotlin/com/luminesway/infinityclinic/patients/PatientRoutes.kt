@@ -190,7 +190,7 @@ class PatientService(private val db: Database) {
      * logged as ERASE_CONTACT (R-22), in the same transaction. Not undoable. Null if there is no such live patient.
      */
     fun eraseContact(clinicId: Long, document: String, by: String): PatientSummary? = transaction(db) {
-        find(clinicId, document, deleted = false) ?: return@transaction null
+        live(listOf(clinicId), document) ?: return@transaction null
         val now = System.currentTimeMillis()
         Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) {
             for (column in listOf(phone, email, address, emergencyName, emergencyRelation, emergencyPhone)) it[column] = null
@@ -210,7 +210,7 @@ class PatientService(private val db: Database) {
             it[at] = now
         }
         logAccess(by, clinicId, document, AccessAction.ERASE_CONTACT, now) // R-22
-        find(clinicId, document, deleted = false)
+        live(listOf(clinicId), document)
     }
 
     /** Undoes [delete]. Null if there is no such deleted patient. */

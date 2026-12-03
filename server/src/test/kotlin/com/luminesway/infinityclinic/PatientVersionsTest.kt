@@ -17,6 +17,7 @@ import io.ktor.client.call.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
@@ -127,5 +128,49 @@ class PatientVersionsTest {
         val forReception = signUp("recepcion@clinica.com").get("/clinics/${clinic.id}/patients/1700000001/versions").body<List<PatientVersion>>()
         assertEquals(listOf(2, 1), forReception.map { it.version })
         assertTrue(forReception.none { it.data.hasClinical })
+    }
+
+    /** R-32 with R-12: after an erasure request no version, old-format ones included, gives the contact back. */
+    @Test
+    fun noVersionShowsTheContactAfterAnErasureRequest() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        val ana = PatientSummary(
+            firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE,
+            branchId = clinic.branches.single().id, phone = "0991111111", email = "ana@correo.com", address = "Calle 1",
+            emergencyName = "Luis Torres", emergencyRelation = "Hermano", emergencyPhone = "0992222222", allergies = "Penicilina",
+        )
+        val path = "/clinics/${clinic.id}/patients/1700000001"
+        admin.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+        admin.put(path) { contentType(ContentType.Application.Json); setBody(ana.copy(phone = "0993333333", allergies = "Látex")) }
+        // A row as a server from before R-01 wrote it, contact inside: storedVersion must not bring it back either.
+        transaction(db) {
+            PatientVersions.insert {
+                it[clinicId] = clinic.id
+                it[document] = "1700000001"
+                it[PatientVersions.version] = 0
+                it[PatientVersions.data] = """{"name":"Ana Torres","document":"1700000001","birthDate":"1990-01-01","phone":"0994444444","emergencyName":"Luis Torres"}"""
+                it[replacedBy] = "antes@clinica.com"
+                it[replacedAt] = 1000L
+            }
+        }
+        assertEquals(HttpStatusCode.OK, admin.post("$path/erase-contact").status)
+
+        val response = admin.get("$path/versions")
+        val versions = response.body<List<PatientVersion>>()
+        assertEquals(listOf(1, 1, 0), versions.map { it.version }) // identification 1, clinical 1, the old row: none lost
+        for (v in versions) assertEquals(v.data.withoutContact(), v.data, v.toString())
+        val text = response.bodyAsText()
+        for (value in listOf("0991111111", "0992222222", "0993333333", "0994444444", "ana@correo.com", "Calle 1", "Luis Torres", "Hermano")) {
+            assertFalse(value in text, text)
+        }
+        // Nor the live patient, the history's newest entry.
+        val current = admin.get(path).body<PatientSummary>()
+        assertEquals(current.withoutContact(), current)
     }
 }
