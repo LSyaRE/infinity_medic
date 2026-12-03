@@ -220,7 +220,8 @@ fun ClinicSwitcher(
 
 private val ClinicError.message: StringResource
     get() = when (this) {
-        ClinicError.NAME_REQUIRED, ClinicError.BRANCH_NAME_REQUIRED, ClinicError.BRANCH_ADDRESS_REQUIRED -> Res.string.new_patient_required
+        ClinicError.NAME_REQUIRED, ClinicError.BRANCH_NAME_REQUIRED, ClinicError.BRANCH_ADDRESS_REQUIRED,
+        ClinicError.BRANCH_PROVINCE_REQUIRED -> Res.string.new_patient_required
         ClinicError.NAME_TOO_LONG, ClinicError.BRANCH_NAME_TOO_LONG,
         ClinicError.CONTACT_TOO_LONG, ClinicError.BRANCH_FIELD_TOO_LONG -> Res.string.clinic_name_too_long
         ClinicError.LOGO_TOO_BIG, ClinicError.LOGO_NOT_IMAGE -> Res.string.clinic_logo_invalid
@@ -337,7 +338,8 @@ fun ClinicForm(
         name = name, logo = logo, sharePatients = share, branches = branches, myStaffType = staffType,
         taxId = taxId, phone = phone, email = email,
     )
-    val errors = draft.validate()
+    // R-44: new branches must say their province here; saved ones from before it may stay without one.
+    val errors = draft.validate(requireProvince = true)
     // Compared cleaned, so a stray space or an emptied optional field doesn't count as a change.
     val dirty = draft.cleaned() != initial.cleaned()
     val canSave = !saving && !readingImage && (initial.id == 0L || dirty)
@@ -356,7 +358,7 @@ fun ClinicForm(
         else if (errors.isNotEmpty()) scope.launch {
             val keys = branches.map { cleanName(it.name).lowercase() }
             val firstBadBranch = branches.indices.firstOrNull { i ->
-                branches[i].validate().isNotEmpty() || (keys[i].isNotEmpty() && keys.indexOf(keys[i]) != i)
+                branches[i].validate(requireProvince = true).isNotEmpty() || (keys[i].isNotEmpty() && keys.indexOf(keys[i]) != i)
             }
             when {
                 errors.any { it == ClinicError.NAME_REQUIRED || it == ClinicError.NAME_TOO_LONG } -> identityView.bringIntoView()
@@ -445,7 +447,7 @@ fun ClinicForm(
             FormSection(Res.string.clinic_branches, Res.string.clinic_branches_hint) {
                 val keys = branches.map { cleanName(it.name).lowercase() }
                 branches.forEachIndexed { index, branch ->
-                    val own = branch.validate()
+                    val own = branch.validate(requireProvince = true)
                     val duplicate = keys[index].isNotEmpty() && keys.indexOf(keys[index]) != index
                     BranchEditor(
                         branch = branch,
@@ -460,6 +462,7 @@ fun ClinicForm(
                             else ClinicError.BRANCH_FIELD_TOO_LONG.takeIf { branch.address.trim().length > MAX_ADDRESS },
                             MAX_ADDRESS,
                         ),
+                        provinceError = shown(ClinicError.BRANCH_PROVINCE_REQUIRED.takeIf { it in own }),
                         onChange = { edited -> branches = branches.mapIndexed { i, b -> if (i == index) edited else b } },
                         onRemove = if (branch.id == 0L) ({ branches = branches.filterIndexed { i, _ -> i != index } }) else null,
                         nameModifier = if (index == branches.lastIndex) Modifier.focusRequester(newBranchFocus) else Modifier,
@@ -543,6 +546,7 @@ private fun BranchEditor(
     wide: Boolean,
     nameError: String?,
     addressError: String?,
+    provinceError: String?,
     onChange: (Branch) -> Unit,
     onRemove: (() -> Unit)?,
     nameModifier: Modifier,
@@ -552,7 +556,7 @@ private fun BranchEditor(
     Surface(
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLowest,
-        border = BorderStroke(1.dp, if (nameError != null || addressError != null) colors.error else colors.outlineVariant),
+        border = BorderStroke(1.dp, if (listOfNotNull(nameError, addressError, provinceError).isNotEmpty()) colors.error else colors.outlineVariant),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
@@ -589,7 +593,23 @@ private fun BranchEditor(
                 second = { ClinicField(branch.city.orEmpty(), { onChange(branch.copy(city = it)) }, Res.string.clinic_branch_city, it) },
                 firstWeight = 1.4f,
             )
-            TypologyField(branch.typology, { onChange(branch.copy(typology = it)) }, Modifier.fillMaxWidth())
+            FieldPair(
+                wide,
+                first = {
+                    ChoiceField(
+                        branch.province, Province.entries, { it.label }, { onChange(branch.copy(province = it)) },
+                        Res.string.clinic_branch_province, it, provinceError,
+                    )
+                },
+                // R-50: the branch's typology (AM 00030-2020), picked from the norm's list.
+                second = {
+                    ChoiceField(
+                        branch.typology, Typology.entries, { typologyText(it) }, { onChange(branch.copy(typology = it)) },
+                        Res.string.clinic_branch_typology, it,
+                    )
+                },
+                firstWeight = 0.7f,
+            )
             FieldPair(
                 wide,
                 first = {
@@ -632,21 +652,30 @@ internal val Typology.label: StringResource
 @Composable
 private fun typologyText(typology: Typology): String = "${stringResource(typology.label)} (${typology.code})"
 
-/** R-50: the branch's typology (AM 00030-2020), picked from the norm's list. */
+/** A read-only [ClinicField] that opens a menu of [options], each shown as [text] gives it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TypologyField(value: Typology?, onValueChange: (Typology) -> Unit, modifier: Modifier = Modifier) {
+private fun <T> ChoiceField(
+    value: T?,
+    options: List<T>,
+    text: @Composable (T) -> String,
+    onValueChange: (T) -> Unit,
+    label: StringResource,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+) {
     var open by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = modifier) {
         ClinicField(
-            value?.let { typologyText(it) }.orEmpty(), {}, Res.string.clinic_branch_typology,
+            value?.let { text(it) }.orEmpty(), {}, label,
             Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            error = error,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             readOnly = true,
         )
         ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Typology.entries.forEach { typology ->
-                DropdownMenuItem(text = { Text(typologyText(typology)) }, onClick = { onValueChange(typology); open = false })
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(text(option)) }, onClick = { onValueChange(option); open = false })
             }
         }
     }

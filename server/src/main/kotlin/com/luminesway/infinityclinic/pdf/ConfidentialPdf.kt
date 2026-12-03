@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.pdf
 
 import com.luminesway.infinityclinic.Branches
+import com.luminesway.infinityclinic.clinics.Province
 import com.luminesway.infinityclinic.confidentialFileName
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -68,11 +69,13 @@ val GALAPAGOS_ZONE: ZoneId = ZoneId.of("Pacific/Galapagos")
 
 /**
  * R-44: the time zone of [branch] (any row with [Branches] columns, or null), for the dates of its documents:
- * [GALAPAGOS_ZONE] when its city or address names the province or one of its towns, else [PDF_ZONE]. Branches have no
- * province field, only those texts; accents and case don't matter.
+ * [GALAPAGOS_ZONE] when its [Branches.province] is Galápagos, else [PDF_ZONE]. A branch made before provinces existed
+ * (C32) has none: then its city or address is read, and naming the province or one of its towns means Galápagos;
+ * accents and case don't matter.
  */
-// ponytail: guessed from free text; add a province to branches if one is ever misplaced.
+// ponytail: the keyword guess stays only for branches with no province yet; drop it once every branch has one.
 fun branchZone(branch: ResultRow?): ZoneId {
+    branch?.getOrNull(Branches.province)?.let { return if (it == Province.GALAPAGOS.name) GALAPAGOS_ZONE else PDF_ZONE }
     val place = listOfNotNull(branch?.getOrNull(Branches.city), branch?.getOrNull(Branches.address)).joinToString(" ")
     val plain = Normalizer.normalize(place, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase()
     return if (GALAPAGOS_PLACES.any { it in plain }) GALAPAGOS_ZONE else PDF_ZONE

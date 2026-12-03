@@ -80,6 +80,7 @@ object Branches : Table("branches") {
     val typology = varchar("typology", 32).nullable()
     val ruesCode = varchar("rues_code", 80).nullable()
     val permitExpiresOn = varchar("permit_expires_on", 10).nullable()
+    val province = varchar("province", 40).nullable() // R-44: Province name; null for branches made before it
     val createdAt = long("created_at")
     override val primaryKey = PrimaryKey(id)
 }
@@ -490,6 +491,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         addMissing("patient_clinical", "catastrophic" to "BOOLEAN NOT NULL DEFAULT 0")
         addMissing("patient_clinical_versions", "catastrophic" to "BOOLEAN NOT NULL DEFAULT 0")
         addMissing("branches", "typology" to "VARCHAR(32) NULL", "rues_code" to "VARCHAR(80) NULL", "permit_expires_on" to "VARCHAR(10) NULL")
+        addMissing("branches", "province" to "VARCHAR(40) NULL")
         for (t in listOf("consultations", "rest_certificates", "prescriptions", "consents", "consent_attachments")) addMissing(t, "received_at" to "BIGINT NULL")
         // R-11 (C26): past visits saved before were day-only, stored at a day's start: on the hour (Ecuador zones are whole
         // hours), unlike the server's clock. Those get the flag, so they don't print 00:00.

@@ -175,6 +175,7 @@
     <string name="clinic_email">Correo electrónico</string>
     <string name="clinic_branch_address">Dirección *</string>
     <string name="clinic_branch_city">Ciudad</string>
+    <string name="clinic_branch_province">Provincia *</string>
     <string name="clinic_branch_typology">Tipología</string>
     <string name="clinic_branch_rues">Unicódigo RUES</string>
     <string name="clinic_branch_permit">Vence el permiso ACESS</string>
@@ -447,6 +448,7 @@
     <string name="patient_versions_no_visible_changes">Sin cambios visibles para ti.</string>
     <string name="patient_versions_change">%1$s → %2$s</string>
     <string name="sync_field_typology">Tipología</string>
+    <string name="sync_field_province">Provincia</string>
     <string name="sync_field_ruesCode">Unicódigo RUES</string>
     <string name="sync_field_permitExpiresOn">Vencimiento del permiso ACESS</string>
     <string name="settings_saved_note">Se guarda en este dispositivo.</string>

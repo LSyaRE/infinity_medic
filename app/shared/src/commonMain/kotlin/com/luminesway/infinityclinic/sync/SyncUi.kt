@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.getPlatform
+import com.luminesway.infinityclinic.clinics.Province
 import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.clinics.label
 import com.luminesway.infinityclinic.patients.DocumentType
@@ -218,6 +219,7 @@ internal fun displayValue(field: String, value: JsonElement): String {
         field in setOf("sharePatients", "legallyIncapable", "catastrophic") ->
             stringResource(if (primitive?.booleanOrNull == true) Res.string.sync_yes else Res.string.sync_no)
         field == "documentType" -> DocumentType.entries.firstOrNull { it.name == primitive?.content }?.let { stringResource(it.label) } ?: primitive!!.content
+        field == "province" -> Province.entries.firstOrNull { it.name == primitive?.content }?.label ?: primitive!!.content
         field == "typology" -> Typology.entries.firstOrNull { it.name == primitive?.content }?.let { stringResource(it.label) } ?: primitive!!.content
         field == "sex" -> stringResource(if (primitive?.content == "MALE") Res.string.new_patient_sex_male else Res.string.new_patient_sex_female)
         field == "birthDate" || field == "permitExpiresOn" -> runCatching { kotlinx.datetime.LocalDate.parse(primitive!!.content).display() }.getOrDefault(primitive!!.content)
@@ -282,6 +284,7 @@ internal fun fieldLabel(field: String): StringResource = when (field) {
     "allergies" -> Res.string.sync_field_allergies
     "conditions" -> Res.string.sync_field_conditions
     "typology" -> Res.string.sync_field_typology
+    "province" -> Res.string.sync_field_province
     "ruesCode" -> Res.string.sync_field_ruesCode
     "permitExpiresOn" -> Res.string.sync_field_permitExpiresOn
     "documentType" -> Res.string.sync_field_documentType

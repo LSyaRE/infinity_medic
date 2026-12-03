@@ -58,6 +58,9 @@ data class Clinic(
  *
  * R-50: each branch is an establishment with its own [typology] (AM 00030-2020), its RUES Unicódigo [ruesCode]
  * (free text: its format isn't verified) and the day its yearly ACESS operating permit expires ([permitExpiresOn]).
+ *
+ * R-44: [province] sets the time zone of the dates on its documents (Galápagos is an hour behind the mainland). Null
+ * for branches made before it existed; the app's form asks new branches for it, the server doesn't (see [validate]).
  */
 @Serializable
 data class Branch(
@@ -69,6 +72,7 @@ data class Branch(
     val typology: Typology? = null,
     val ruesCode: String? = null,
     val permitExpiresOn: LocalDate? = null,
+    val province: Province? = null,
 ) {
     /**
      * R-50: whether the administrator should be warned about the ACESS permit, which lasts one year (LOS art. 130):
@@ -94,6 +98,17 @@ enum class Typology(val code: String) {
     SPECIALIZED_CENTER("III-1"), SPECIALIZED_HOSPITAL("III-2"), SPECIALTIES_HOSPITAL("III-3"),
 }
 
+/** The 24 provinces of Ecuador, with [label] as written in Spanish (proper names: the same in every language). */
+@Serializable
+enum class Province(val label: String) {
+    AZUAY("Azuay"), BOLIVAR("Bolívar"), CANAR("Cañar"), CARCHI("Carchi"), CHIMBORAZO("Chimborazo"), COTOPAXI("Cotopaxi"),
+    EL_ORO("El Oro"), ESMERALDAS("Esmeraldas"), GALAPAGOS("Galápagos"), GUAYAS("Guayas"), IMBABURA("Imbabura"), LOJA("Loja"),
+    LOS_RIOS("Los Ríos"), MANABI("Manabí"), MORONA_SANTIAGO("Morona Santiago"), NAPO("Napo"), ORELLANA("Orellana"),
+    PASTAZA("Pastaza"), PICHINCHA("Pichincha"), SANTA_ELENA("Santa Elena"),
+    SANTO_DOMINGO_DE_LOS_TSACHILAS("Santo Domingo de los Tsáchilas"), SUCUMBIOS("Sucumbíos"), TUNGURAHUA("Tungurahua"),
+    ZAMORA_CHINCHIPE("Zamora Chinchipe"),
+}
+
 const val MAX_CLINIC_NAME = 80
 const val MAX_ADDRESS = 200
 /** Phone, e-mail and city: generous caps that still fit the database columns. */
@@ -110,7 +125,7 @@ const val MAX_LOGO_BYTES = 1_000_000
 
 enum class ClinicError {
     NAME_REQUIRED, NAME_TOO_LONG, LOGO_TOO_BIG, LOGO_NOT_IMAGE, EMAIL_INVALID, CONTACT_TOO_LONG, TAX_ID_INVALID,
-    BRANCH_NAME_REQUIRED, BRANCH_NAME_TOO_LONG, BRANCH_DUPLICATE, BRANCH_ADDRESS_REQUIRED, BRANCH_FIELD_TOO_LONG,
+    BRANCH_NAME_REQUIRED, BRANCH_NAME_TOO_LONG, BRANCH_DUPLICATE, BRANCH_ADDRESS_REQUIRED, BRANCH_FIELD_TOO_LONG, BRANCH_PROVINCE_REQUIRED,
 }
 
 /** PNG or JPEG by their magic bytes: the only formats every platform's image decoder handles. */
@@ -121,8 +136,10 @@ fun isPngOrJpeg(bytes: ByteArray): Boolean {
     return startsWith(png) || startsWith(jpeg)
 }
 
-/** Shared by the app (instant feedback) and the server (the real gate). */
-fun Clinic.validate(): Set<ClinicError> = buildSet {
+/**
+ * Shared by the app (instant feedback) and the server (the real gate). [requireProvince]: see [Branch.validate].
+ */
+fun Clinic.validate(requireProvince: Boolean = false): Set<ClinicError> = buildSet {
     val cleaned = cleanName(name)
     if (cleaned.isEmpty()) add(ClinicError.NAME_REQUIRED)
     if (cleaned.length > MAX_CLINIC_NAME) add(ClinicError.NAME_TOO_LONG)
@@ -136,12 +153,17 @@ fun Clinic.validate(): Set<ClinicError> = buildSet {
     if (listOfNotNull(phone, email).any { it.trim().length > MAX_CONTACT }) add(ClinicError.CONTACT_TOO_LONG)
     taxId?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.length != TAX_ID_DIGITS || !it.all(Char::isDigit)) add(ClinicError.TAX_ID_INVALID) }
     if (!email.isNullOrBlank() && !EMAIL_REGEX.matches(email.trim())) add(ClinicError.EMAIL_INVALID)
-    branches.forEach { addAll(it.validate()) }
+    branches.forEach { addAll(it.validate(requireProvince)) }
     if (branches.map { cleanName(it.name).lowercase() }.let { it.size != it.toSet().size }) add(ClinicError.BRANCH_DUPLICATE)
 }
 
-/** One branch's own problems; duplicates are a clinic-level check. */
-fun Branch.validate(): Set<ClinicError> = buildSet {
+/**
+ * One branch's own problems; duplicates are a clinic-level check. With [requireProvince] (the app's form), a new
+ * branch (id 0) without [Branch.province] is [ClinicError.BRANCH_PROVINCE_REQUIRED] (R-44). The server leaves it
+ * optional: older apps, and branches synced from before the field existed, send none.
+ */
+fun Branch.validate(requireProvince: Boolean = false): Set<ClinicError> = buildSet {
+    if (requireProvince && id == 0L && province == null) add(ClinicError.BRANCH_PROVINCE_REQUIRED)
     val cleaned = cleanName(name)
     if (cleaned.isEmpty()) add(ClinicError.BRANCH_NAME_REQUIRED)
     if (cleaned.length > MAX_CLINIC_NAME) add(ClinicError.BRANCH_NAME_TOO_LONG)

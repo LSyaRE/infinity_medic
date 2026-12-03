@@ -81,7 +81,7 @@ private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
 internal val PROFILE_FIELDS = listOf("name", "phone", "title", "acessRegistration", "photo", "cedula", "profession", "specialty")
 internal val CLINIC_FIELDS = listOf("name", "logo", "sharePatients", "taxId", "phone", "email")
-internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone", "typology", "ruesCode", "permitExpiresOn")
+internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone", "typology", "ruesCode", "permitExpiresOn", "province")
 // nameNeedsReview isn't merged: each server clears it itself once the first surname is filled in. Nor contactErasedAt:
 // each server sets its own (R-32), and syncPatients answers an erasure on the other side instead of merging it.
 internal val PATIENT_FIELDS = listOf(
