@@ -1,0 +1,168 @@
+package com.luminesway.infinityclinic.consultations
+
+import com.luminesway.infinityclinic.ConsultationDiagnoses
+import com.luminesway.infinityclinic.Consultations
+import com.luminesway.infinityclinic.Patients
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.owner
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import kotlinx.serialization.json.Json
+import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+
+/**
+ * Consultations (R-10) of the patients a clinic sees. R-12: only reads and inserts; there is deliberately no update
+ * or delete. Each consultation belongs to its patient's clinic, which may be another sharing clinic of the owner.
+ */
+class ConsultationService(private val db: Database) {
+
+    sealed interface Outcome {
+        data class Created(val consultation: Consultation) : Outcome
+        data object NoPatient : Outcome
+        /** [Consultation.replacesId] is not a consultation of this patient. */
+        data object NoOriginal : Outcome
+        /** The original was already corrected: correct the newest version instead. */
+        data object AlreadyReplaced : Outcome
+    }
+
+    /**
+     * Every consultation of a live patient among [clinicIds], corrected ones included, in the order the patient was
+     * seen ([Consultation.attendedAt], R-26). Logs a READ by [by] (R-22). Null if there is no such patient.
+     */
+    fun list(clinicIds: List<Long>, document: String, by: String): List<Consultation>? = transaction(db) {
+        val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
+        val rows = Consultations.selectAll()
+            .where { (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
+            .orderBy(Consultations.attendedAt to SortOrder.ASC, Consultations.id to SortOrder.ASC).toList()
+        val diagnoses = ConsultationDiagnoses.selectAll()
+            .where { ConsultationDiagnoses.consultationId inList rows.map { it[Consultations.id] } }
+            .orderBy(ConsultationDiagnoses.position)
+            .groupBy({ it[ConsultationDiagnoses.consultationId] }) {
+                Diagnosis(
+                    it[ConsultationDiagnoses.code], it[ConsultationDiagnoses.description],
+                    DiagnosisKind.valueOf(it[ConsultationDiagnoses.kind]),
+                    it[ConsultationDiagnoses.system], it[ConsultationDiagnoses.version],
+                )
+            }
+        // R-12: "replaced" is derived from the correction pointing back, so the original row is never touched.
+        val replacedBy = rows.mapNotNull { r -> r[Consultations.replacesId]?.let { it to r[Consultations.id] } }.toMap()
+        logAccess(by, clinicId, document, AccessAction.READ)
+        rows.map { toConsultation(it, diagnoses[it[Consultations.id]].orEmpty(), replacedBy[it[Consultations.id]]) }
+    }
+
+    /**
+     * Stores [c] (validated and cleaned) for a live patient among [clinicIds], written by [by] now (R-11), and logs a
+     * CREATE (R-22). [attendedAt][Consultation.attendedAt] defaults to that moment.
+     */
+    fun create(clinicIds: List<Long>, document: String, c: Consultation, branchId: Long?, by: String): Outcome = transaction(db) {
+        val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
+        c.replacesId?.let { original ->
+            Consultations.selectAll()
+                .where { (Consultations.id eq original) and (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
+                .singleOrNull() ?: return@transaction Outcome.NoOriginal
+            if (!Consultations.selectAll().where { Consultations.replacesId eq original }.empty()) {
+                return@transaction Outcome.AlreadyReplaced
+            }
+        }
+        val now = System.currentTimeMillis()
+        val attended = c.attendedAt ?: now
+        val stored = c.copy(clinicId = clinicId, document = document, branchId = branchId, authorEmail = by, createdAt = now, attendedAt = attended)
+        val id = Consultations.insert {
+            it[Consultations.clinicId] = clinicId
+            it[Consultations.document] = document
+            it[Consultations.branchId] = branchId
+            it[authorEmail] = by
+            it[createdAt] = now
+            it[attendedAt] = attended
+            it[transcribedFromPaper] = c.transcribedFromPaper
+            it[reason] = c.reason
+            it[history] = c.history
+            it[currentIllness] = c.currentIllness
+            it[vitals] = Json.encodeToString(c.vitals)
+            it[exam] = c.exam
+            it[plan] = c.plan
+            it[replacesId] = c.replacesId
+        }[Consultations.id]
+        c.diagnoses.forEachIndexed { i, d ->
+            ConsultationDiagnoses.insert {
+                it[consultationId] = id
+                it[position] = i
+                it[code] = d.code
+                it[description] = d.description
+                it[system] = d.system
+                it[version] = d.version
+                it[kind] = d.kind.name
+            }
+        }
+        logAccess(by, clinicId, document, AccessAction.CREATE)
+        Outcome.Created(stored.copy(id = id))
+    }
+
+    private fun patientClinic(clinicIds: List<Long>, document: String): Long? =
+        Patients.selectAll()
+            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
+            .firstOrNull()?.get(Patients.clinicId)
+
+    private fun toConsultation(r: ResultRow, diagnoses: List<Diagnosis>, replacedById: Long?) = Consultation(
+        reason = r[Consultations.reason],
+        history = r[Consultations.history],
+        currentIllness = r[Consultations.currentIllness],
+        vitals = Json.decodeFromString(r[Consultations.vitals]),
+        exam = r[Consultations.exam],
+        diagnoses = diagnoses,
+        plan = r[Consultations.plan],
+        replacesId = r[Consultations.replacesId],
+        attendedAt = r[Consultations.attendedAt],
+        transcribedFromPaper = r[Consultations.transcribedFromPaper],
+        id = r[Consultations.id],
+        clinicId = r[Consultations.clinicId],
+        document = r[Consultations.document],
+        branchId = r[Consultations.branchId],
+        authorEmail = r[Consultations.authorEmail],
+        createdAt = r[Consultations.createdAt],
+        replacedById = replacedById,
+    )
+}
+
+/**
+ * Mounted under /clinics/{id}, inside the authenticated routes; [scope] works as for the patient routes.
+ * R-12: GET and POST only. A correction is a POST with [Consultation.replacesId].
+ */
+fun Route.consultationRoutes(service: ConsultationService, scope: (ApplicationCall) -> Pair<Clinic, List<Long>>?) {
+    route("/patients/{document}/consultations") {
+        get {
+            val (_, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val document = call.parameters["document"].orEmpty()
+            call.respond(service.list(visible, document, call.owner) ?: return@get call.respond(HttpStatusCode.NotFound))
+        }
+        post {
+            val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val document = call.parameters["document"].orEmpty()
+            val sent = call.receive<Consultation>().cleaned()
+            val errors = sent.validate(System.currentTimeMillis())
+            if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
+            // Heads and workers attend in their own branch; the administrator may say which.
+            val branchId = clinic.myBranchId ?: sent.branchId?.takeIf { id -> clinic.branches.any { it.id == id } }
+            when (val outcome = service.create(visible, document, sent, branchId, call.owner)) {
+                is ConsultationService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.consultation)
+                ConsultationService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
+                ConsultationService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
+                ConsultationService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
+            }
+        }
+    }
+}

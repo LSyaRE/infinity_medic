@@ -1,0 +1,106 @@
+package com.luminesway.infinityclinic.consultations
+
+import com.luminesway.infinityclinic.cie10.Cie10
+import kotlinx.serialization.Serializable
+import kotlin.time.Duration.Companion.minutes
+
+/** Whether a diagnosis is still a hypothesis or confirmed (R-10). */
+enum class DiagnosisKind { PRESUNTIVO, DEFINITIVO }
+
+/**
+ * One diagnosis of a [Consultation]. R-13: stored with its coding [system] and [version], so a later move to CIE‑11
+ * never has to guess what an old code meant. Only codes found by [Cie10.find] are accepted.
+ */
+@Serializable
+data class Diagnosis(
+    val code: String,
+    val description: String,
+    val kind: DiagnosisKind,
+    val system: String = Cie10.SYSTEM,
+    val version: String = Cie10.VERSION,
+)
+
+/** Vital signs; every one optional (R-10). Pressure in mmHg, temperature in °C, saturation in %, weight kg, height cm. */
+@Serializable
+data class Vitals(
+    val systolic: Int? = null,
+    val diastolic: Int? = null,
+    val heartRate: Int? = null,
+    val respiratoryRate: Int? = null,
+    val temperature: Double? = null,
+    val oxygenSaturation: Int? = null,
+    val weightKg: Double? = null,
+    val heightCm: Double? = null,
+)
+
+/**
+ * A consultation (form 002) of one patient ([clinicId] + [document]). Only the fields R-10 lists; the rest of the
+ * 002 waits until `historia-clinica §3` is verified.
+ *
+ * R-12: never edited nor deleted. A correction is a new consultation whose [replacesId] points at the one it
+ * corrects; the original stays, and the server fills in its [replacedById].
+ * R-11: [authorEmail] and [createdAt] are set by the server (the signed-in account and its clock), whatever is sent.
+ * R-26: [attendedAt] is when the patient was really seen (a paper record typed in later sets it and
+ * [transcribedFromPaper]); null means [createdAt]. Times are epoch millis.
+ */
+@Serializable
+data class Consultation(
+    val reason: String,
+    val history: String? = null,
+    val currentIllness: String? = null,
+    val vitals: Vitals = Vitals(),
+    val exam: String? = null,
+    val diagnoses: List<Diagnosis> = emptyList(),
+    val plan: String? = null,
+    val replacesId: Long? = null,
+    val attendedAt: Long? = null,
+    val transcribedFromPaper: Boolean = false,
+    // Filled in by the server:
+    val id: Long = 0,
+    val clinicId: Long = 0,
+    val document: String = "",
+    val branchId: Long? = null,
+    val authorEmail: String = "",
+    val createdAt: Long = 0,
+    val replacedById: Long? = null,
+) {
+    /** Trimmed texts, blanks as null, and each diagnosis with the catalog's code spelling ("j069" -> "J06.9"). */
+    fun cleaned(): Consultation {
+        fun String?.orNull() = this?.trim()?.ifEmpty { null }
+        return copy(
+            reason = reason.trim(), history = history.orNull(), currentIllness = currentIllness.orNull(),
+            exam = exam.orNull(), plan = plan.orNull(),
+            diagnoses = diagnoses.map { d ->
+                val entry = Cie10.find(d.code)
+                d.copy(code = entry?.code ?: d.code.trim(), description = d.description.trim().ifEmpty { entry?.title.orEmpty() })
+            },
+        )
+    }
+}
+
+enum class ConsultationError { REASON_REQUIRED, DIAGNOSIS_UNKNOWN, ATTENDED_IN_FUTURE, VITALS_INVALID }
+
+/** How far ahead of [now] [Consultation.attendedAt] may be, for a device clock slightly off. */
+val ATTENDED_AT_CLOCK_SKEW = 5.minutes
+
+/**
+ * Shared by the app (instant feedback) and the server (the real gate). [now] is the checker's clock, epoch millis.
+ * A diagnosis must be a CIE‑10 2018 code of the catalog (R-13); vitals must be physically possible.
+ */
+fun Consultation.validate(now: Long): Set<ConsultationError> = buildSet {
+    if (reason.isBlank()) add(ConsultationError.REASON_REQUIRED)
+    if (diagnoses.any { it.system != Cie10.SYSTEM || it.version != Cie10.VERSION || Cie10.find(it.code) == null }) {
+        add(ConsultationError.DIAGNOSIS_UNKNOWN)
+    }
+    if (attendedAt != null && attendedAt > now + ATTENDED_AT_CLOCK_SKEW.inWholeMilliseconds) add(ConsultationError.ATTENDED_IN_FUTURE)
+    if (!vitals.isPlausible()) add(ConsultationError.VITALS_INVALID)
+}
+
+// Wide ranges: they only catch typos (a 0 or an extra digit), never question a real reading.
+private fun Vitals.isPlausible(): Boolean =
+    systolic.inRange(40..300) && diastolic.inRange(20..200) && heartRate.inRange(20..300) &&
+        respiratoryRate.inRange(4..100) && oxygenSaturation.inRange(30..100) &&
+        (temperature == null || temperature in 25.0..45.0) && (weightKg == null || weightKg in 0.2..500.0) &&
+        (heightCm == null || heightCm in 20.0..260.0)
+
+private fun Int?.inRange(range: IntRange) = this == null || this in range

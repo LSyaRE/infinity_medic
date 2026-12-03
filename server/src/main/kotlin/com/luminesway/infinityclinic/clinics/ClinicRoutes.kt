@@ -6,6 +6,8 @@ import com.luminesway.infinityclinic.Members
 import com.luminesway.infinityclinic.Users
 import org.jetbrains.exposed.v1.core.JoinType
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
+import com.luminesway.infinityclinic.consultations.ConsultationService
+import com.luminesway.infinityclinic.consultations.consultationRoutes
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.patientRoutes
 import io.ktor.http.*
@@ -164,7 +166,7 @@ class ClinicService(private val db: Database) {
 internal val ApplicationCall.owner: String get() = principal<UserIdPrincipal>()!!.name
 
 /** Clinics of the signed-in account, and the patients of each one under /clinics/{id}/patients. */
-fun Route.clinicRoutes(clinics: ClinicService, patients: PatientService, members: MemberService) {
+fun Route.clinicRoutes(clinics: ClinicService, patients: PatientService, members: MemberService, consultations: ConsultationService) {
     authenticate(AUTH_BEARER) {
         route("/clinics") {
             get { call.respond(clinics.list(call.owner)) }
@@ -191,11 +193,13 @@ fun Route.clinicRoutes(clinics: ClinicService, patients: PatientService, members
                     val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
                     call.respond(clinics.restore(call.owner, id) ?: return@post call.respond(HttpStatusCode.NotFound))
                 }
-                patientRoutes(patients) { call ->
-                    // A clinic the account isn't in answers 404, same as one that doesn't exist.
+                // A clinic the account isn't in answers 404, same as one that doesn't exist.
+                val scope = { call: ApplicationCall ->
                     val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
                     clinic?.let { it to clinics.visibleIds(it) }
                 }
+                patientRoutes(patients, scope)
+                consultationRoutes(consultations, scope)
                 memberRoutes(members, clinics) { call -> call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) } }
             }
         }
