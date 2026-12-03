@@ -28,7 +28,9 @@ internal suspend inline fun <reified T> apiCall(request: () -> HttpResponse): Ap
             HttpStatusCode.BadRequest, HttpStatusCode.Forbidden -> ApiResult.Rejected
             else -> ApiResult.Failed
         }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
+        // Throwable, not Exception: on Wasm/JS a failed fetch is a JsError that isn't an Exception, and letting it
+        // escape kills the whole web app instead of showing "couldn't save".
         if (e is CancellationException) throw e
         ApiResult.Failed
     }

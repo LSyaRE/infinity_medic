@@ -27,6 +27,19 @@ class ApplicationTest {
     }
 
     @Test
+    fun theWebAppMayEditAndDelete() = testApplication {
+        application { module(testDatabase()) }
+        for (method in listOf("PUT", "DELETE")) {
+            val preflight = client.options("/clinics/1/patients/x") {
+                header(HttpHeaders.Origin, "http://localhost:8080")
+                header(HttpHeaders.AccessControlRequestMethod, method)
+            }
+            assertEquals(HttpStatusCode.OK, preflight.status, method)
+            assertContains(preflight.headers[HttpHeaders.AccessControlAllowMethods].orEmpty(), method)
+        }
+    }
+
+    @Test
     fun portComesFromEnvironmentOrDefault() {
         assertEquals(9091, serverPort("9091"))
         assertEquals(SERVER_PORT, serverPort(null))

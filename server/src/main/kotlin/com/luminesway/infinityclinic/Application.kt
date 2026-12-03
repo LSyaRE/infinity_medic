@@ -76,6 +76,9 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
     // ponytail: any origin allowed; restrict to the real web domain before going to production.
     install(CORS) {
         anyHost()
+        // Ktor only allows GET, POST and HEAD by default: without these, every edit and delete fails in the browser.
+        allowMethod(HttpMethod.Put)
+        allowMethod(HttpMethod.Delete)
         allowHeader(HttpHeaders.ContentType)
         allowHeader(HttpHeaders.Authorization)
     }
