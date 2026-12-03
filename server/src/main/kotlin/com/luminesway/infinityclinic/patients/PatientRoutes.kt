@@ -1,6 +1,8 @@
 package com.luminesway.infinityclinic.patients
 
 import com.luminesway.infinityclinic.Branches
+import com.luminesway.infinityclinic.PatientClinical
+import com.luminesway.infinityclinic.PatientClinicalVersions
 import com.luminesway.infinityclinic.PatientVersions
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.audit.AccessAction
@@ -40,8 +42,7 @@ class PatientService(private val db: Database) {
      * ponytail: returns every patient; add paging/search params past a few thousand.
      */
     fun list(clinicIds: List<Long>): List<PatientSummary> = transaction(db) {
-        Patients.join(Branches, JoinType.LEFT, Patients.branchId, Branches.id)
-            .selectAll().where { (Patients.clinicId inList clinicIds) and Patients.deletedAt.isNull() }
+        patientRows.selectAll().where { (Patients.clinicId inList clinicIds) and Patients.deletedAt.isNull() }
             .orderBy(Patients.createdAt, SortOrder.DESC).map(::toPatient)
     }
 
@@ -50,7 +51,7 @@ class PatientService(private val db: Database) {
      * the patient's own clinic (R-22). Null, and nothing logged, if there is no such patient.
      */
     fun get(clinicIds: List<Long>, document: String, by: String): PatientSummary? = transaction(db) {
-        val patient = Patients.join(Branches, JoinType.LEFT, Patients.branchId, Branches.id).selectAll()
+        val patient = patientRows.selectAll()
             .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
             .firstOrNull()?.let(::toPatient) ?: return@transaction null
         logAccess(by, patient.clinicId, document, AccessAction.READ)
@@ -79,35 +80,31 @@ class PatientService(private val db: Database) {
             it[emergencyName] = p.emergencyName
             it[emergencyRelation] = p.emergencyRelation
             it[emergencyPhone] = p.emergencyPhone
-            it[bloodType] = p.bloodType
-            it[allergies] = p.allergies
-            it[conditions] = p.conditions
-            it[medications] = p.medications
             it[branchId] = p.branchId
             it[createdAt] = System.currentTimeMillis()
         }.insertedCount == 1
-        if (created) logAccess(by, clinicId, p.document, AccessAction.CREATE) // R-22
+        if (created) {
+            setClinical(clinicId, p.document, p, by)
+            logAccess(by, clinicId, p.document, AccessAction.CREATE) // R-22
+        }
         created
     }
 
     /**
      * Replaces the details of a live patient of [clinicId] with [p] (already validated and cleaned), keeping the
      * version it replaces in [PatientVersions] (R-12). Document, branch and creation date never change.
-     * With [keepClinical] (R-21: staff who don't see it), the clinical fields stay as they were.
-     * Returns the patient as stored, or null if there is no such live patient.
+     * The clinical fields are stored apart (R-14, see [setClinical]); with [keepClinical] (R-21: staff who don't see
+     * it) they stay as they were. Returns the patient as stored, or null if there is no such live patient.
      */
-    fun update(clinicId: Long, document: String, sent: PatientSummary, by: String, keepClinical: Boolean = false): PatientSummary? = transaction(db) {
+    fun update(clinicId: Long, document: String, p: PatientSummary, by: String, keepClinical: Boolean = false): PatientSummary? = transaction(db) {
         val current = find(clinicId, document, deleted = false) ?: return@transaction null
-        val p = if (!keepClinical) sent else sent.copy(
-            bloodType = current.bloodType, allergies = current.allergies, conditions = current.conditions, medications = current.medications,
-        )
         val where = { (Patients.clinicId eq clinicId) and (Patients.document eq document) }
         val version = Patients.selectAll().where(where).single()[Patients.version]
         PatientVersions.insert {
             it[PatientVersions.clinicId] = clinicId
             it[PatientVersions.document] = document
             it[PatientVersions.version] = version
-            it[data] = Json.encodeToString(current)
+            it[data] = Json.encodeToString(current.withoutClinical()) // R-14: clinical history is kept apart, below
             it[replacedBy] = by
             it[replacedAt] = System.currentTimeMillis()
         }
@@ -122,12 +119,9 @@ class PatientService(private val db: Database) {
             it[emergencyName] = p.emergencyName
             it[emergencyRelation] = p.emergencyRelation
             it[emergencyPhone] = p.emergencyPhone
-            it[bloodType] = p.bloodType
-            it[allergies] = p.allergies
-            it[conditions] = p.conditions
-            it[medications] = p.medications
             it[Patients.version] = version + 1
         }
+        if (!keepClinical) setClinical(clinicId, document, p, by)
         logAccess(by, clinicId, document, AccessAction.UPDATE) // R-22
         find(clinicId, document, deleted = false)
     }
@@ -151,8 +145,56 @@ class PatientService(private val db: Database) {
     /** [clinicId]'s access log (R-22); who may read it is the route's call. */
     fun accessLog(clinicId: Long): AccessLog = accessLogOf(db, clinicId)
 
+    /** Patients with their branch and, joined from [PatientClinical], their clinical data (R-14). */
+    private val patientRows
+        get() = Patients.join(Branches, JoinType.LEFT, Patients.branchId, Branches.id)
+            .join(PatientClinical, JoinType.LEFT, additionalConstraint = {
+                (Patients.clinicId eq PatientClinical.clinicId) and (Patients.document eq PatientClinical.document)
+            })
+
+    /**
+     * R-14: stores [p]'s clinical fields in [PatientClinical]. Nothing is written if they didn't change; otherwise the
+     * values they replace are kept in [PatientClinicalVersions] with [by] and the time (R-11, R-12).
+     */
+    private fun setClinical(clinicId: Long, document: String, p: PatientSummary, by: String) {
+        val where = { (PatientClinical.clinicId eq clinicId) and (PatientClinical.document eq document) }
+        val old = PatientClinical.selectAll().where(where).singleOrNull()
+        val oldValues = old?.let { listOf(it[PatientClinical.bloodType], it[PatientClinical.allergies], it[PatientClinical.conditions], it[PatientClinical.medications]) }
+        val newValues = listOf(p.bloodType, p.allergies, p.conditions, p.medications)
+        if (newValues == (oldValues ?: listOf(null, null, null, null))) return
+        if (old == null) {
+            PatientClinical.insert {
+                it[PatientClinical.clinicId] = clinicId
+                it[PatientClinical.document] = document
+                it[bloodType] = p.bloodType
+                it[allergies] = p.allergies
+                it[conditions] = p.conditions
+                it[medications] = p.medications
+            }
+            return
+        }
+        PatientClinicalVersions.insert {
+            it[PatientClinicalVersions.clinicId] = clinicId
+            it[PatientClinicalVersions.document] = document
+            it[version] = old[PatientClinical.version]
+            it[bloodType] = old[PatientClinical.bloodType]
+            it[allergies] = old[PatientClinical.allergies]
+            it[conditions] = old[PatientClinical.conditions]
+            it[medications] = old[PatientClinical.medications]
+            it[replacedBy] = by
+            it[replacedAt] = System.currentTimeMillis()
+        }
+        PatientClinical.update(where) {
+            it[bloodType] = p.bloodType
+            it[allergies] = p.allergies
+            it[conditions] = p.conditions
+            it[medications] = p.medications
+            it[version] = old[PatientClinical.version] + 1
+        }
+    }
+
     private fun find(clinicId: Long, document: String, deleted: Boolean): PatientSummary? =
-        Patients.join(Branches, JoinType.LEFT, Patients.branchId, Branches.id).selectAll()
+        patientRows.selectAll()
             .where {
                 (Patients.clinicId eq clinicId) and (Patients.document eq document) and
                     (if (deleted) Patients.deletedAt.isNotNull() else Patients.deletedAt.isNull())
@@ -183,10 +225,10 @@ class PatientService(private val db: Database) {
         emergencyName = r[Patients.emergencyName],
         emergencyRelation = r[Patients.emergencyRelation],
         emergencyPhone = r[Patients.emergencyPhone],
-        bloodType = r[Patients.bloodType],
-        allergies = r[Patients.allergies],
-        conditions = r[Patients.conditions],
-        medications = r[Patients.medications],
+        bloodType = r.getOrNull(PatientClinical.bloodType),
+        allergies = r.getOrNull(PatientClinical.allergies),
+        conditions = r.getOrNull(PatientClinical.conditions),
+        medications = r.getOrNull(PatientClinical.medications),
         branchId = r[Patients.branchId],
         branchName = r.getOrNull(Branches.name),
         clinicId = r[Patients.clinicId],
