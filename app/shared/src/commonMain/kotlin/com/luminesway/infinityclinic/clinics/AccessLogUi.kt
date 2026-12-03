@@ -27,6 +27,9 @@ private val AccessAction.label: StringResource
         AccessAction.PRINT -> Res.string.access_action_print
         AccessAction.REVEAL_NAME -> Res.string.access_action_reveal_name
         AccessAction.ERASE_CONTACT -> Res.string.access_action_erase_contact
+        AccessAction.MEMBER_ADD -> Res.string.access_action_member_add
+        AccessAction.MEMBER_UPDATE -> Res.string.access_action_member_update
+        AccessAction.MEMBER_REMOVE -> Res.string.access_action_member_remove
     }
 
 /** How many lines are drawn. ponytail: the newest ones only; add paging if admins need to scroll further back. */
@@ -34,7 +37,7 @@ private const val SHOWN_ENTRIES = 200
 
 /**
  * The clinic's access log (R-22) for its administrator, at the end of "Equipo": who opened or changed which
- * patient, and when. Loaded only when asked for, and warns when the server found the log altered.
+ * patient or team member, and when. Loaded only when asked for, and warns when the server found the log altered.
  */
 @Composable
 internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionExpired: () -> Unit) {
@@ -81,7 +84,7 @@ internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionEx
                                 if (i > 0) HorizontalDivider(color = colors.outlineVariant)
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                                     Text(
-                                        "${stringResource(entry.action.label)} · ${entry.document}",
+                                        "${stringResource(entry.action.label)} · ${entry.member ?: entry.document}",
                                         style = MaterialTheme.typography.bodyLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,

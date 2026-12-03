@@ -5,7 +5,11 @@ import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.audit.verifyAccessLog
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.Credentials
+import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.Member
+import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
@@ -81,5 +85,52 @@ class AccessLogTest {
         assertTrue(verifyAccessLog(db))
         transaction(db) { exec("DELETE FROM access_log WHERE id = 2") }
         assertFalse(verifyAccessLog(db))
+    }
+
+    @Test
+    fun aSaveThatChangesNothingIsNotLogged() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val doc = signUp("doc@clinica.com")
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        val url = "/clinics/${clinic.id}/patients/1700000001"
+        val ana = doc.post("/clinics/${clinic.id}/patients") {
+            contentType(ContentType.Application.Json)
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE))
+        }.body<PatientSummary>()
+        suspend fun updates() = doc.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.count { it.action == AccessAction.UPDATE }
+
+        assertEquals(HttpStatusCode.OK, doc.put(url) { contentType(ContentType.Application.Json); setBody(ana) }.status)
+        assertEquals(0, updates())
+        doc.put(url) { contentType(ContentType.Application.Json); setBody(ana.copy(phone = "0991234567")) }
+        assertEquals(1, updates())
+        doc.put(url) { contentType(ContentType.Application.Json); setBody(ana.copy(phone = "0991234567", allergies = "Penicilina")) }
+        assertEquals(2, updates()) // a clinical change alone counts too
+    }
+
+    @Test
+    fun teamChangesAreLoggedWithWhoAndWhom() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val doc = signUp("doc@clinica.com")
+        val clinic = doc.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        val branch = clinic.branches.single().id
+        val nurse = Member("ana@clinica.com", Role.WORKER, branch, staffType = StaffType.RECEPCION)
+        val members = "/clinics/${clinic.id}/members"
+        val before = System.currentTimeMillis()
+        doc.post(members) { contentType(ContentType.Application.Json); setBody(nurse) }
+        doc.put("$members/ana@clinica.com") { contentType(ContentType.Application.Json); setBody(nurse) } // nothing changes
+        doc.put("$members/ana@clinica.com") { contentType(ContentType.Application.Json); setBody(nurse.copy(staffType = StaffType.ENFERMERIA)) }
+        doc.delete("$members/ana@clinica.com")
+
+        val log = doc.get("/clinics/${clinic.id}/access-log").body<AccessLog>()
+        assertTrue(log.intact)
+        assertEquals(listOf(AccessAction.MEMBER_REMOVE, AccessAction.MEMBER_UPDATE, AccessAction.MEMBER_ADD), log.entries.map { it.action })
+        assertTrue(log.entries.all { it.email == "doc@clinica.com" && it.member == "ana@clinica.com" && it.document == "" && it.at >= before })
+        transaction(db) { exec("UPDATE access_log SET member = 'otro@clinica.com' WHERE action = 'MEMBER_UPDATE'") }
+        assertFalse(verifyAccessLog(db)) // the member is part of the hash
     }
 }

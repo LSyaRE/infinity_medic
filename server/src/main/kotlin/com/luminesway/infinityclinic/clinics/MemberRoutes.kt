@@ -3,6 +3,8 @@ package com.luminesway.infinityclinic.clinics
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Members
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.auth.normalizeEmail
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -22,7 +24,11 @@ import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
-/** A clinic's team: heads and workers by branch. Permissions are checked by the routes, with Clinic.canManage. */
+/**
+ * A clinic's team: heads and workers by branch. Permissions are checked by the routes, with Clinic.canManage.
+ * Every change is logged with who made it ([by]) in the access log, as a MEMBER_ action ([AccessAction]): a role or
+ * staff type decides who sees clinical records (R-21, R-22).
+ */
 class MemberService(private val db: Database) {
 
     /** The clinic's members, by branch then by when they were added. */
@@ -36,7 +42,7 @@ class MemberService(private val db: Database) {
     }
 
     /** False if that e-mail is already in the clinic (one place per person and clinic). Someone removed comes back. */
-    fun add(clinicId: Long, m: Member): Boolean = transaction(db) {
+    fun add(clinicId: Long, m: Member, by: String): Boolean = transaction(db) {
         val inserted = Members.insertIgnore {
             it[Members.clinicId] = clinicId
             it[email] = m.email
@@ -45,31 +51,41 @@ class MemberService(private val db: Database) {
             it[staffType] = m.staffType.name
             it[createdAt] = System.currentTimeMillis()
         }.insertedCount == 1
-        inserted || Members.update({ (Members.clinicId eq clinicId) and (Members.email eq m.email) and Members.deletedAt.isNotNull() }) {
+        (inserted || Members.update({ (Members.clinicId eq clinicId) and (Members.email eq m.email) and Members.deletedAt.isNotNull() }) {
             it[role] = m.role.name
             it[branchId] = m.branchId
             it[staffType] = m.staffType.name
             it[createdAt] = System.currentTimeMillis()
             it[deletedAt] = null
-        } == 1
+        } == 1).also { if (it) logAccess(by, clinicId, "", AccessAction.MEMBER_ADD, member = m.email) }
     }
 
-    /** Changes a live member's role, branch and staff type (R-21); the e-mail stays. False if there is no such member. */
-    fun update(clinicId: Long, m: Member): Boolean = transaction(db) {
-        Members.update({ (Members.clinicId eq clinicId) and (Members.email eq m.email) and Members.deletedAt.isNull() }) {
+    /**
+     * Changes a live member's role, branch and staff type (R-21); the e-mail stays. False if there is no such member.
+     * Logged as MEMBER_UPDATE only if one of them changed, as a patient save that changes nothing isn't logged either.
+     */
+    fun update(clinicId: Long, m: Member, by: String): Boolean = transaction(db) {
+        val where = { (Members.clinicId eq clinicId) and (Members.email eq m.email) and Members.deletedAt.isNull() }
+        val row = Members.selectAll().where(where).singleOrNull() ?: return@transaction false
+        if (listOf(row[Members.role], row[Members.branchId], row[Members.staffType]) == listOf(m.role.name, m.branchId, m.staffType.name)) {
+            return@transaction true
+        }
+        Members.update(where) {
             it[role] = m.role.name
             it[branchId] = m.branchId
             it[staffType] = m.staffType.name
-        } == 1
+        }
+        logAccess(by, clinicId, "", AccessAction.MEMBER_UPDATE, member = m.email)
+        true
     }
 
     fun find(clinicId: Long, email: String): Member? = list(clinicId).firstOrNull { it.email == email }
 
     /** Soft: they lose access at once; the row stays (see [Members.deletedAt]). */
-    fun remove(clinicId: Long, email: String): Boolean = transaction(db) {
-        Members.update({ (Members.clinicId eq clinicId) and (Members.email eq email) and Members.deletedAt.isNull() }) {
+    fun remove(clinicId: Long, email: String, by: String): Boolean = transaction(db) {
+        (Members.update({ (Members.clinicId eq clinicId) and (Members.email eq email) and Members.deletedAt.isNull() }) {
             it[deletedAt] = System.currentTimeMillis()
-        } == 1
+        } == 1).also { if (it) logAccess(by, clinicId, "", AccessAction.MEMBER_REMOVE, member = email) }
     }
 
     private fun toMember(r: ResultRow, registered: Boolean, name: String? = null, title: String? = null) = Member(
@@ -104,7 +120,7 @@ fun Route.memberRoutes(service: MemberService, clinics: ClinicService, access: (
             when {
                 MemberError.NOT_ALLOWED in errors -> call.respond(HttpStatusCode.Forbidden, listOf(MemberError.NOT_ALLOWED.name))
                 errors.isNotEmpty() -> call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-                !service.add(clinic.id, member) -> call.respond(HttpStatusCode.Conflict, listOf(MemberError.ALREADY_MEMBER.name))
+                !service.add(clinic.id, member, call.owner) -> call.respond(HttpStatusCode.Conflict, listOf(MemberError.ALREADY_MEMBER.name))
                 else -> call.respond(HttpStatusCode.Created, service.find(clinic.id, member.email)!!)
             }
         }
@@ -118,7 +134,7 @@ fun Route.memberRoutes(service: MemberService, clinics: ClinicService, access: (
             if (MemberError.NOT_ALLOWED in member.validate(clinic)) {
                 return@put call.respond(HttpStatusCode.Forbidden, listOf(MemberError.NOT_ALLOWED.name))
             }
-            service.update(clinic.id, member)
+            service.update(clinic.id, member, call.owner)
             call.respond(service.find(clinic.id, email)!!)
         }
         delete("/{email}") {
@@ -127,7 +143,7 @@ fun Route.memberRoutes(service: MemberService, clinics: ClinicService, access: (
             // Someone the caller can't manage answers 404 too, so a head can't probe other branches.
             val target = service.find(clinic.id, email)?.takeIf { clinic.canManage(it.role, it.branchId) }
                 ?: return@delete call.respond(HttpStatusCode.NotFound)
-            service.remove(clinic.id, email)
+            service.remove(clinic.id, email, call.owner)
             call.respond(target)
         }
     }

@@ -135,11 +135,15 @@ class ExportService(private val db: Database) {
     }
 
     /**
-     * The newest write to the clinic's data: every patient and consultation write is in the access log (R-22), team
-     * changes carry their own dates, and editing the clinic or its branches clears [Clinics.exportedAt] instead.
+     * The newest write to the clinic's data: every patient and consultation write and every team change is in the
+     * access log (R-22; team members' own dates cover additions and removals from before that), and editing the
+     * clinic or its branches clears [Clinics.exportedAt] instead.
      */
     private fun lastChange(id: Long): Long {
-        val writes = listOf(AccessAction.CREATE, AccessAction.UPDATE, AccessAction.DELETE, AccessAction.RESTORE).map { it.name }
+        val writes = listOf(
+            AccessAction.CREATE, AccessAction.UPDATE, AccessAction.DELETE, AccessAction.RESTORE,
+            AccessAction.MEMBER_ADD, AccessAction.MEMBER_UPDATE, AccessAction.MEMBER_REMOVE,
+        ).map { it.name }
         val logged = AccessLogTable.selectAll().where { (AccessLogTable.clinicId eq id) and (AccessLogTable.action inList writes) }
             .map { it[AccessLogTable.at] }
         val team = Members.selectAll().where { Members.clinicId eq id }.flatMap { listOfNotNull(it[Members.createdAt], it[Members.deletedAt]) }

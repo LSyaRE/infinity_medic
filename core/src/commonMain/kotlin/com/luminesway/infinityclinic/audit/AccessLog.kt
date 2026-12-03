@@ -2,15 +2,29 @@ package com.luminesway.infinityclinic.audit
 
 import kotlinx.serialization.Serializable
 
-/** What someone did with a patient's record (R-22). ERASE_CONTACT: a data erasure request (R-32). */
-enum class AccessAction { READ, CREATE, UPDATE, DELETE, RESTORE, EXPORT, PRINT, REVEAL_NAME, ERASE_CONTACT }
+/**
+ * What someone did with a patient's record (R-22). ERASE_CONTACT: a data erasure request (R-32).
+ * The MEMBER_ ones are team changes (adding, editing or removing someone, see [AccessEntry.member]): R-22 asks only
+ * for access to records, but a role or staff type decides who sees them (R-21), so they go in the same chained log.
+ */
+enum class AccessAction {
+    READ, CREATE, UPDATE, DELETE, RESTORE, EXPORT, PRINT, REVEAL_NAME, ERASE_CONTACT, MEMBER_ADD, MEMBER_UPDATE, MEMBER_REMOVE,
+}
 
 /**
  * One line of the access log (R-22): who ([email]) did [action] on which patient ([document]) of [clinicId], and
- * when ([at], epoch millis).
+ * when ([at], epoch millis). [document] is empty for clinic-wide lines (a whole export, the clinic's termination) and
+ * team changes; for these [member] is the e-mail of the team member who was added, edited or removed.
  */
 @Serializable
-data class AccessEntry(val at: Long, val email: String, val clinicId: Long, val document: String, val action: AccessAction)
+data class AccessEntry(
+    val at: Long,
+    val email: String,
+    val clinicId: Long,
+    val document: String,
+    val action: AccessAction,
+    val member: String? = null,
+)
 
 /** A clinic's access log, newest first. [intact] is false when any stored line was altered or removed (R-22). */
 @Serializable
