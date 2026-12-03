@@ -61,8 +61,8 @@ archivos.
 | 2 | T03, T07, T11, T19 |
 | 3 | T06, T21, T15, S01 |
 | 4 | T16, T17, S02 |
-| 5 | T04, T23, T24, T25, S05 |
-| 6 | T05, T22 |
+| 5 | T04, T23, T24 |
+| 6 | T05, T22, T25, S05 |
 | 7 | T14, S03 |
 
 ## Tareas
@@ -72,7 +72,7 @@ archivos.
 | [T01](T01-purga-cuentas.md) | La purga de cuentas cerradas no borra datos clínicos | R-31 | **P0 (incumple)** | — | ✅ |
 | [T02](T02-nombres-separados.md) | Apellidos y nombres en campos separados | R-01 | P0 | — | ✅ |
 | [T03](T03-tipo-documento.md) | Tipo de documento, validar la cédula y HC única | R-02, R-03 | P0 | T02 | ✅ |
-| [T04](T04-representante-legal.md) | Representante legal de menores e incapaces | R-06 | P0 | T06 | ⬜ |
+| [T04](T04-representante-legal.md) | Representante legal de menores e incapaces | R-06 | P0 | T06 | ✅ |
 | [T05](T05-enfermedad-catastrofica.md) | Enfermedad catastrófica: la cédula en lugar del nombre | R-08 | P1 | T04, T17 | ⬜ |
 | [T06](T06-separar-datos-clinicos.md) | Separar identificación de datos clínicos | R-14 | P1 | T03 | ✅ |
 | [T07](T07-tipo-de-personal.md) | Permisos por tipo de personal | R-21 | P0 | — | ✅ |
@@ -91,12 +91,12 @@ archivos.
 | [T20](T20-catalogo-cie10.md) | Catálogo CIE‑10 2018 | R-13 | P1 | — | ✅ |
 | [T21](T21-consulta-ui.md) | Pantalla de consultas | R-10 a R-12 | P0 | T19, T07 | ✅ |
 | [T22](T22-consentimientos.md) | Consentimiento informado (formulario 024) | R-15 | P2 | T04, T21 | ⬜ |
-| [T23](T23-receta.md) | Receta (solo las partes verificadas) | R-43 | P2 | T21, T07, T18, T17 | ⬜ |
-| [T24](T24-certificado-reposo.md) | Certificado de reposo para el IESS | R-44 | P2 | T21, T17, T26 | ⬜ |
-| [T25](T25-firma-electronica.md) | Firma electrónica de PDF (PAdES) | R-45 | P2 | T17 | ⬜ |
+| [T23](T23-receta.md) | Receta (solo las partes verificadas) | R-43 | P2 | T21, T07, T18, T17 | ✅ |
+| [T24](T24-certificado-reposo.md) | Certificado de reposo para el IESS | R-44 | P2 | T21, T17, T26 | ✅ |
+| [T25](T25-firma-electronica.md) | Firma electrónica de PDF (PAdES) | R-45 | P2 | T17, T23, T24 | ⬜ |
 | [T26](T26-datos-sucursal.md) | Tipología, RUES y permiso ACESS de cada sucursal | R-50 | P2 | — | ✅ |
 | [S01](S01-sync-bajar-datos.md) | Sincronización: bajar lo creado en el servidor | — | — | — | ✅ |
 | [S02](S02-sync-clinicas-miembro.md) | Sincronización: clínicas donde la cuenta es miembro | — | — | S01 | ✅ |
 | [S03](S03-historial-versiones.md) | Ver el historial de versiones de un paciente | R-12 | P1 | T14 | ⬜ |
 | [S04](S04-puerto-configurable.md) | Puerto del servidor configurable | — | — | — | ✅ |
-| [S05](S05-sync-registros-clinicos.md) | Sincronizar consultas y documentos clínicos | R-12 | — | T19, S02 | ⬜ |
+| [S05](S05-sync-registros-clinicos.md) | Sincronizar consultas y documentos clínicos | R-12 | — | T19, S02, T23, T24 | ⬜ |
