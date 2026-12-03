@@ -70,7 +70,11 @@ private fun PatientHeader(patient: PatientSummary, onClose: () -> Unit, onDelete
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(patient.name, style = MaterialTheme.typography.headlineSmall)
+            Text(patient.fullName, style = MaterialTheme.typography.headlineSmall)
+            // R-01: a name from before surnames were separate, still whole in the first name.
+            if (patient.nameNeedsReview) {
+                Text(stringResource(Res.string.patient_name_needs_review), style = MaterialTheme.typography.bodyMedium, color = colors.error)
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 stringResource(Res.string.patient_meta, patient.document, patient.age),

@@ -241,6 +241,10 @@ private val SyncKind.label: StringResource get() = when (this) {
 
 private fun fieldLabel(field: String): StringResource = when (field) {
     "name" -> Res.string.sync_field_name
+    "firstSurname" -> Res.string.sync_field_first_surname
+    "secondSurname" -> Res.string.sync_field_second_surname
+    "firstName" -> Res.string.sync_field_first_name
+    "middleName" -> Res.string.sync_field_middle_name
     "phone" -> Res.string.sync_field_phone
     "title" -> Res.string.sync_field_title
     "acessRegistration" -> Res.string.sync_field_license

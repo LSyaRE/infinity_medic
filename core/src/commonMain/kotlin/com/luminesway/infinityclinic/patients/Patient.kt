@@ -12,13 +12,20 @@ enum class Sex { FEMALE, MALE }
 
 val BLOOD_TYPES = listOf("O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-")
 
+/** Longest surname or given name accepted, per field. */
+const val MAX_NAME_PART = 60
+
 /**
  * A patient as the server stores it and the apps show it. The ID document is the unique key within a clinic.
  * [branchId] is the branch that registered it (sent by the app); [branchName] is filled in by the server.
+ *
+ * R-01: surnames and given names go in separate fields, as on the cédula. [nameNeedsReview] marks patients from
+ * before that split: their old full name sits whole in [firstName] until someone fills in the surnames.
  */
 @Serializable
 data class PatientSummary(
-    val name: String,
+    val firstSurname: String,
+    val firstName: String,
     val document: String,
     val birthDate: LocalDate,
     val phone: String? = null,
@@ -36,7 +43,14 @@ data class PatientSummary(
     val branchName: String? = null,
     /** The clinic it belongs to, filled in by the server: in a shared list it may be another clinic of the owner. */
     val clinicId: Long = 0,
+    val secondSurname: String? = null,
+    val middleName: String? = null,
+    val nameNeedsReview: Boolean = false,
 ) {
+    /** "Torres Pérez Ana María": the cédula's order. What lists show and search looks in. */
+    val fullName: String
+        get() = listOfNotNull(firstSurname, secondSurname, firstName, middleName).filter { it.isNotBlank() }.joinToString(" ")
+
     /** Age today, always derived from the birth date so it never goes stale. */
     val age: Int get() = ageOn(today())
 
@@ -49,13 +63,20 @@ data class PatientSummary(
     }
 
     val initials: String
-        get() = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+        get() = listOf(firstName, firstSurname).filter { it.isNotBlank() }.joinToString("") { it.trim().first().uppercase() }
 
-    /** Trimmed, single-spaced name; blank optional fields become null. What gets stored. */
+    /**
+     * Trimmed, single-spaced names; blank optional fields become null. What gets stored.
+     * Once a first surname is filled in, the name counts as reviewed.
+     */
     fun cleaned(): PatientSummary {
         fun String?.orNull() = this?.trim()?.ifEmpty { null }
+        val surname = cleanName(firstSurname)
         return copy(
-            name = cleanName(name), document = document.trim(),
+            firstSurname = surname, secondSurname = secondSurname?.let(::cleanName).orNull(),
+            firstName = cleanName(firstName), middleName = middleName?.let(::cleanName).orNull(),
+            nameNeedsReview = nameNeedsReview && surname.isEmpty(),
+            document = document.trim(),
             phone = phone.orNull(), email = email.orNull(), address = address.orNull(),
             emergencyName = emergencyName.orNull(), emergencyRelation = emergencyRelation.orNull(),
             emergencyPhone = emergencyPhone.orNull(), bloodType = bloodType.orNull(),
@@ -70,13 +91,20 @@ fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 fun cleanName(name: String): String = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
 enum class PatientError {
-    NAME_REQUIRED, DOCUMENT_REQUIRED, DOCUMENT_TAKEN, BIRTH_DATE_REQUIRED, BIRTH_DATE_FUTURE,
+    FIRST_SURNAME_REQUIRED, FIRST_NAME_REQUIRED, NAME_TOO_LONG, DOCUMENT_REQUIRED, DOCUMENT_TAKEN, BIRTH_DATE_REQUIRED, BIRTH_DATE_FUTURE,
     SEX_REQUIRED, EMAIL_INVALID, BLOOD_TYPE_INVALID, BRANCH_REQUIRED,
 }
 
-/** Shared by the app (instant feedback, every problem at once) and the server (the real gate). */
+/**
+ * Shared by the app (instant feedback, every problem at once) and the server (the real gate).
+ * R-01: first surname and first name are required, each name part at most [MAX_NAME_PART] long. A patient whose
+ * name still [needs review][PatientSummary.nameNeedsReview] only needs [firstName], so it stays editable and syncable.
+ */
 fun validateNewPatient(
-    name: String,
+    firstSurname: String,
+    secondSurname: String,
+    firstName: String,
+    middleName: String,
     document: String,
     birthDate: LocalDate?,
     sex: Sex?,
@@ -86,8 +114,15 @@ fun validateNewPatient(
     bloodType: String? = null,
     branchId: Long? = null,
     branchIds: Set<Long> = emptySet(),
+    nameNeedsReview: Boolean = false,
 ): Set<PatientError> = buildSet {
-    if (cleanName(name).isEmpty()) add(PatientError.NAME_REQUIRED)
+    if (cleanName(firstName).isEmpty()) add(PatientError.FIRST_NAME_REQUIRED)
+    if (!nameNeedsReview) {
+        if (cleanName(firstSurname).isEmpty()) add(PatientError.FIRST_SURNAME_REQUIRED)
+        if (listOf(firstSurname, secondSurname, firstName, middleName).any { cleanName(it).length > MAX_NAME_PART }) {
+            add(PatientError.NAME_TOO_LONG)
+        }
+    }
     when {
         document.isBlank() -> add(PatientError.DOCUMENT_REQUIRED)
         document.trim() in existingDocuments -> add(PatientError.DOCUMENT_TAKEN)
@@ -104,4 +139,7 @@ fun validateNewPatient(
 }
 
 fun PatientSummary.validate(existingDocuments: Set<String>, today: LocalDate, branchIds: Set<Long> = emptySet()): Set<PatientError> =
-    validateNewPatient(name, document, birthDate, sex, email.orEmpty(), existingDocuments, today, bloodType, branchId, branchIds)
+    validateNewPatient(
+        firstSurname, secondSurname.orEmpty(), firstName, middleName.orEmpty(), document, birthDate, sex, email.orEmpty(),
+        existingDocuments, today, bloodType, branchId, branchIds, nameNeedsReview,
+    )

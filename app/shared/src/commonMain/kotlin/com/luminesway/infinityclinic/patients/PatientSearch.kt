@@ -48,10 +48,14 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 
-/** True when the query appears in the patient's name (accent/case-insensitive) or document. */
+/**
+ * True when every word of the query appears in the patient's [full name][PatientSummary.fullName]
+ * (accent/case-insensitive), so "ana torres" finds "Torres Pérez Ana María" (R-01), or the query is in the document.
+ */
 internal fun PatientSummary.matches(query: String): Boolean {
     val q = foldForSearch(query.trim())
-    return q.isEmpty() || foldForSearch(name).contains(q) || document.contains(q)
+    val name = foldForSearch(fullName)
+    return q.isEmpty() || q.split(Regex("\\s+")).all { it in name } || document.contains(q)
 }
 
 private const val SEARCH_KEY = "patient-search"
@@ -302,7 +306,7 @@ private fun OptionRow(option: SearchOption, highlighted: Boolean, onClick: () ->
         val content = if (highlighted) colors.onPrimaryContainer else colors.onSurface
         when (option) {
             is SearchOption.Patient -> Column(Modifier.weight(1f)) {
-                Text(option.patient.name, style = MaterialTheme.typography.bodyLarge, color = content)
+                Text(option.patient.fullName, style = MaterialTheme.typography.bodyLarge, color = content)
                 Text(
                     stringResource(Res.string.patient_meta, option.patient.document, option.patient.age),
                     style = MaterialTheme.typography.bodySmall,

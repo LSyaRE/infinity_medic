@@ -207,7 +207,7 @@ fun MainScreen(
                     if (selectedPatient?.document == target.document) selectedPatient = null
                     snackbar.currentSnackbarData?.dismiss()
                     val undo = snackbar.showSnackbar(
-                        getString(Res.string.patient_deleted, target.name),
+                        getString(Res.string.patient_deleted, target.fullName),
                         actionLabel = getString(Res.string.action_undo),
                         withDismissAction = true,
                     )
@@ -452,7 +452,7 @@ fun MainScreen(
         }
         patientToDelete?.let { target ->
             ConfirmDialog(
-                title = stringResource(Res.string.patient_delete_title, target.name),
+                title = stringResource(Res.string.patient_delete_title, target.fullName),
                 body = stringResource(Res.string.patient_delete_body),
                 confirmLabel = stringResource(Res.string.action_delete),
                 onDismiss = { patientToDelete = null },
@@ -497,7 +497,7 @@ fun MainScreen(
                                 lastBranchId = result.value.branchId
                                 newPatientName = null
                                 selectedPatient = result.value
-                                notify(getString(Res.string.new_patient_saved, result.value.name))
+                                notify(getString(Res.string.new_patient_saved, result.value.fullName))
                             }
                             ApiResult.Conflict -> notify(getString(Res.string.new_patient_document_taken))
                             // ponytail: the typed form is lost here; keep it across re-login if expiries become common.

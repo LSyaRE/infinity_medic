@@ -45,9 +45,9 @@ class SyncTest {
         val clinic = clinics.save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
         val branch = clinic.branches.single().id
         clinics.addMember(token, clinic.id, Member("ayudante@clinica.com", Role.WORKER, branch)).value()
-        val ana = PatientSummary(name = "Ana Torres", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branch)
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branch)
         patients.create(token, clinic.id, ana).value()
-        patients.create(token, clinic.id, ana.copy(name = "Luis Pérez", document = "1700000002")).value()
+        patients.create(token, clinic.id, ana.copy(firstSurname = "Pérez", firstName = "Luis", document = "1700000002")).value()
 
         // The account exists on the server once connected: a wrong password then is refused.
         val remoteToken = connectRemote(there, email, "secreto123")
@@ -63,26 +63,26 @@ class SyncTest {
         assertEquals("Dra. Ana", AuthApi(server = { there }).profile(remoteToken).value().name)
         assertEquals(listOf("ayudante@clinica.com"), rClinics.members(remoteToken, rClinic.id).value().map { it.email })
         val uploaded = rPatients.list(remoteToken, rClinic.id).value()
-        assertEquals(setOf("Ana Torres", "Luis Pérez"), uploaded.map { it.name }.toSet())
+        assertEquals(setOf("Torres Ana", "Pérez Luis"), uploaded.map { it.fullName }.toSet())
         assertEquals(setOf(rClinic.branches.single().id), uploaded.map { it.branchId }.toSet()) // the server's branch id
         assertEquals(state, sync(state).copy(lastSync = state.lastSync)) // nothing new: nothing changes
 
-        // Allergies changed here, phone there: both kept on both sides. The name changed on both: a conflict.
-        patients.update(token, clinic.id, ana.copy(allergies = "Penicilina", name = "Ana M. Torres")).value()
-        rPatients.update(remoteToken, rClinic.id, ana.copy(phone = "0991234567", name = "Ana María Torres")).value()
+        // Allergies changed here, phone there: both kept on both sides. The middle name changed on both: a conflict.
+        patients.update(token, clinic.id, ana.copy(allergies = "Penicilina", middleName = "M.")).value()
+        rPatients.update(remoteToken, rClinic.id, ana.copy(phone = "0991234567", middleName = "María")).value()
         patients.delete(token, clinic.id, "1700000002").value()
         state = sync(state)
         val conflict = state.conflicts.single()
-        assertEquals(listOf("name"), conflict.fields.map { it.field })
+        assertEquals(listOf("middleName"), conflict.fields.map { it.field })
         assertNull(rPatients.list(remoteToken, rClinic.id).value().firstOrNull { it.document == "1700000002" }) // deleted here, deleted there
 
         val engine = SyncEngine(there, token, remoteToken, state, localUrl = { here })
-        engine.resolve(conflict, mapOf("name" to false))
+        engine.resolve(conflict, mapOf("middleName" to false))
         state = engine.state
         assertTrue(state.conflicts.isEmpty())
         for ((api, t, id) in listOf(Triple(patients, token, clinic.id), Triple(rPatients, remoteToken, rClinic.id))) {
             val p = api.list(t, id).value().single()
-            assertEquals("Ana María Torres", p.name)
+            assertEquals("Torres Ana María", p.fullName)
             assertEquals("Penicilina", p.allergies)
             assertEquals("0991234567", p.phone)
         }

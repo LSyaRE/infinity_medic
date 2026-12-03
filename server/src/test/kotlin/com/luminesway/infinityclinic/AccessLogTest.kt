@@ -40,13 +40,13 @@ class AccessLogTest {
         application { module(db) }
         val doc = signUp("doc@clinica.com")
         val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
-        val ana = PatientSummary(name = "Ana Torres", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
         doc.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
         doc.get("/clinics/${clinic.id}/patients") // the list is not a read of a record
 
         val opened = doc.get("/clinics/${clinic.id}/patients/1700000001")
         assertEquals(HttpStatusCode.OK, opened.status)
-        assertEquals("Ana Torres", opened.body<PatientSummary>().name)
+        assertEquals("Torres Ana", opened.body<PatientSummary>().fullName)
         assertEquals(HttpStatusCode.NotFound, doc.get("/clinics/${clinic.id}/patients/nadie").status)
         doc.delete("/clinics/${clinic.id}/patients/1700000001")
         doc.post("/clinics/${clinic.id}/patients/1700000001/restore")
@@ -75,7 +75,7 @@ class AccessLogTest {
         val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
         doc.post("/clinics/${clinic.id}/patients") {
             contentType(ContentType.Application.Json)
-            setBody(PatientSummary(name = "Ana Torres", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE))
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE))
         }
         repeat(2) { doc.get("/clinics/${clinic.id}/patients/1700000001") }
         assertTrue(verifyAccessLog(db))

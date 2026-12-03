@@ -97,7 +97,12 @@ object Members : Table("members") {
 object Patients : Table("patients") {
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
-    val name = varchar("name", 200)
+    // R-01: names as on the cédula. 200, not MAX_NAME_PART: first_name holds whole names from before the split.
+    val firstSurname = varchar("first_surname", 200)
+    val secondSurname = varchar("second_surname", 200).nullable()
+    val firstName = varchar("first_name", 200)
+    val middleName = varchar("middle_name", 200).nullable()
+    val nameNeedsReview = bool("name_needs_review").default(false)
     val birthDate = varchar("birth_date", 10) // ISO yyyy-mm-dd: sorts and compares correctly as text
     val sex = varchar("sex", 8).nullable()
     val phone = varchar("phone", 40).nullable()
@@ -203,7 +208,15 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         addMissing(
             "patients",
             "branch_id" to "BIGINT NULL REFERENCES branches(id)", "deleted_at" to "BIGINT NULL", "version" to "INT NOT NULL DEFAULT 1",
+            "first_surname" to "VARCHAR(200) NOT NULL DEFAULT ''", "second_surname" to "VARCHAR(200) NULL",
+            "first_name" to "VARCHAR(200) NOT NULL DEFAULT ''", "middle_name" to "VARCHAR(200) NULL",
+            "name_needs_review" to "BOOLEAN NOT NULL DEFAULT 0",
         )
+        // R-01: the old single name goes whole into first_name, flagged for review. Never guess where to split it.
+        if ("name" in columnsOf("patients")) {
+            exec("UPDATE patients SET first_name = COALESCE(name, ''), name_needs_review = 1")
+            exec("ALTER TABLE patients DROP COLUMN name")
+        }
         addMissing("members", "deleted_at" to "BIGINT NULL")
         addMissing(
             "users",

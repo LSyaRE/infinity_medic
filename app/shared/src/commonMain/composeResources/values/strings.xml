@@ -70,7 +70,12 @@
     <string name="pagination_go_to">Ir a la página</string>
     <string name="dashboard_empty_title">Aún no has seleccionado un paciente</string>
     <string name="dashboard_empty_body">Búscalo arriba o elígelo en «Pacientes» para ver sus datos, historia clínica y más.</string>
-    <string name="new_patient_name">Nombre completo *</string>
+    <string name="new_patient_first_surname">Primer apellido *</string>
+    <string name="new_patient_second_surname">Segundo apellido</string>
+    <string name="new_patient_first_name">Primer nombre *</string>
+    <string name="new_patient_middle_name">Segundo nombre</string>
+    <string name="new_patient_name_too_long">Máximo 60 caracteres.</string>
+    <string name="patient_name_needs_review">Nombre por revisar: separa apellidos y nombres como en la cédula.</string>
     <string name="new_patient_document">Documento de identidad *</string>
     <string name="new_patient_birth_date">Fecha de nacimiento *</string>
     <string name="new_patient_phone">Teléfono</string>
@@ -330,6 +335,10 @@
     <string name="sync_kind_branch">La sucursal</string>
     <string name="sync_kind_patient">El paciente</string>
     <string name="sync_field_name">Nombre</string>
+    <string name="sync_field_first_surname">Primer apellido</string>
+    <string name="sync_field_second_surname">Segundo apellido</string>
+    <string name="sync_field_first_name">Primer nombre</string>
+    <string name="sync_field_middle_name">Segundo nombre</string>
     <string name="sync_field_phone">Teléfono</string>
     <string name="sync_field_title">Cargo</string>
     <string name="sync_field_license">Registro ACESS</string>

@@ -4,6 +4,8 @@ import com.luminesway.infinityclinic.patients.PatientError.*
 import com.luminesway.infinityclinic.patients.step
 import com.luminesway.infinityclinic.patients.NewPatientStep
 import com.luminesway.infinityclinic.patients.Sex
+import com.luminesway.infinityclinic.patients.MAX_NAME_PART
+import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.cleanName
 import com.luminesway.infinityclinic.patients.validateNewPatient
 import kotlinx.datetime.LocalDate
@@ -14,9 +16,10 @@ class NewPatientTest {
     private val today = LocalDate(2026, 12, 2)
     private val existing = setOf("0912345601")
 
-    private fun errors(name: String = "Ana Torres", document: String = "1700000001",
-                       birth: LocalDate? = LocalDate(1990, 1, 1), sex: Sex? = Sex.FEMALE, email: String = "") =
-        validateNewPatient(name, document, birth, sex, email, existing, today)
+    private fun errors(surname: String = "Torres", name: String = "Ana", document: String = "1700000001",
+                       birth: LocalDate? = LocalDate(1990, 1, 1), sex: Sex? = Sex.FEMALE, email: String = "",
+                       middle: String = "", review: Boolean = false) =
+        validateNewPatient(surname, "", name, middle, document, birth, sex, email, existing, today, nameNeedsReview = review)
 
     @Test
     fun validFormHasNoErrors() {
@@ -27,7 +30,10 @@ class NewPatientTest {
 
     @Test
     fun reportsEveryProblemAtOnce() {
-        assertEquals(setOf(NAME_REQUIRED, DOCUMENT_REQUIRED, BIRTH_DATE_REQUIRED), errors(name = "  ", document = "", birth = null))
+        assertEquals(
+            setOf(FIRST_SURNAME_REQUIRED, FIRST_NAME_REQUIRED, DOCUMENT_REQUIRED, BIRTH_DATE_REQUIRED),
+            errors(surname = "", name = "  ", document = "", birth = null),
+        )
         assertEquals(setOf(SEX_REQUIRED), errors(sex = null))
         assertEquals(setOf(DOCUMENT_TAKEN), errors(document = " 0912345601 "))
         assertEquals(setOf(BIRTH_DATE_FUTURE), errors(birth = LocalDate(2026, 12, 3)))
@@ -37,9 +43,29 @@ class NewPatientTest {
     @Test
     fun onlyIdentificationBlocksTheFirstStep() {
         // An empty form only stops step 1; contact, emergency and health are optional.
-        val all = errors(name = "", document = "", birth = null, sex = null)
+        val all = errors(surname = "", name = "", document = "", birth = null, sex = null)
         assertEquals(setOf(NewPatientStep.IDENTITY), all.map { it.step }.toSet())
         assertEquals(NewPatientStep.CONTACT, errors(email = "x").single().step)
+    }
+
+    @Test
+    fun namePartsHaveAMaximumAndOldNamesOnlyNeedTheFirstName() {
+        assertEquals(emptySet(), errors(middle = "M".repeat(MAX_NAME_PART)))
+        assertEquals(setOf(NAME_TOO_LONG), errors(middle = "M".repeat(MAX_NAME_PART + 1)))
+        // R-01: a name from before the split is kept whole in the first name, without a surname, until reviewed.
+        assertEquals(emptySet(), errors(surname = "", name = "Ana Torres Pérez", review = true))
+        assertEquals(setOf(FIRST_NAME_REQUIRED), errors(surname = "", name = "", review = true))
+    }
+
+    @Test
+    fun fullNameFollowsTheCedulaAndFillingTheSurnameClearsTheReview() {
+        val p = PatientSummary(" torres ", "Ana", "1", LocalDate(1990, 1, 1), secondSurname = " ", middleName = "María", nameNeedsReview = true)
+        val cleaned = p.cleaned()
+        assertEquals("torres Ana María", cleaned.fullName)
+        assertEquals(null, cleaned.secondSurname)
+        assertEquals(false, cleaned.nameNeedsReview)
+        assertEquals("AT", cleaned.initials)
+        assertEquals(true, p.copy(firstSurname = "").cleaned().nameNeedsReview)
     }
 
     @Test

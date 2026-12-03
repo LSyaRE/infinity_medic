@@ -25,6 +25,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
@@ -61,7 +62,7 @@ class PatientService(private val db: Database) {
         val created = Patients.insertIgnore {
             it[Patients.clinicId] = clinicId
             it[document] = p.document
-            it[name] = p.name
+            it.setNames(p)
             it[birthDate] = p.birthDate.toString()
             it[sex] = p.sex?.name
             it[phone] = p.phone
@@ -99,7 +100,7 @@ class PatientService(private val db: Database) {
             it[replacedAt] = System.currentTimeMillis()
         }
         Patients.update(where) {
-            it[name] = p.name
+            it.setNames(p)
             it[birthDate] = p.birthDate.toString()
             it[sex] = p.sex?.name
             it[phone] = p.phone
@@ -145,8 +146,20 @@ class PatientService(private val db: Database) {
             }
             .singleOrNull()?.let(::toPatient)
 
+    private fun UpdateBuilder<*>.setNames(p: PatientSummary) {
+        this[Patients.firstSurname] = p.firstSurname
+        this[Patients.secondSurname] = p.secondSurname
+        this[Patients.firstName] = p.firstName
+        this[Patients.middleName] = p.middleName
+        this[Patients.nameNeedsReview] = p.nameNeedsReview
+    }
+
     private fun toPatient(r: ResultRow) = PatientSummary(
-        name = r[Patients.name],
+        firstSurname = r[Patients.firstSurname],
+        secondSurname = r[Patients.secondSurname],
+        firstName = r[Patients.firstName],
+        middleName = r[Patients.middleName],
+        nameNeedsReview = r[Patients.nameNeedsReview],
         document = r[Patients.document],
         birthDate = LocalDate.parse(r[Patients.birthDate]),
         sex = r[Patients.sex]?.let(Sex::valueOf),
