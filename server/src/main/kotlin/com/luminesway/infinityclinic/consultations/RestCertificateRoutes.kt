@@ -40,6 +40,7 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
@@ -84,12 +85,10 @@ class RestCertificateService(private val db: Database) {
             ?.get(Branches.typology)?.let { Typology.valueOf(it) }
         // R-11: the limit uses the specialty in the copy stored with the certificate.
         val issuer = c.issuer.orProfileOf(by, syncedAt != null)
-        // R-44: rest starts between the day of the visit and the day it is issued, both in Ecuador's time.
         val created = syncedAt ?: System.currentTimeMillis()
-        val errors = c.validate(
-            clinic.myStaffType, issuer.specialty, typology, consultation.diagnoses,
-            attendedOn = ecuadorDay(consultation.attendedAt ?: consultation.createdAt), issuedOn = ecuadorDay(created),
-        )
+        val errors = validateInEcuador(consultation.attendedAt ?: consultation.createdAt, created) { attendedOn, issuedOn ->
+            c.validate(clinic.myStaffType, issuer.specialty, typology, consultation.diagnoses, attendedOn, issuedOn)
+        }
         if (errors.isNotEmpty()) return@transaction Outcome.Invalid(errors)
         c.replacesId?.let { original ->
             RestCertificates.selectAll()
@@ -223,8 +222,29 @@ internal fun toRestCertificates(rows: List<ResultRow>): List<RestCertificate> {
     }
 }
 
-private fun ecuadorDay(epochMillis: Long): LocalDate =
-    java.time.Instant.ofEpochMilli(epochMillis).atZone(PDF_ZONE).toLocalDate().toKotlinLocalDate()
+/** Ecuador's two time zones: the mainland ([PDF_ZONE], UTC-5) and Galápagos (UTC-6). */
+private val ECUADOR_ZONES = listOf(PDF_ZONE, ZoneId.of("Pacific/Galapagos"))
+
+/**
+ * R-44, R-11: [validate] (the core check, given the day of the visit and the day of issue) passes if it passes with
+ * both days taken in either of [ECUADOR_ZONES]; otherwise the mainland's errors. [attendedAt] and [issuedAt] are epoch
+ * millis.
+ *
+ * The app checks the days in the device's zone. Near midnight a device in Galápagos is still on the day before the
+ * mainland, so checking only in mainland time would reject a start date (or a visit day) the app allowed, the
+ * same evening the patient was seen. Accepting either Ecuador zone keeps app and server in agreement without
+ * loosening the rule further: no start before the visit nor after the day of issue in any Ecuador time. A device
+ * set to a zone outside Ecuador can still disagree; the rule is Ecuador's.
+ */
+internal fun validateInEcuador(
+    attendedAt: Long,
+    issuedAt: Long,
+    validate: (attendedOn: LocalDate, issuedOn: LocalDate) -> Set<RestCertificateError>,
+): Set<RestCertificateError> {
+    fun day(millis: Long, zone: ZoneId) = java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalDate().toKotlinLocalDate()
+    val results = ECUADOR_ZONES.map { validate(day(attendedAt, it), day(issuedAt, it)) }
+    return results.firstOrNull { it.isEmpty() } ?: results.first()
+}
 
 private fun day(d: LocalDate): String = d.toJavaLocalDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
 
