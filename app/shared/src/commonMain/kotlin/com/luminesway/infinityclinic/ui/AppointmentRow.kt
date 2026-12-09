@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.ui
 
 import androidx.compose.foundation.clickable
+import com.luminesway.infinityclinic.patients.display
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +53,7 @@ internal fun LocalDateTime.hhmm(): String = time.toString().take(5)
  * Cancelled and missed appointments are struck through and dimmed, but stay readable.
  *
  * @param showProfessional false where the professional is already known (their own agenda filtered to them).
+ * @param showDate true where rows of different days share one list (a patient's appointments), so each shows its date.
  * @param actions what can be done with it now, in an [OverflowMenu]; nothing is drawn when empty.
  * @param onClick runs when the row is pressed; null makes the row inert.
  */
@@ -60,6 +62,7 @@ fun AppointmentRow(
     appointment: Appointment,
     modifier: Modifier = Modifier,
     showProfessional: Boolean = true,
+    showDate: Boolean = false,
     actions: List<MenuAction> = emptyList(),
     onClick: (() -> Unit)? = null,
 ) {
@@ -72,7 +75,7 @@ fun AppointmentRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            "${appointment.start.hhmm()}–${appointment.end.hhmm()}",
+            (if (showDate) "${appointment.start.date.display()} · " else "") + "${appointment.start.hhmm()}–${appointment.end.hhmm()}",
             style = MaterialTheme.typography.labelLarge,
             color = if (gone) muted else MaterialTheme.colorScheme.onSurface,
         )

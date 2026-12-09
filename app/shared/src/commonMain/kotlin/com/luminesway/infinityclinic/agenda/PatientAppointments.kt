@@ -69,7 +69,7 @@ fun PatientAppointments(
                     Section(title) {
                         AppointmentItems(
                             items, token, clinic, me, snackbar, onChanged = { reload++ }, onOpenConsultation = onOpenConsultation,
-                            onReschedule = { rescheduling = it }, onSessionExpired = onSessionExpired,
+                            onReschedule = { rescheduling = it }, onSessionExpired = onSessionExpired, showDate = true,
                         )
                     }
                 }

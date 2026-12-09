@@ -87,6 +87,7 @@ internal fun AppointmentItems(
     onReschedule: (Appointment) -> Unit,
     onSessionExpired: () -> Unit,
     showProfessional: Boolean = true,
+    showDate: Boolean = false,
 ) {
     val api = remember { AgendaApi() }
     val scope = rememberCoroutineScope()
@@ -129,7 +130,7 @@ internal fun AppointmentItems(
                     .takeIf { (a.status == AppointmentStatus.SCHEDULED || a.status == AppointmentStatus.CONFIRMED) && clinic.mayMove(a, AppointmentStatus.SCHEDULED, me) },
                 MenuAction(Res.string.appointment_action_history) { showHistory(a) },
             )
-            AppointmentRow(a, showProfessional = showProfessional, actions = actions)
+            AppointmentRow(a, showProfessional = showProfessional, showDate = showDate, actions = actions)
         }
     }
     cancelling?.let { a -> CancelDialog(a, onConfirm = { move(a, StatusChange(AppointmentStatus.CANCELLED, it)) }, onDismiss = { cancelling = null }) }
