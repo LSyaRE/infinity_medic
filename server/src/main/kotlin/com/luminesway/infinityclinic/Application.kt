@@ -4,6 +4,8 @@ import com.luminesway.infinityclinic.agenda.AppointmentService
 import com.luminesway.infinityclinic.agenda.ScheduleService
 import com.luminesway.infinityclinic.agenda.appointmentRoutes
 import com.luminesway.infinityclinic.agenda.scheduleRoutes
+import com.luminesway.infinityclinic.medications.MedicationService
+import com.luminesway.infinityclinic.medications.medicationRoutes
 import com.luminesway.infinityclinic.audit.deriveAccessLogKey
 import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
@@ -222,6 +224,8 @@ fun Application.module(
                     // F8: the agenda is administrative (reception books), so outside clinical { } (R-21).
                     scheduleRoutes(ScheduleService(db))
                     appointmentRoutes(AppointmentService(db))
+                    // Medication catalog: administrative, outside clinical { } (R-21); prescribers and admin write.
+                    medicationRoutes(MedicationService(db))
                     // F10: counts only, no patient (R-21); workers get 403 and consultations reach the health chain only.
                     reportRoutes(ReportService(db))
                     clinical {
