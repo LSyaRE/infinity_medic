@@ -3,19 +3,38 @@ package com.luminesway.infinityclinic
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
+import io.ktor.server.metrics.micrometer.*
+import io.ktor.server.routing.*
+import io.micrometer.core.instrument.Metrics
+import io.micrometer.core.instrument.config.MeterFilter
+import io.micrometer.prometheusmetrics.PrometheusConfig
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import java.security.MessageDigest
 import io.ktor.server.plugins.*
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.event.Level
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private val IDENTIFYING_PARENTS = setOf("patients", "members")
 
-/** R-23, R-46: patient documents and member e-mails travel in the path; the log only ever sees `*`. */
-internal fun redactedPath(path: String): String {
+/**
+ * R-23, R-46: patient documents and member e-mails travel in the path; the log only ever sees `*`. Segments in
+ * [keep] stay as they are (route placeholders, see [metricRoute]).
+ */
+internal fun redactedPath(path: String, keep: Set<String> = emptySet()): String {
     val segments = path.split('/')
-    return segments.mapIndexed { i, segment -> if (i > 0 && segments[i - 1] in IDENTIFYING_PARENTS) "*" else segment }.joinToString("/")
+    return segments.mapIndexed { i, segment ->
+        if (i > 0 && segments[i - 1] in IDENTIFYING_PARENTS && segment !in keep) "*" else segment
+    }.joinToString("/")
 }
 
 /** Same type and stack trace, no message: messages of SQL and JSON errors carry patient data (R-23, R-46). */
@@ -55,3 +74,50 @@ fun Application.installObservability() {
         }
     }
 }
+
+/**
+ * Prometheus metrics at `GET /metrics`, for a scraper that sends `Authorization: Bearer <token>` (A12, R-23, R-46).
+ *
+ * Only whitelisted labels: route template, method and status. The route label also goes through [metricRoute], and
+ * calls that match no route share one `n/a` series, so neither a document nor an e-mail typed in a URL becomes a
+ * label. Domain code counts with Micrometer's global `Metrics`, a no-op where this isn't installed (the desktop).
+ *
+ * Reserved names: `login_failures_total`; `sync_import_lines_total` and `sync_import_broken_total` (A04), without
+ * labels or with `clinic` only.
+ */
+fun Application.installMetrics(token: String) {
+    val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+    registry.config().meterFilter(MeterFilter.replaceTagValues("route", { metricRoute(it) }))
+    install(MicrometerMetrics) {
+        this.registry = registry
+        distinctNotRegisteredRoutes = false
+    }
+    Metrics.addRegistry(registry)
+    monitor.subscribe(ApplicationStopped) { Metrics.removeRegistry(registry) }
+    routing {
+        get("/metrics") {
+            val sent = call.request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ").orEmpty()
+            if (!MessageDigest.isEqual(sent.toByteArray(), token.toByteArray())) return@get call.respond(HttpStatusCode.Unauthorized)
+            call.respondText(registry.scrape(), ContentType.parse("text/plain; version=0.0.4"))
+        }
+    }
+}
+
+private val ROUTE_TEMPLATES = setOf("{document}", "{email}")
+
+/**
+ * Ktor's route string without its selectors (`(authenticate …)`, `(method:…)`), then [redactedPath], except for
+ * the route's own `{document}` and `{email}` placeholders, which name the parameter, not a person.
+ */
+internal fun metricRoute(route: String): String =
+    redactedPath(route.replace(Regex("/?\\([^)]*\\)"), "").ifEmpty { "/" }, keep = ROUTE_TEMPLATES)
+
+/**
+ * Whether [db] answers `SELECT 1` within [timeout], for `/health/ready` (A12, R-23). Never throws: a proxy only needs
+ * yes or no.
+ */
+suspend fun databaseReady(db: Database, timeout: Duration = 1.seconds): Boolean =
+    withTimeoutOrNull(timeout) {
+        // ponytail: the timeout stops waiting, not the JDBC call; a hung connection still holds its thread
+        withContext(Dispatchers.IO) { runCatching { transaction(db) { exec("SELECT 1") { } } }.isSuccess }
+    } ?: false

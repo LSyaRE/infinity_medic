@@ -6,6 +6,7 @@ import io.ktor.server.auth.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.micrometer.core.instrument.Metrics
 import java.security.SecureRandom
 import java.util.Base64
 import com.luminesway.infinityclinic.Users
@@ -140,7 +141,12 @@ fun Route.authRoutes(service: AuthService) {
         }
         post("/login") {
             val body = call.receive<Credentials>()
-            call.respond(service.login(body.email, body.password) ?: return@post call.respond(HttpStatusCode.Unauthorized))
+            val auth = service.login(body.email, body.password)
+            if (auth == null) {
+                Metrics.counter("login_failures_total").increment() // A12: no e-mail label, ever (R-46)
+                return@post call.respond(HttpStatusCode.Unauthorized)
+            }
+            call.respond(auth)
         }
         authenticate(AUTH_BEARER) {
             get("/me") {
