@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.ui.CheckboxRow
+import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.StepDialog
@@ -89,9 +90,11 @@ internal fun patientSteps(showClinical: Boolean, withRepresentative: Boolean): L
  * the first surname, for the user to move if needed.
  * R-02: the document comes with its type, cédula by default; a cédula is checked with its check digit.
  * R-06: a minor, or a patient marked legally incapable, gets a step for the legal representative, all of it required.
+ * Their document may be a cédula, passport or refugee card (F3, R-02), never "without document": who signs must be identified.
  * Without [showClinical] (R-21: reception and administration) the health step is left out; the server rejects it anyway.
  *
- * With [editing], the same steps edit that patient, prefilled: the document and branch stay (the server keeps them),
+ * With [editing], the same steps edit that patient, prefilled: the branch stays (the server keeps it); a corrected
+ * document is confirmed first, since the old one stays reserved for this patient (A16, R-02, R-03);
  * the representative is required under the same rule as on creation (R-06), and the server keeps the version it
  * replaces in the change history (R-12, R-11). Pass no [branches] and no [existingDocuments] then.
  *
@@ -112,6 +115,10 @@ fun NewPatientDialog(
     editing: PatientSummary? = null,
 ) {
     val p = editing
+    // A08/A16 (R-12): made once, so a save sent again after a lost answer is the same patient, not a second one.
+    val uid = remember { p?.uid ?: newUid() }
+    var confirmDocument by remember { mutableStateOf<PatientSummary?>(null) }
+    val save: (PatientSummary) -> Unit = { if (p != null && it.document != p.document) confirmDocument = it else onSave(it) }
     var step by remember { mutableStateOf(NewPatientStep.IDENTITY) }
     var firstSurname by remember { mutableStateOf(p?.firstSurname ?: initialName) }
     var secondSurname by remember { mutableStateOf(p?.secondSurname.orEmpty()) }
@@ -137,6 +144,8 @@ fun NewPatientDialog(
     var catastrophic by remember { mutableStateOf(p?.catastrophic ?: false) }
     var representativeName by remember { mutableStateOf(p?.representativeName.orEmpty()) }
     var representativeDocument by remember { mutableStateOf(p?.representativeDocument.orEmpty()) }
+    // R-06, R-02 (F3): a cédula, passport or refugee card; records from before F3 have none, which means a cédula.
+    var representativeDocumentType by remember { mutableStateOf(p?.representativeDocumentType ?: DocumentType.CEDULA) }
     var representativeRelation by remember { mutableStateOf(p?.representativeRelation.orEmpty()) }
     var representativePhone by remember { mutableStateOf(p?.representativePhone.orEmpty()) }
     // A step shows its errors only after the user tried to leave it, then they update live while fixing.
@@ -150,7 +159,7 @@ fun NewPatientDialog(
         branchId = branchId, branchIds = branches.mapTo(HashSet()) { it.id }, documentType = documentType,
         legallyIncapable = legallyIncapable, representativeName = rep(representativeName),
         representativeDocument = rep(representativeDocument), representativeRelation = rep(representativeRelation),
-        representativePhone = rep(representativePhone),
+        representativePhone = rep(representativePhone), representativeDocumentType = representativeDocumentType,
     )
     fun errorOf(vararg kinds: PatientError) = kinds.firstOrNull { it in errors && it.step in attempted }?.message
 
@@ -165,8 +174,9 @@ fun NewPatientDialog(
             errors.any { it.step == step } -> Unit // stay and show this step's errors
             !isLast -> step = steps[index + 1]
             // Editing keeps what the form doesn't show (clinic, branch name...); a reviewed name no longer needs review (R-01).
-            errors.isEmpty() && date != null -> onSave(
+            errors.isEmpty() && date != null -> save(
                 (p ?: PatientSummary("", "", "", date)).copy(
+                    uid = uid,
                     nameNeedsReview = false,
                     firstSurname = cleanName(firstSurname),
                     secondSurname = cleanName(secondSurname).ifEmpty { null },
@@ -193,6 +203,7 @@ fun NewPatientDialog(
                     representativeDocument = rep(representativeDocument).orNull(),
                     representativeRelation = rep(representativeRelation).orNull(),
                     representativePhone = rep(representativePhone).orNull(),
+                    representativeDocumentType = representativeDocumentType.takeIf { withRepresentative },
                 ),
             )
             // An earlier step went invalid after leaving it (e.g. edited back): send the user there.
@@ -205,6 +216,7 @@ fun NewPatientDialog(
         firstSurname, secondSurname, firstName, middleName, document, documentType, birthDate, sex, phone, email, address,
         emergencyName, emergencyRelation, emergencyPhone, bloodType, allergies, conditions, medications, branchId,
         legallyIncapable, catastrophic, representativeName, representativeDocument, representativeRelation, representativePhone,
+        representativeDocumentType,
     )
     val initialFields = remember { fields }
     val dirty = fields != initialFields
@@ -260,7 +272,6 @@ fun NewPatientDialog(
                     error = errorOf(PatientError.DOCUMENT_REQUIRED, PatientError.DOCUMENT_INVALID, PatientError.DOCUMENT_TAKEN)
                         ?.let { if (temporary && it == Res.string.new_patient_document_invalid) Res.string.new_patient_temporary_code else it },
                     supporting = if (temporary) stringResource(Res.string.new_patient_temporary_code) else null,
-                    readOnly = p != null, // the record's number (R-03): a wrong one is a new patient, not an edit
                 )
                 val age = birthDate?.takeIf { it <= today }?.let { PatientSummary("", "", "", it).ageOn(today) }
                 DateField(
@@ -292,10 +303,21 @@ fun NewPatientDialog(
                     representativeName, { representativeName = it }, stringResource(Res.string.new_patient_representative_name),
                     error = missing(representativeName), modifier = Modifier.focusRequester(firstField),
                 )
+                ChipField(stringResource(Res.string.new_patient_document_type), error = null) {
+                    DocumentType.entries.filter { it != DocumentType.SIN_DOCUMENTO }.forEach { type ->
+                        FilterChip(
+                            selected = representativeDocumentType == type, onClick = { representativeDocumentType = type },
+                            label = { Text(stringResource(type.label)) },
+                        )
+                    }
+                }
+                val cedula = representativeDocumentType == DocumentType.CEDULA
                 FormField(
                     representativeDocument, { representativeDocument = it }, stringResource(Res.string.new_patient_representative_document),
-                    error = missing(representativeDocument) ?: errorOf(PatientError.REPRESENTATIVE_DOCUMENT_INVALID),
-                    keyboardType = KeyboardType.Number,
+                    // Only a cédula has digits to check; a passport or refugee card can only be too long.
+                    error = missing(representativeDocument) ?: errorOf(PatientError.REPRESENTATIVE_DOCUMENT_INVALID)
+                        ?.let { if (cedula) it else Res.string.new_patient_document_too_long },
+                    keyboardType = if (cedula) KeyboardType.Number else KeyboardType.Text,
                 )
                 FormField(
                     representativeRelation, { representativeRelation = it }, stringResource(Res.string.new_patient_representative_relation),
@@ -362,6 +384,16 @@ fun NewPatientDialog(
                 CheckboxRow(catastrophic, { catastrophic = it }, stringResource(Res.string.new_patient_catastrophic))
             }
         }
+    }
+
+    confirmDocument?.let { corrected ->
+        ConfirmDialog(
+            title = stringResource(Res.string.patient_document_change_title),
+            body = stringResource(Res.string.patient_document_change_body),
+            confirmLabel = stringResource(Res.string.action_save_changes),
+            onDismiss = { confirmDocument = null },
+            onConfirm = { confirmDocument = null; onSave(corrected) },
+        )
     }
 
     if (confirmDiscard) {

@@ -6,6 +6,13 @@ import com.luminesway.infinityclinic.ConsultationDiagnoses
 import com.luminesway.infinityclinic.Consultations
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.patients.documentsOf
+import com.luminesway.infinityclinic.patients.patientKey
+import com.luminesway.infinityclinic.UidMatch
+import com.luminesway.infinityclinic.newUid
+import com.luminesway.infinityclinic.requireValidUids
+import com.luminesway.infinityclinic.retryingUidRace
+import com.luminesway.infinityclinic.uidMatch
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logRead
@@ -36,6 +43,10 @@ class ConsultationService(private val db: Database) {
 
     sealed interface Outcome {
         data class Created(val consultation: Consultation) : Outcome
+        /** A08: [Consultation.uid] was already stored for this patient by the same author: that record, unchanged. */
+        data class Existing(val consultation: Consultation) : Outcome
+        /** A08: [Consultation.uid] is another patient's or another author's record. */
+        data object UidTaken : Outcome
         data object NoPatient : Outcome
         /** [Consultation.replacesId] is not a consultation of this patient. */
         data object NoOriginal : Outcome
@@ -49,10 +60,10 @@ class ConsultationService(private val db: Database) {
      * With [syncPull] (the desktop sync, [com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER]) it logs [logSyncPull] instead (A02).
      */
     fun list(clinicIds: List<Long>, document: String, by: String, syncPull: Boolean = false): List<Consultation>? = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
-        val rows = Consultations.selectAll()
-            .where { (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
-            .orderBy(Consultations.attendedAt to SortOrder.ASC, Consultations.id to SortOrder.ASC).toList()
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
+        val rows = rowsOf(clinicId, document)
         logRead(by, clinicId, document, syncPull)
         toConsultations(rows)
     }
@@ -64,10 +75,18 @@ class ConsultationService(private val db: Database) {
      * [by]'s own record brought by a desktop sync ([syncedCreatedAt]), kept instead of now.
      */
     fun create(clinicIds: List<Long>, document: String, c: Consultation, branchId: Long?, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
+        val key = patientKey(clinicIds, document) ?: return@transaction Outcome.NoPatient
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
+        when (val m = uidMatch(c.uid, Consultations.uid, Consultations.id, Consultations.clinicId, Consultations.document, Consultations.authorEmail, clinicId, key.documents, by)) {
+            // A08: sent again (a retry, a double click, a second sync): the stored one, with no new log line (R-22).
+            is UidMatch.Same -> return@transaction Outcome.Existing(toConsultations(rowsOf(clinicId, document)).single { it.id == m.id })
+            UidMatch.Taken -> return@transaction Outcome.UidTaken
+            UidMatch.None -> {}
+        }
         val original = c.replacesId?.let { originalId ->
             val row = Consultations.selectAll()
-                .where { (Consultations.id eq originalId) and (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
+                .where { (Consultations.id eq originalId) and (Consultations.clinicId eq clinicId) and (Consultations.document inList documentsOf(clinicId, document)) }
                 .singleOrNull() ?: return@transaction Outcome.NoOriginal
             if (!Consultations.selectAll().where { Consultations.replacesId eq originalId }.empty()) {
                 return@transaction Outcome.AlreadyReplaced
@@ -75,13 +94,15 @@ class ConsultationService(private val db: Database) {
             row
         }
         val created = syncedAt ?: System.currentTimeMillis()
+        val uid = c.uid ?: newUid()
         // R-11: a correction left without a visit time keeps the original's; only the record changes.
         val attended = c.attendedAt ?: original?.get(Consultations.attendedAt) ?: created
         val transcribed = c.transcribedFromPaper || (c.attendedAt == null && original?.get(Consultations.transcribedFromPaper) == true)
         // R-11 (C26): only a sent day can lack its time; the server's clock always has one.
         val dayOnly = if (c.attendedAt != null) c.attendedDayOnly else original?.get(Consultations.attendedDayOnly) == true
-        val stored = c.copy(transcribedFromPaper = transcribed, attendedDayOnly = dayOnly, clinicId = clinicId, document = document, branchId = branchId, authorEmail = by, createdAt = created, attendedAt = attended)
+        val stored = c.copy(transcribedFromPaper = transcribed, attendedDayOnly = dayOnly, clinicId = clinicId, document = document, branchId = branchId, authorEmail = by, createdAt = created, attendedAt = attended, uid = uid)
         val id = Consultations.insert {
+            it[Consultations.uid] = uid
             it[Consultations.clinicId] = clinicId
             it[Consultations.document] = document
             it[Consultations.branchId] = branchId
@@ -113,13 +134,15 @@ class ConsultationService(private val db: Database) {
         logAccess(by, clinicId, document, AccessAction.CREATE)
         Outcome.Created(stored.copy(id = id))
     }
+
+    /** Patient [document]'s consultations in [clinicId], in the order they were seen (R-26). */
+    private fun rowsOf(clinicId: Long, document: String) = Consultations.selectAll()
+        .where { (Consultations.clinicId eq clinicId) and (Consultations.document inList documentsOf(clinicId, document)) }
+        .orderBy(Consultations.attendedAt to SortOrder.ASC, Consultations.id to SortOrder.ASC).toList()
 }
 
-/** The clinic among [clinicIds] holding live patient [document], or null. Runs in the caller's transaction. */
-internal fun patientClinic(clinicIds: List<Long>, document: String): Long? =
-    Patients.selectAll()
-        .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
-        .firstOrNull()?.get(Patients.clinicId)
+/** The clinic among [clinicIds] holding live patient [document] (A16: current or earlier), or null. Caller's transaction. */
+internal fun patientClinic(clinicIds: List<Long>, document: String): Long? = patientKey(clinicIds, document)?.clinicId
 
 /**
  * [rows] of [Consultations] with their diagnoses and author's name, in the same order, each knowing which row corrects it. Every version
@@ -166,6 +189,7 @@ private fun toConsultation(r: ResultRow, diagnoses: List<Diagnosis>, replacedByI
     authorEmail = r[Consultations.authorEmail],
     createdAt = r[Consultations.createdAt],
     replacedById = replacedById,
+    uid = r[Consultations.uid],
 )
 
 /**
@@ -183,13 +207,16 @@ fun Route.consultationRoutes(service: ConsultationService) {
             val visible = call.visibleClinics
             val document = call.parameters["document"].orEmpty()
             val sent = call.receive<Consultation>().cleaned()
+            requireValidUids(sent.uid)
             val syncedAt = call.syncedCreatedAt(sent.authorEmail)
             val errors = sent.validate(System.currentTimeMillis())
             if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
             // Heads and workers attend in their own branch; the administrator may say which.
             val branchId = clinic.myBranchId ?: sent.branchId?.takeIf { id -> clinic.branches.any { it.id == id } }
-            when (val outcome = service.create(visible, document, sent, branchId, call.owner, syncedAt)) {
+            when (val outcome = retryingUidRace { service.create(visible, document, sent, branchId, call.owner, syncedAt) }) {
                 is ConsultationService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.consultation)
+                is ConsultationService.Outcome.Existing -> call.respond(outcome.consultation)
+                ConsultationService.Outcome.UidTaken -> call.respond(HttpStatusCode.Conflict, listOf("UID_TAKEN"))
                 ConsultationService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
                 ConsultationService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
                 ConsultationService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))

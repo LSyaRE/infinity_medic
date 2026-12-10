@@ -121,7 +121,8 @@
     <string name="new_patient_legally_incapable">Declarado incapaz (necesita representante legal)</string>
     <string name="new_patient_catastrophic">Enfermedad catastrófica o rara (se mostrará el documento en lugar del nombre)</string>
     <string name="new_patient_representative_name">Nombre del representante *</string>
-    <string name="new_patient_representative_document">Cédula del representante *</string>
+    <string name="new_patient_representative_document">Número de documento del representante *</string>
+    <string name="new_patient_document_too_long">Máximo 32 caracteres.</string>
     <string name="new_patient_representative_relation">Parentesco *</string>
     <string name="new_patient_representative_phone">Teléfono *</string>
     <string name="new_patient_blood_type">Grupo sanguíneo</string>
@@ -293,6 +294,7 @@
     <string name="access_log_show">Ver bitácora</string>
     <string name="access_log_empty">Todavía nadie ha abierto una ficha.</string>
     <string name="access_log_failed">No se pudo cargar la bitácora.</string>
+    <string name="access_log_more">Cargar más</string>
     <string name="access_log_altered">La bitácora fue alterada: alguna línea se cambió o se borró fuera de la app.</string>
     <string name="access_action_read">Abrió la ficha</string>
     <string name="access_action_create">Registró</string>
@@ -310,6 +312,8 @@
     <string name="access_action_node_log_broken">La bitácora subida por un equipo estaba alterada</string>
     <string name="access_action_sync_pull">Sincronizó</string>
     <string name="access_action_list">Vio la lista de pacientes</string>
+    <string name="access_log_document_was">%1$s (antes %2$s)</string>
+    <string name="access_action_document_changed">Corrigió el documento (era este)</string>
     <string name="action_more">Más opciones</string>
     <string name="patient_export">Exportar datos del paciente</string>
     <string name="patient_delete">Eliminar paciente</string>
@@ -456,6 +460,7 @@
     <string name="patient_versions_empty">No se ha modificado desde que se registró.</string>
     <string name="patient_versions_failed">No se pudo cargar el historial. Inténtalo de nuevo.</string>
     <string name="patient_versions_by">%1$s · %2$s</string>
+    <string name="patient_version_synced">sincronizado el %1$s</string>
     <string name="patient_versions_no_visible_changes">Sin cambios visibles para ti.</string>
     <string name="patient_versions_change">%1$s → %2$s</string>
     <string name="sync_field_typology">Tipología</string>
@@ -633,6 +638,12 @@
     <string name="rest_certificate_issue_failed">No se pudo emitir el certificado. Revisa los datos e inténtalo de nuevo.</string>
     <string name="rest_certificate_already_annulled">Alguien ya anuló ese certificado. Se muestra el que lo reemplaza.</string>
     <string name="prescriptions_title">Recetas</string>
+    <string name="profile_incomplete_notice">Completa tu perfil profesional para emitir recetas y certificados. Falta: %1$s.</string>
+    <string name="profile_incomplete_action">Ir al perfil</string>
+    <string name="issuer_gap_name">nombre</string>
+    <string name="issuer_gap_cedula">cédula válida</string>
+    <string name="issuer_gap_acess">registro ACESS</string>
+    <string name="issuer_gap_profession">profesión</string>
     <string name="prescription_new">Nueva receta</string>
     <string name="prescription_replace_title">Reemplazar receta</string>
     <string name="prescription_replace_hint">Se emitirá una receta nueva; la original se conserva marcada como reemplazada.</string>
@@ -651,7 +662,13 @@
     <string name="prescription_dose">Dosis*</string>
     <string name="prescription_frequency">Frecuencia*</string>
     <string name="prescription_days">Duración (días)*</string>
-    <string name="prescription_quantity">Cantidad total*</string>
+    <string name="prescription_amount">Cantidad*</string>
+    <string name="prescription_unit">Unidad o presentación*</string>
+    <string name="prescription_antimicrobial">Antimicrobiano (la receta vale 3 días)</string>
+    <string name="prescription_indications">Indicaciones para el paciente</string>
+    <string name="prescription_indications_hint">Van en la parte desprendible de la receta, junto a la posología de cada medicamento. Opcionales.</string>
+    <string name="prescription_warning_signs">Signos de alarma</string>
+    <string name="prescription_recommendations">Recomendaciones</string>
     <string name="prescription_add_item">Añadir medicamento</string>
     <string name="prescription_remove_item">Quitar medicamento</string>
     <string name="prescription_issue">Emitir receta</string>
@@ -666,6 +683,8 @@
     <string name="prescription_void_title">¿Anular la receta?</string>
     <string name="prescription_void_body">Queda en la historia marcada como anulada, con tu nombre y la fecha. No se puede deshacer.</string>
     <string name="prescription_voided_done">Receta anulada.</string>
+    <string name="prescription_error_amount">Escribe un número del 1 al 999</string>
+    <string name="prescription_error_note_too_long">Los signos de alarma y las recomendaciones admiten hasta 1000 caracteres cada uno</string>
     <string name="prescription_error_no_items">Añade al menos un medicamento</string>
     <string name="prescription_error_incomplete">Completa los campos con * de cada medicamento</string>
     <string name="prescription_error_duration">La duración debe ser un número de días mayor que cero</string>
@@ -785,4 +804,6 @@
     <string name="mfa_gate_title">Activa la verificación en dos pasos</string>
     <string name="mfa_gate_body">%1$s guarda datos de salud de pacientes, así que tu cuenta necesita un segundo paso además de la contraseña. Actívalo una vez y podrás seguir.</string>
     <string name="mfa_gate_open_other">Abrir %1$s</string>
+    <string name="patient_document_change_title">Corregir el documento</string>
+    <string name="patient_document_change_body">El documento anterior queda en el historial y en la bitácora. Las historias en papel con el número anterior siguen encontrando a este paciente.</string>
 </resources>

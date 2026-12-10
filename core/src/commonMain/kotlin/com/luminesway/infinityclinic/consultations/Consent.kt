@@ -3,6 +3,7 @@ package com.luminesway.infinityclinic.consultations
 import com.luminesway.infinityclinic.clinics.MAX_CONTACT
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.isPngOrJpeg
+import com.luminesway.infinityclinic.patients.DocumentType
 import kotlinx.serialization.Serializable
 
 /**
@@ -86,6 +87,8 @@ data class Consent(
     val representativeDocument: String? = null,
     val representativeRelation: String? = null,
     val representativePhone: String? = null,
+    /** R-06, R-02 (F3): the kind of ID [representativeDocument] is; null means a cédula. */
+    val representativeDocumentType: DocumentType? = null,
     val replacedById: Long? = null,
     val hasAttachment: Boolean = false,
     /** R-11, R-42: the professional as when recorded; filled when listed. */
@@ -93,6 +96,8 @@ data class Consent(
     /** R-11: who added the scan and when (server clock), along with [hasAttachment]. */
     val attachedBy: String? = null,
     val attachedAt: Long? = null,
+    /** A08: identity across servers (R-03, R-12): made by the creating app, or by the server if missing; never changed once stored. */
+    val uid: String? = null,
 ) {
     /** The state in force: REVOCADO once a revocation points at it, else its own [status]. */
     val effectiveStatus: ConsentStatus get() = if (replacedById != null) ConsentStatus.REVOCADO else status

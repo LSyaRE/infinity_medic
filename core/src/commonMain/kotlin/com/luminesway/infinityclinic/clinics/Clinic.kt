@@ -33,6 +33,8 @@ data class Clinic(
     val myBranchId: Long? = null,
     val myStaffType: StaffType = StaffType.MEDICINA,
     val logoHash: String? = null,
+    /** A08: identity across servers (R-03, R-12): made by the creating app, or by the server if missing; never changed once stored. */
+    val uid: String? = null,
     /**
      * R-24, D4: the central server requires a second factor of the signed-in account here and it hasn't enabled one,
      * so every `/clinics/{id}/…` call answers 403 MFA_REQUIRED. Filled by the server for the caller; not stored, not
@@ -84,6 +86,8 @@ data class Branch(
     val ruesCode: String? = null,
     val permitExpiresOn: LocalDate? = null,
     val province: Province? = null,
+    /** A08: identity across servers (R-03, R-12): made by the creating app, or by the server if missing; never changed once stored. */
+    val uid: String? = null,
 ) {
     /**
      * R-50: whether the administrator should be warned about the ACESS permit, which lasts one year (LOS art. 130):

@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.clinics
 
+import com.luminesway.infinityclinic.newUid
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -118,7 +119,7 @@ fun SignedInApp(
             )
             Spacer(Modifier.height(8.dp))
             ClinicForm(
-                initial = Clinic(name = ""),
+                initial = remember { Clinic(name = "", uid = newUid()) }, // A08: one uid, so a retried create stores one clinic
                 saving = creating,
                 submitLabel = Res.string.clinic_create_action,
                 onSubmit = { clinic ->

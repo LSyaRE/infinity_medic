@@ -9,6 +9,10 @@ import com.luminesway.infinityclinic.audit.eraseAccessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.audit.verifyAccessLog
+import com.luminesway.infinityclinic.audit.AccessEntry
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
+import com.luminesway.infinityclinic.audit.hashOf
+import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
@@ -27,6 +31,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
 import java.io.File
 import kotlin.test.*
 
@@ -258,5 +263,157 @@ class AccessLogTest {
         assertEquals(setOf("doc@clinica.com", "ana@clinica.com"), entries.filter { it.action == AccessAction.SYNC_PULL }.map { it.email }.toSet())
         assertEquals(2, entries.count { it.action == AccessAction.SYNC_PULL })
         assertEquals(2, entries.count { it.action == AccessAction.READ })
+    }
+
+    /** R-22 (F6): the log is served newest first in pages, with a cursor to the next one. */
+    @Test
+    fun pagesComeNewestFirstWithACursor() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val id = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>().id
+        val docs = (1..5).map { "170000000$it" }
+        for (d in docs) doc.post("/clinics/$id/patients") {
+            contentType(ContentType.Application.Json)
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = d, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE))
+        }
+        for (d in docs) doc.get("/clinics/$id/patients/$d")
+        val first = doc.get("/clinics/$id/access-log?limit=2").body<AccessLog>()
+        assertEquals(listOf("1700000005", "1700000004"), first.entries.map { it.document })
+        assertTrue(first.intact)
+        val second = doc.get("/clinics/$id/access-log?limit=2&before=${first.nextBefore}").body<AccessLog>()
+        assertEquals(listOf("1700000003", "1700000002"), second.entries.map { it.document })
+        assertEquals(HttpStatusCode.BadRequest, doc.get("/clinics/$id/access-log?before=abc").status)
+        assertEquals(HttpStatusCode.BadRequest, doc.get("/clinics/$id/access-log?limit=x").status)
+        val all = doc.get("/clinics/$id/access-log?limit=5000").body<AccessLog>() // clamped to 500
+        assertNull(all.nextBefore)
+        assertEquals(10, all.entries.size)
+        assertEquals(1, doc.get("/clinics/$id/access-log?limit=0").body<AccessLog>().entries.size) // clamped to 1
+    }
+
+    /** R-22 (F6): a broken checkpoint keeps its clinic not intact even if the lines after it verify; others stay intact. */
+    @Test
+    fun aBrokenCheckpointKeepsTheClinicMarkedNotIntact() {
+        val db = testDatabase(); setAccessLogKey(db, key)
+        val anchor = AccessLogAnchor(kotlin.io.path.createTempDirectory("anchor").toFile(), key)
+        transaction(db) { logAccess("a@x.com", 1, "1700000001", AccessAction.READ); logAccess("a@x.com", 2, "1700000002", AccessAction.READ) }
+        anchor.writeAsIs(db, 1, intact = false)
+        anchor.write(db, 2)
+        transaction(db) { logAccess("a@x.com", 1, "1700000001", AccessAction.READ) }
+        assertFalse(accessLogOf(db, 1, anchor).intact)
+        assertTrue(accessLogOf(db, 1).intact) // the chain alone verifies
+        assertTrue(accessLogOf(db, 2, anchor).intact)
+    }
+
+    private val key = ByteArray(32) { 7 }
+
+    /** R-22 (F6): unkeyed (v2) lines keep their hashes and verify; new ones are keyed (v3). */
+    @Test
+    fun perClinicLinesStillVerifyOnceKeyed() {
+        val db = testDatabase()
+        transaction(db) { logAccess("a@x.com", 1, "1700000001", AccessAction.READ) } // v2, no key yet
+        setAccessLogKey(db, key)
+        transaction(db) { logAccess("a@x.com", 1, "1700000001", AccessAction.UPDATE) } // v3
+        assertTrue(verifyAccessLog(db)); assertTrue(verifyAccessLog(db, 1))
+        assertEquals(listOf(2, 3), transaction(db) { AccessLogTable.selectAll().orderBy(AccessLogTable.id).map { it[AccessLogTable.hashVersion] } })
+    }
+
+    /** Recomputes every hash of [clinicId] as plain SHA-256 (v2), head included, after changing line [line]'s email. */
+    private fun rechainAsV2(clinicId: Long, line: Int) {
+        var prev = ""
+        AccessLogTable.selectAll().where { AccessLogTable.clinicId eq clinicId }.orderBy(AccessLogTable.id).toList().forEachIndexed { i, r ->
+            val email = if (i + 1 == line) "nadie@x.com" else r[AccessLogTable.email]
+            val e = AccessEntry(r[AccessLogTable.at], email, clinicId, r[AccessLogTable.document], AccessAction.valueOf(r[AccessLogTable.action]))
+            val h = hashOf(prev, e)
+            val p = prev
+            AccessLogTable.update({ AccessLogTable.id eq r[AccessLogTable.id] }) {
+                it[AccessLogTable.email] = email; it[hashVersion] = 2; it[prevHash] = p; it[hash] = h
+            }
+            prev = h
+        }
+        AccessLogHeads.update({ AccessLogHeads.clinicId eq clinicId }) { it[lastHash] = prev }
+    }
+
+    /** R-22 (F6): whoever can write the database but lacks the key can't redo a clinic's chain. */
+    @Test
+    fun rewritingAClinicChainWithoutTheKeyIsDetected() {
+        val db = testDatabase(); setAccessLogKey(db, key)
+        transaction(db) { logAccess("a@x.com", 2, "1700000002", AccessAction.READ) }
+        transaction(db) { repeat(3) { logAccess("a@x.com", 1, "1700000001", AccessAction.READ) } }
+        transaction(db) { rechainAsV2(1, 2) }
+        // Each hash matches its text again, but v2 lines after a v3 one are a rewrite (a rewrite of the whole table
+        // as v2 is the anchor's to catch, see AccessLogAnchorTest)...
+        assertFalse(verifyAccessLog(db, 1))
+        // ...and calling them v3 doesn't pass the HMAC.
+        transaction(db) { exec("UPDATE access_log SET hash_version = 3") }
+        assertFalse(verifyAccessLog(db, 1))
+    }
+
+    /** R-22 (F6): a keyed log read without its key is not intact, and doesn't crash. */
+    @Test
+    fun keyedLogWithoutTheKeyIsNotIntact() {
+        val db = testDatabase(); setAccessLogKey(db, key)
+        transaction(db) { logAccess("a@x.com", 1, "1700000001", AccessAction.READ) }
+        setAccessLogKey(db, null)
+        assertFalse(verifyAccessLog(db, 1))
+        assertFalse(accessLogOf(db, 1).intact)
+    }
+
+    /** R-22 (F6): lines never drop back to v2 unnoticed, in that clinic or any other. */
+    @Test
+    fun aDowngradeIsCaught() {
+        val db = testDatabase(); setAccessLogKey(db, key)
+        transaction(db) { logAccess("a@x.com", 1, "1700000001", AccessAction.READ) }
+        setAccessLogKey(db, null)
+        transaction(db) { logAccess("a@x.com", 2, "1700000002", AccessAction.READ) } // v2 after a v3
+        setAccessLogKey(db, key)
+        assertFalse(verifyAccessLog(db, 2))
+        assertFalse(verifyAccessLog(db))
+    }
+
+    /** R-33, R-22 (A03 + F6): terminating clinic 1 touches no keyed row of the others. */
+    @Test
+    fun terminatingAClinicLeavesTheOtherKeyedChainsUntouched() {
+        val db = testDatabase(); setAccessLogKey(db, key)
+        transaction(db) { for ((c, d) in listOf(1L to "a1", 2L to "b1", 3L to "c1", 1L to "a2", 2L to "b2")) logAccess("doc@clinica.com", c, d, AccessAction.READ) }
+        val others = { transaction(db) { AccessLogTable.selectAll().where { AccessLogTable.clinicId neq 1L }.orderBy(AccessLogTable.id).map { Triple(it[AccessLogTable.id], it[AccessLogTable.prevHash], it[AccessLogTable.hash]) } } }
+        val before = others()
+        transaction(db) { eraseAccessLogOf(1); logAccess("admin@clinica.com", 1, "", AccessAction.DELETE) }
+        assertEquals(before, others())
+        assertTrue(verifyAccessLog(db))
+        assertTrue(transaction(db) { AccessLogTable.selectAll().all { it[AccessLogTable.hashVersion] == 3 } })
+    }
+
+    /** R-22 (F1 + F6): listing the patients leaves a keyed LIST line of that clinic. */
+    @Test
+    fun listingPatientsLeavesAKeyedLine() = testApplication {
+        val db = testDatabase()
+        application { module(db, accessLogKey = key) }
+        val doc = signUp("doc@clinica.com")
+        val id = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>().id
+        doc.get("/clinics/$id/patients")
+        val log = doc.get("/clinics/$id/access-log").body<AccessLog>()
+        assertEquals(AccessAction.LIST, log.entries.first().action)
+        assertEquals("", log.entries.first().document)
+        assertTrue(log.intact)
+        assertEquals(3, transaction(db) { AccessLogTable.selectAll().orderBy(AccessLogTable.id, org.jetbrains.exposed.v1.core.SortOrder.DESC).first()[AccessLogTable.hashVersion] })
+    }
+
+    /** R-22 (A02 + F6): the sync's daily SYNC_PULL is keyed and deduplicated without breaking the chain. */
+    @Test
+    fun syncPullsAreKeyedAndOncePerPatientAndDay() {
+        val db = testDatabase(); setAccessLogKey(db, key)
+        transaction(db) { repeat(2) { logSyncPull("doc@clinica.com", 1, "1700000001", at = 1_765_300_000_000) } }
+        val rows = transaction(db) { AccessLogTable.selectAll().toList() }
+        assertEquals(listOf("SYNC_PULL" to 3), rows.map { it[AccessLogTable.action] to it[AccessLogTable.hashVersion] })
+        assertTrue(verifyAccessLog(db, 1))
+    }
+
+    /** F6: two servers in one process (desktop sync tests) don't share a key. */
+    @Test
+    fun keysArePerDatabase() {
+        val keyed = testDatabase(); val plain = testDatabase(); setAccessLogKey(keyed, key)
+        for (db in listOf(keyed, plain)) transaction(db) { logAccess("a@x.com", 1, "1700000001", AccessAction.READ) }
+        assertEquals(3, transaction(keyed) { AccessLogTable.selectAll().single()[AccessLogTable.hashVersion] })
+        assertEquals(2, transaction(plain) { AccessLogTable.selectAll().single()[AccessLogTable.hashVersion] })
     }
 }

@@ -64,6 +64,33 @@ con solo la contraseña, así que:
    cuenta.
 3. Pedirle que vuelva a activarlo al entrar: si su clínica lo exige, la app no le deja seguir sin él.
 
+## Bitácora de accesos (R-22)
+
+La bitácora de cada clínica es una cadena firmada con `ACCESS_LOG_KEY` (64 caracteres hex, `openssl rand -hex 32`),
+obligatoria en el servidor central fuera de desarrollo. En el escritorio la clave sale de la clave de la base de
+datos, así que la frase de recuperación también la recupera.
+
+- **No se rota** sin una versión nueva de la cadena (versión 4): cambiarla deja todas las líneas anteriores sin
+  verificar. **Perderla** también: es un incidente R-25 (la bitácora deja de poder probarse íntegra).
+- **Ancla:** `ACCESS_LOG_ANCHOR_DIR` apunta a una carpeta en **otro volumen** que la base, incluida en los respaldos.
+  Ahí van los puntos de control de cada clínica (`access-log-anchor.txt`). En el escritorio es `anchor/` junto a
+  `clinic.db`. Sin ella el servidor arranca, avisa en el registro y verifica solo con la cadena.
+- **Alarma:** `access_log_verified{clinic} == 0` (métricas), una fila `access_log:<id>` con `ok = false` en
+  `ops_checks` o una línea `broken` en el ancla → alguien alteró o recortó la bitácora de esa clínica: seguir los
+  pasos de arriba (R-25).
+- **Clave de una clínica.** La exportación de una clínica (R-33) no lleva su clave: sin ella la clínica solo
+  comprueba la continuidad de la cadena. Un perito, o la clínica ya terminada, puede pedirla. La autoriza quien lleve
+  la protección de datos, se calcula **en el propio servidor** sin sacar la clave maestra y se entrega por un canal
+  seguro:
+
+  ```sh
+  printf 'infinity-clinic/access-log/clinic/<id>' | openssl dgst -sha256 -mac HMAC -macopt hexkey:$ACCESS_LOG_KEY
+  ```
+
+  Con esa clave se recalculan las líneas `version 3` de `bitacora-cadena.json` y las firmas (`mac`) de
+  `bitacora-anclas.json`. Mientras la clínica siga activa, quien tenga su clave podría rehacer su cadena: no se
+  entrega a la clínica activa. **Sin verificar** con el abogado (pregunta 9 de A00).
+
 ## Qué lleva el aviso
 
 - **Qué pasó** (breve, sin tecnicismos) y **cuándo** se detectó.

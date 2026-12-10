@@ -24,7 +24,6 @@ import com.luminesway.infinityclinic.consultations.RestCertificate
 import com.luminesway.infinityclinic.consultations.RestCertificateApi
 import com.luminesway.infinityclinic.patients.PatientApi
 import com.luminesway.infinityclinic.patients.PatientSummary
-import com.luminesway.infinityclinic.patients.cleanName
 import com.luminesway.infinityclinic.settings.isAllowedServerUrl
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -33,6 +32,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
@@ -40,14 +40,17 @@ import kotlin.uuid.Uuid
 
 enum class SyncKind { PROFILE, CLINIC, BRANCH, PATIENT }
 
-/** Which record a conflict is about, in this computer's ids. */
+/**
+ * Which record a conflict is about, in this computer's ids. A16: a patient by its [uid], the same on both sides,
+ * since its document may be corrected on either; [document] is only what this side called it when the conflict arose.
+ */
 @Serializable
-data class SyncTarget(val kind: SyncKind, val clinicId: Long = 0, val branchId: Long = 0, val document: String = "") {
+data class SyncTarget(val kind: SyncKind, val clinicId: Long = 0, val branchId: Long = 0, val document: String = "", val uid: String = "") {
     val key: String get() = when (kind) {
         SyncKind.PROFILE -> "profile"
         SyncKind.CLINIC -> "clinic:$clinicId"
         SyncKind.BRANCH -> "branch:$branchId"
-        SyncKind.PATIENT -> "patient:$clinicId:$document"
+        SyncKind.PATIENT -> "patient:$clinicId:$uid"
     }
 }
 
@@ -98,10 +101,12 @@ internal val CLINIC_FIELDS = listOf("name", "logoHash", "sharePatients", "taxId"
 internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone", "typology", "ruesCode", "permitExpiresOn", "province")
 // nameNeedsReview isn't merged: each server clears it itself once the first surname is filled in. Nor contactErasedAt:
 // each server sets its own (R-32), and syncPatients answers an erasure on the other side instead of merging it.
+// A16: the document merges like any field, since patients pair by uid: a correction on one side reaches the other.
 internal val PATIENT_FIELDS = listOf(
+    "document",
     "firstSurname", "secondSurname", "firstName", "middleName", "birthDate", "sex", "phone", "email", "address", "emergencyName", "emergencyRelation", "emergencyPhone",
     "bloodType", "allergies", "conditions", "medications", "documentType",
-    "legallyIncapable", "representativeName", "representativeDocument", "representativeRelation", "representativePhone",
+    "legallyIncapable", "representativeName", "representativeDocument", "representativeRelation", "representativePhone", "representativeDocumentType",
     "catastrophic",
 )
 
@@ -235,9 +240,13 @@ class SyncEngine(
         val total = (localClinics + memberOf).sumOf { local.patientsOf(it.id).size }.coerceAtLeast(1)
         var done = 0
         for (lc in localClinics) {
+            // A08 (R-03): the same clinic on both sides has the same uid, whatever its name; never paired by name.
             val rid = clinicMap[lc.id]
-                ?: remoteClinics.firstOrNull { rc -> rc.id !in clinicMap.values && cleanName(rc.name).equals(cleanName(lc.name), true) }?.id
-                ?: remote.clinics.save(remoteToken, lc.copy(id = 0, branches = lc.branches.map { it.copy(id = 0) })).ok(true).id
+                ?: remoteClinics.firstOrNull { it.uid == lc.uid }?.id
+                ?: when (val created = remote.clinics.save(remoteToken, lc.copy(id = 0, branches = lc.branches.map { it.copy(id = 0) }))) {
+                    ApiResult.Conflict -> continue // its uid is a clinic deleted on the server: not brought back
+                    else -> created.ok(true).id
+                }
             clinicMap[lc.id] = rid
             remoteClinics = remote.ownClinics()
             val rc = remoteClinics.firstOrNull { it.id == rid } ?: continue // deleted on the server: not brought back
@@ -247,7 +256,8 @@ class SyncEngine(
         }
         // Created on the server from another device: comes down. Deleted here ones already left clinicMap and the server.
         for (rc in remote.ownClinics().filter { it.id !in clinicMap.values }) {
-            val lc = local.clinics.save(localToken, rc.copy(id = 0, branches = emptyList())).ok(false)
+            // With its uid (A08); a Conflict is a clinic deleted here, which isn't brought back either.
+            val lc = local.clinics.save(localToken, rc.copy(id = 0, branches = emptyList())).createdOrNull(false) ?: continue
             clinicMap[lc.id] = rc.id
             base[SyncTarget(SyncKind.CLINIC, lc.id).key] = encode(Clinic.serializer(), lc)
             syncClinic(lc, rc) {}
@@ -273,7 +283,7 @@ class SyncEngine(
      * A09 (R-12, R-33): a restore on either side, told by a new database epoch (see [SyncState.epochs]): what the merge base
      * remembers may no longer be there, and must not read as deleted (here, deleted on the other side; there, not
      * uploaded again). So the base and open conflicts are forgotten, and the id maps too (a restored database reuses
-     * ids): clinics and branches pair up again by name, records merge without a base (an empty value is filled, two
+     * ids): clinics and branches pair up again by uid (A08), records merge without a base (an empty value is filled, two
      * different ones become a conflict). An empty epoch (an older server) is no change.
      */
     private suspend fun checkEpochs() {
@@ -333,14 +343,14 @@ class SyncEngine(
         var rc = remote.clinic(rid) ?: return lc
         val missing = lc.branches.filter { lb ->
             val match = branchMap[lb.id]?.let { id -> rc.branches.firstOrNull { it.id == id } }
-                ?: rc.branches.firstOrNull { rb -> rb.id !in branchMap.values && cleanName(rb.name).equals(cleanName(lb.name), true) }
+                ?: rc.branches.firstOrNull { it.uid == lb.uid } // A08: by uid, never by name
             if (match != null) branchMap[lb.id] = match.id
             match == null
         }
         if (missing.isNotEmpty()) {
             rc = remote.clinics.save(remoteToken, rc.copy(branches = rc.branches + missing.map { it.copy(id = 0) })).ok(true)
             for (lb in missing) {
-                rc.branches.firstOrNull { cleanName(it.name).equals(cleanName(lb.name), true) }?.let { branchMap[lb.id] = it.id }
+                rc.branches.firstOrNull { it.uid == lb.uid }?.let { branchMap[lb.id] = it.id }
                 base[SyncTarget(SyncKind.BRANCH, branchId = lb.id).key] = encode(Branch.serializer(), lb)
             }
         }
@@ -351,7 +361,7 @@ class SyncEngine(
             val now = local.clinic(lc.id) ?: return lc
             here = local.clinics.save(localToken, now.copy(branches = now.branches + created.map { it.copy(id = 0) })).ok(false)
             for (rb in created) {
-                val lb = here.branches.firstOrNull { it.id !in branchMap.keys && cleanName(it.name).equals(cleanName(rb.name), true) } ?: continue
+                val lb = here.branches.firstOrNull { it.uid == rb.uid } ?: continue
                 branchMap[lb.id] = rb.id
                 base[SyncTarget(SyncKind.BRANCH, branchId = lb.id).key] = encode(Branch.serializer(), lb)
             }
@@ -404,11 +414,12 @@ class SyncEngine(
      */
     private suspend fun syncPatients(lid: Long, rid: Long, onlyBranch: Long? = null, progress: (Int) -> Unit): Int {
         val mine = local.patientsOf(lid).filter { onlyBranch == null || it.branchId == onlyBranch }.toMutableList()
-        val theirs = remote.patientsOf(rid).associateBy { it.document }
+        // A16 (R-03): a patient is the same on both sides by its uid, whatever document each side has now.
+        val theirs = remote.patientsOf(rid).associateBy { it.uid }
         val uploaded = mine.size
         mine.forEachIndexed { i, p ->
-            val target = SyncTarget(SyncKind.PATIENT, lid, document = p.document)
-            val r = theirs[p.document]
+            val target = p.target(lid)
+            val r = theirs[p.uid]
             when {
                 r != null -> {
                     // R-32: an erasure request answered on one side since the last sync is answered on the other too,
@@ -439,8 +450,8 @@ class SyncEngine(
         // Created on the server: comes down, in the local branch. In the base but not here: deleted here, removed below.
         for (r in theirs.values) {
             if (onlyBranch != null && r.branchId != branchMap[onlyBranch]) continue
-            val target = SyncTarget(SyncKind.PATIENT, lid, document = r.document)
-            if (target.key in base || mine.any { it.document == r.document }) continue
+            val target = r.target(lid)
+            if (target.key in base || mine.any { it.uid == r.uid }) continue
             val branch = r.branchId?.let { id -> branchMap.entries.firstOrNull { it.value == id }?.key }
             when (val result = local.patients.create(localToken, lid, r.copy(branchId = branch, branchName = null, clinicId = 0), syncCopy = true)) {
                 is ApiResult.Ok -> {
@@ -452,19 +463,19 @@ class SyncEngine(
             }
         }
         val prefix = SyncTarget(SyncKind.PATIENT, lid).key
-        val gone = base.keys.filter { k -> k.startsWith(prefix) && mine.none { it.document == k.removePrefix(prefix) } }
+        val gone = base.keys.filter { k -> k.startsWith(prefix) && mine.none { it.uid == k.removePrefix(prefix) } }
         // A member's full list is only its branch (F1 T5), so the clinic-wide list view tells a patient moved out of the
         // branch from a deleted one. Asked only when something left, so a pass without changes leaves no LIST line.
         val alive = if (onlyBranch == null || gone.isEmpty()) emptySet()
-        else local.patients.list(localToken, lid).ok(false).filter { it.clinicId == lid }.mapTo(HashSet()) { it.document }
+        else local.patients.list(localToken, lid).ok(false).filter { it.clinicId == lid }.mapTo(HashSet()) { it.uid }
         for (k in gone) {
-            val document = k.removePrefix(prefix)
+            val uid = k.removePrefix(prefix)
             // Still alive here but out of this member's branch (it was moved, R-21): forgotten, not deleted there (C36, R-30).
-            if (document !in alive && document in theirs) remote.patients.delete(remoteToken, rid, document).ok(true)
+            if (uid !in alive) theirs[uid]?.let { remote.patients.delete(remoteToken, rid, it.document).ok(true) }
             base -= k
         }
-        val there = remote.patientsOf(rid).map { it.document }.toSet()
-        for (p in mine) if (p.document in there) syncClinical(lid, rid, p.document)
+        val there = remote.patientsOf(rid).associateBy { it.uid }
+        for (p in mine) there[p.uid]?.let { syncClinical(lid, rid, p.document, it.document) }
         return uploaded
     }
 
@@ -472,7 +483,8 @@ class SyncEngine(
      * R-12: one patient's consultations, prescriptions, rest certificates and consents with their scans. They are never
      * edited, so nothing merges: what one side lacks is created there, a correction after its original with
      * [Consultation.replacesId] (and the consultation a document hangs from) in that side's ids. A record is the same
-     * on both sides when author and creation time match, so a second sync, or one cut short, never duplicates.
+     * on both sides when its uid matches (A08), whatever either clock says, so a second sync, or one cut short, never
+     * duplicates: a create the server already has answers the stored record.
      * R-11: only the account's own records travel, keeping author, time and issuer copy (the server checks it,
      * `SYNC_CREATED_AT_HEADER`); a colleague's wait until they sync from here with their own account. Staff who don't
      * see clinical data (403, R-21) skip it all. A record the other server refuses (say, already corrected there) stays
@@ -480,22 +492,23 @@ class SyncEngine(
      * Its listings are logged as one SYNC_PULL per patient and day (A02, R-22).
      * ponytail: lists every patient's records on every run; a per-clinic "changed since" listing past a few thousand.
      */
-    private suspend fun syncClinical(lid: Long, rid: Long, document: String) {
-        val consultations = syncInserts(CONSULTATIONS, lid, rid, document, emptyList()) ?: return
-        syncInserts(PRESCRIPTIONS, lid, rid, document, consultations)
-        syncInserts(CERTIFICATES, lid, rid, document, consultations)
-        val consents = syncInserts(CONSENTS, lid, rid, document, consultations) ?: return
+    private suspend fun syncClinical(lid: Long, rid: Long, here: String, there: String) {
+        val docs = here to there // A16: the patient's document on each side; they differ while a correction travels
+        val consultations = syncInserts(CONSULTATIONS, lid, rid, docs, emptyList()) ?: return
+        syncInserts(PRESCRIPTIONS, lid, rid, docs, consultations)
+        syncInserts(CERTIFICATES, lid, rid, docs, consultations)
+        val consents = syncInserts(CONSENTS, lid, rid, docs, consultations) ?: return
         // The scan, added once (R-12), goes to whichever side lacks it, with who added it and when.
         for ((l, r) in consents) when {
-            l.hasAttachment && !r.hasAttachment && l.attachedBy == email -> copyScan(document, local, lid, l, remote, rid, r.id)
-            r.hasAttachment && !l.hasAttachment && r.attachedBy == email -> copyScan(document, remote, rid, r, local, lid, l.id)
+            l.hasAttachment && !r.hasAttachment && l.attachedBy == email -> copyScan(local, lid, here, l, remote, rid, there, r.id)
+            r.hasAttachment && !l.hasAttachment && r.attachedBy == email -> copyScan(remote, rid, there, r, local, lid, here, l.id)
         }
     }
 
     /** The scan of [consent] on [from] added to consent [toId] on [to], with the time the account added it (R-11). */
-    private suspend fun copyScan(document: String, from: Side, fromClinic: Long, consent: Consent, to: Side, toClinic: Long, toId: Long) {
-        val bytes = from.consents.attachment(from.token, fromClinic, document, consent.id, syncPull = true).ok(from.remote)
-        to.consents.attach(to.token, toClinic, document, toId, bytes, consent.attachedAt, email).createdOrNull(to.remote)
+    private suspend fun copyScan(from: Side, fromClinic: Long, fromDocument: String, consent: Consent, to: Side, toClinic: Long, toDocument: String, toId: Long) {
+        val bytes = from.consents.attachment(from.token, fromClinic, fromDocument, consent.id, syncPull = true).ok(from.remote)
+        to.consents.attach(to.token, toClinic, toDocument, toId, bytes, consent.attachedAt, email).createdOrNull(to.remote)
     }
 
     /**
@@ -504,12 +517,13 @@ class SyncEngine(
      * the listing (no clinical access).
      */
     private suspend fun <T : Any> syncInserts(
-        kind: Inserts<T>, lid: Long, rid: Long, document: String, consultations: List<Pair<Consultation, Consultation>>,
+        kind: Inserts<T>, lid: Long, rid: Long, docs: Pair<String, String>, consultations: List<Pair<Consultation, Consultation>>,
     ): List<Pair<T, T>>? {
-        val mine = kind.list(local, lid, document).listedOrNull(false) ?: return null
-        val theirs = kind.list(remote, rid, document).listedOrNull(true) ?: return null
+        val (here, there) = docs
+        val mine = kind.list(local, lid, here).listedOrNull(false) ?: return null
+        val theirs = kind.list(remote, rid, there).listedOrNull(true) ?: return null
         val pairs = mine.mapNotNull { l ->
-            theirs.firstOrNull { kind.author(it) == kind.author(l) && kind.createdAt(it) == kind.createdAt(l) }?.let { l to it }
+            theirs.firstOrNull { kind.uid(it) == kind.uid(l) }?.let { l to it }
         }.toMutableList()
         val up = Ids(
             own = { id -> pairs.firstOrNull { kind.id(it.first) == id }?.let { kind.id(it.second) } },
@@ -531,12 +545,12 @@ class SyncEngine(
         for (l in mine.sortedBy(kind.id)) {
             if (pairs.any { it.first === l } || kind.author(l) != email) continue
             val sent = move(l, up) ?: continue
-            kind.create(remote, rid, document, sent, kind.createdAt(l)).createdOrNull(true)?.let { pairs += l to it }
+            kind.create(remote, rid, there, sent, kind.createdAt(l)).createdOrNull(true)?.let { pairs += l to it }
         }
         for (r in theirs.sortedBy(kind.id)) {
             if (pairs.any { it.second === r } || kind.author(r) != email) continue
             val sent = move(r, down) ?: continue
-            kind.create(local, lid, document, sent, kind.createdAt(r)).createdOrNull(false)?.let { pairs += it to r }
+            kind.create(local, lid, here, sent, kind.createdAt(r)).createdOrNull(false)?.let { pairs += it to r }
         }
         return pairs
     }
@@ -550,13 +564,27 @@ class SyncEngine(
             conflicts += SyncConflict(target, title, result.merged, result.conflicts)
             return
         }
-        if (!result.merged.sameAs(theirs, fields)) write(target, result.merged, remote)
-        if (!result.merged.sameAs(mine, fields)) write(target, result.merged, local)
+        // A10 (R-11): a patient changed on one side only goes over as that edit, with its author and time, if the
+        // syncing account made it; a merge of both sides, or someone else's edit, goes in the syncer's name, now.
+        val declare = target.kind == SyncKind.PATIENT
+        if (!result.merged.sameAs(theirs, fields)) {
+            write(target, result.merged, remote, editedBy(mine).takeIf { declare && result.merged.sameAs(mine, fields) })
+        }
+        if (!result.merged.sameAs(mine, fields)) {
+            write(target, result.merged, local, editedBy(theirs).takeIf { declare && result.merged.sameAs(theirs, fields) })
+        }
         base[target.key] = result.merged
     }
 
-    /** Stores [merged]'s fields in [side]'s copy of the record. */
-    private suspend fun write(target: SyncTarget, merged: JsonObject, side: Side) {
+    /** A10: who last edited [o] and when, if it was the syncing account; nobody else's edit is declared. */
+    private fun editedBy(o: JsonObject): Pair<String, Long>? {
+        val by = o["updatedBy"]?.jsonPrimitive?.contentOrNull
+        val at = o["updatedAt"]?.jsonPrimitive?.longOrNull
+        return if (by == email && at != null) by to at else null
+    }
+
+    /** Stores [merged]'s fields in [side]'s copy of the record; for a patient, as the [edited] edit if given (A10). */
+    private suspend fun write(target: SyncTarget, merged: JsonObject, side: Side, edited: Pair<String, Long>? = null) {
         val fields = fieldsOf(target.kind)
         val clinicId = if (!side.remote || target.kind == SyncKind.PROFILE) target.clinicId else clinicMap[target.clinicId] ?: return
         when (target.kind) {
@@ -576,8 +604,14 @@ class SyncEngine(
                 side.clinics.save(side.token, clinic.copy(branches = branches)).ok(side.remote)
             }
             SyncKind.PATIENT -> {
-                val patient = side.patientsOf(clinicId).firstOrNull { it.document == target.document } ?: return
-                side.patients.update(side.token, clinicId, patient.withFields(PatientSummary.serializer(), merged, fields)).ok(side.remote)
+                val patient = side.patientsOf(clinicId).firstOrNull { it.uid == target.uid } ?: return
+                // A16: by the document this side has now; a corrected one goes in the body. Taken there (409): left as is.
+                val changed = patient.withFields(PatientSummary.serializer(), merged, fields)
+                var result = side.patients.update(side.token, clinicId, changed, patient.document, edited)
+                // A declared time the server refuses (clock skew, newer history) must not stop the whole sync; the
+                // edit then goes in the syncer's name, now.
+                if (result is ApiResult.Rejected && edited != null) result = side.patients.update(side.token, clinicId, changed, patient.document)
+                if (result != ApiResult.Conflict) result.ok(side.remote)
             }
         }
     }
@@ -590,6 +624,9 @@ class SyncEngine(
     private fun PatientSummary.erasedSinceLastSync(): Boolean = (contactErasedAt ?: return false) > (lastSync ?: Long.MIN_VALUE)
 
     private val PatientSummary.hasContact: Boolean get() = this != withoutContact()
+
+    /** A16: this patient as a sync record of local clinic [lid], by its uid. */
+    private fun PatientSummary.target(lid: Long) = SyncTarget(SyncKind.PATIENT, lid, document = document, uid = uid.orEmpty())
 
     /**
      * R-32: answers the erasure request on this side as well. A member may not ([ApiResult.Rejected], administrator
@@ -613,6 +650,7 @@ class SyncEngine(
         val list: suspend (Side, Long, String) -> ApiResult<List<T>>,
         val create: suspend (Side, Long, String, T, Long) -> ApiResult<T>,
         val id: (T) -> Long,
+        val uid: (T) -> String?,
         val author: (T) -> String,
         val createdAt: (T) -> Long,
         val replacesId: (T) -> Long?,
@@ -623,19 +661,19 @@ class SyncEngine(
     private companion object {
         val CONSULTATIONS = Inserts<Consultation>(
             { s, c, d -> s.consultations.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.consultations.create(s.token, c, d, r, at) },
-            { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { null },
+            { it.id }, { it.uid }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { null },
         ) { r, replaces, _, branch -> r.copy(replacesId = replaces, branchId = r.branchId?.let(branch)) }
         val PRESCRIPTIONS = Inserts<Prescription>(
             { s, c, d -> s.prescriptions.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.prescriptions.create(s.token, c, d, r, at) },
-            { it.id }, { it.authorEmail }, { it.issuedAt }, { it.replacesId }, { it.consultationId },
+            { it.id }, { it.uid }, { it.authorEmail }, { it.issuedAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
         val CERTIFICATES = Inserts<RestCertificate>(
             { s, c, d -> s.certificates.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.certificates.issue(s.token, c, d, r, at) },
-            { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
+            { it.id }, { it.uid }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
         val CONSENTS = Inserts<Consent>(
             { s, c, d -> s.consents.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.consents.create(s.token, c, d, r, at) },
-            { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
+            { it.id }, { it.uid }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
     }
 

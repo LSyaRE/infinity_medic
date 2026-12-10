@@ -98,9 +98,12 @@ class ClinicApi(
         client.post("$baseUrl/clinics/$clinicId/incidents/$incidentId/ack") { bearerAuth(token) }
     }
 
-    /** Who opened or changed which patient, newest first (R-22). Administrator only; anyone else gets a failure. */
-    suspend fun accessLog(token: String, clinicId: Long): ApiResult<AccessLog> = apiCall {
-        client.get("$baseUrl/clinics/$clinicId/access-log") { bearerAuth(token) }
+    /**
+     * Who opened or changed which patient, newest first (R-22), one page: pass the last page's [AccessLog.nextBefore]
+     * as [before] for the next, older one (F6). Administrator only; anyone else gets a failure.
+     */
+    suspend fun accessLog(token: String, clinicId: Long, before: Long? = null): ApiResult<AccessLog> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/access-log") { bearerAuth(token); before?.let { parameter("before", it) } }
     }
 
     /** R-22 (A04): this clinic's log lines after the one hashed [after], oldest first (administrator only). */

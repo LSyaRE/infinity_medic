@@ -157,21 +157,11 @@ private class DomainGauges(registry: MeterRegistry) {
     }
 }
 
-/** Prefix of the [OpsChecks] rows of the access-log verification, followed by the clinic id (A12, F6). */
-const val ACCESS_LOG_CHECK = "access_log:"
-
 /**
- * A12, R-22, R-25: verifies the access log and records one [OpsChecks] row per clinic (`access_log:<id>`), which the
- * metrics and the desktop's telemetry read. Runs hourly as the job `verify-access-logs`, on the desktop too.
- * ponytail: full chain each hour, and one chain for every clinic until A03 splits it; F6 verifies from the last
- * checkpoint once it lands, under the same job name and rows.
+ * Prefix of the [OpsChecks] rows of the access-log verification, followed by the clinic id (A12, F6); written by
+ * [com.luminesway.infinityclinic.audit.verifyAccessLogs].
  */
-fun verifyAccessLogs(db: Database, now: Long = System.currentTimeMillis()) {
-    val clinics = transaction(db) { AccessLogTable.select(AccessLogTable.clinicId).withDistinct().map { it[AccessLogTable.clinicId] } }
-    if (clinics.isEmpty()) return
-    val ok = verifyAccessLog(db)
-    clinics.forEach { recordCheck(db, "$ACCESS_LOG_CHECK$it", ok, now) }
-}
+const val ACCESS_LOG_CHECK = "access_log:"
 
 private val ROUTE_TEMPLATES = setOf("{document}", "{email}")
 

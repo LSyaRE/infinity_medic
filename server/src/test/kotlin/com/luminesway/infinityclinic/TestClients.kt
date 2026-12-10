@@ -4,6 +4,8 @@ import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.auth.MfaCode
 import com.luminesway.infinityclinic.auth.MfaSetup
+import com.luminesway.infinityclinic.auth.Profession
+import com.luminesway.infinityclinic.auth.Profile
 import com.luminesway.infinityclinic.auth.RecoveryCodes
 import com.luminesway.infinityclinic.auth.totpCode
 import com.luminesway.infinityclinic.auth.totpStep
@@ -27,6 +29,15 @@ fun ApplicationTestBuilder.jsonClient(): HttpClient = createClient { install(Con
 suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
     val token = jsonClient().postJson("/auth/register", Credentials(email, TEST_PASSWORD)).body<AuthResponse>().token
     return clientWith(token)
+}
+
+/**
+ * R-42 (F3): fills the signed-in account's profile with everything issuing a prescription or certificate needs
+ * (name, a valid cédula, [profession], ACESS registration). Keeps [specialty] and [name] when given.
+ */
+suspend fun HttpClient.completeProfile(profession: Profession = Profession.MEDICINE, name: String = "Dra. Ana Ruiz", specialty: String? = null) {
+    val res = putJson("/auth/profile", Profile(name = name, cedula = "0102030400", profession = profession, acessRegistration = "1005-2019-123", specialty = specialty))
+    check(res.status == HttpStatusCode.OK) { "completeProfile: ${res.status}" }
 }
 
 suspend fun HttpClient.postJson(url: String, body: Any): HttpResponse =

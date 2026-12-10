@@ -120,7 +120,8 @@
     <string name="new_patient_legally_incapable">Legally incapable (needs a legal representative)</string>
     <string name="new_patient_catastrophic">Catastrophic or rare disease (the ID will be shown instead of the name)</string>
     <string name="new_patient_representative_name">Representative’s name *</string>
-    <string name="new_patient_representative_document">Representative’s cédula *</string>
+    <string name="new_patient_representative_document">Representative’s ID number *</string>
+    <string name="new_patient_document_too_long">At most 32 characters.</string>
     <string name="new_patient_representative_relation">Relationship *</string>
     <string name="new_patient_representative_phone">Phone *</string>
     <string name="new_patient_blood_type">Blood type</string>
@@ -292,6 +293,7 @@
     <string name="access_log_show">View log</string>
     <string name="access_log_empty">Nobody has opened a record yet.</string>
     <string name="access_log_failed">Couldn’t load the access log.</string>
+    <string name="access_log_more">Load more</string>
     <string name="access_log_altered">The log was altered: a line was changed or deleted outside the app.</string>
     <string name="access_action_read">Opened the record</string>
     <string name="access_action_create">Registered</string>
@@ -309,6 +311,8 @@
     <string name="access_action_node_log_broken">The log uploaded by a computer had been altered</string>
     <string name="access_action_sync_pull">Synced</string>
     <string name="access_action_list">Viewed the patient list</string>
+    <string name="access_log_document_was">%1$s (was %2$s)</string>
+    <string name="access_action_document_changed">Corrected the document (it was this one)</string>
     <string name="action_more">More options</string>
     <string name="patient_export">Export patient data</string>
     <string name="patient_delete">Delete patient</string>
@@ -455,6 +459,7 @@
     <string name="patient_versions_empty">Not changed since it was registered.</string>
     <string name="patient_versions_failed">Couldn’t load the history. Try again.</string>
     <string name="patient_versions_by">%1$s · %2$s</string>
+    <string name="patient_version_synced">synced on %1$s</string>
     <string name="patient_versions_no_visible_changes">No changes you can see.</string>
     <string name="patient_versions_change">%1$s → %2$s</string>
     <string name="sync_field_typology">Typology</string>
@@ -632,6 +637,12 @@
     <string name="rest_certificate_issue_failed">Couldn’t issue the certificate. Check the data and try again.</string>
     <string name="rest_certificate_already_annulled">Someone already annulled that certificate. Its replacement is shown.</string>
     <string name="prescriptions_title">Prescriptions</string>
+    <string name="profile_incomplete_notice">Complete your professional profile to issue prescriptions and certificates. Missing: %1$s.</string>
+    <string name="profile_incomplete_action">Go to profile</string>
+    <string name="issuer_gap_name">name</string>
+    <string name="issuer_gap_cedula">valid cédula</string>
+    <string name="issuer_gap_acess">ACESS registration</string>
+    <string name="issuer_gap_profession">profession</string>
     <string name="prescription_new">New prescription</string>
     <string name="prescription_replace_title">Replace prescription</string>
     <string name="prescription_replace_hint">A new prescription will be issued; the original is kept and marked as replaced.</string>
@@ -650,7 +661,13 @@
     <string name="prescription_dose">Dose*</string>
     <string name="prescription_frequency">Frequency*</string>
     <string name="prescription_days">Duration (days)*</string>
-    <string name="prescription_quantity">Total quantity*</string>
+    <string name="prescription_amount">Quantity*</string>
+    <string name="prescription_unit">Unit or presentation*</string>
+    <string name="prescription_antimicrobial">Antimicrobial (the prescription is valid for 3 days)</string>
+    <string name="prescription_indications">Instructions for the patient</string>
+    <string name="prescription_indications_hint">Printed on the prescription's tear-off part, with each medicine's dosage. Optional.</string>
+    <string name="prescription_warning_signs">Warning signs</string>
+    <string name="prescription_recommendations">Recommendations</string>
     <string name="prescription_add_item">Add medicine</string>
     <string name="prescription_remove_item">Remove medicine</string>
     <string name="prescription_issue">Issue prescription</string>
@@ -665,6 +682,8 @@
     <string name="prescription_void_title">Void the prescription?</string>
     <string name="prescription_void_body">It stays in the record marked as voided, with your name and the date. This cannot be undone.</string>
     <string name="prescription_voided_done">Prescription voided.</string>
+    <string name="prescription_error_amount">Enter a number from 1 to 999</string>
+    <string name="prescription_error_note_too_long">Warning signs and recommendations take up to 1000 characters each</string>
     <string name="prescription_error_no_items">Add at least one medicine</string>
     <string name="prescription_error_incomplete">Fill in the fields marked * for each medicine</string>
     <string name="prescription_error_duration">The duration must be a number of days above zero</string>
@@ -784,4 +803,6 @@
     <string name="mfa_gate_title">Turn on two-step verification</string>
     <string name="mfa_gate_body">%1$s keeps patients’ health data, so your account needs a second step besides the password. Turn it on once and carry on.</string>
     <string name="mfa_gate_open_other">Open %1$s</string>
+    <string name="patient_document_change_title">Correct the document</string>
+    <string name="patient_document_change_body">The previous document stays in the history and the access log. Paper records with the old number still find this patient.</string>
 </resources>

@@ -80,11 +80,11 @@ class PatientTest {
         doc.newPatient(norte.id, ana)
         val path = "/clinics/${norte.id}/patients/1700000001"
 
-        val edited = doc.send(HttpMethod.Put, path, ana.copy(middleName = "María", allergies = "Penicilina, látex", document = "otro"))
+        val edited = doc.send(HttpMethod.Put, path, ana.copy(middleName = "María", allergies = "Penicilina, látex"))
         assertEquals(HttpStatusCode.OK, edited.status)
         val now = edited.body<PatientSummary>()
         assertEquals("Torres Ana María", now.fullName)
-        assertEquals("1700000001", now.document) // the path decides, the body can't move it
+        assertEquals("1700000001", now.document) // A16: a correction of the document is DocumentChangeTest's
         assertEquals("Penicilina, látex", doc.patients(norte.id, full = true).body<List<PatientSummary>>().single().allergies)
         // R-12: version 1 is kept whole, with who replaced it (R-11).
         val kept = transaction(db) { PatientVersions.selectAll().single() }
@@ -106,6 +106,27 @@ class PatientTest {
         assertEquals(HttpStatusCode.BadRequest, doc.send(HttpMethod.Put, path, ana.copy(firstSurname = " ")).status)
         assertEquals(HttpStatusCode.NotFound, doc.send(HttpMethod.Put, "/clinics/${norte.id}/patients/nadie", ana).status)
         assertEquals(HttpStatusCode.NotFound, signUp("otro@clinica.com").send(HttpMethod.Put, path, ana).status)
+    }
+
+    @Test
+    fun representativeDocumentTypeIsStoredAndVersioned() = testApplication {
+        // R-06, R-02 (F3): a minor's representative may identify with a passport; the type is kept and versioned.
+        val db = testDatabase()
+        application { module(db) }
+        val doc = signUp("doc@clinica.com")
+        val norte = doc.newClinic(Clinic(name = "Norte")).body<Clinic>()
+        val minor = PatientSummary(
+            firstSurname = "Torres", firstName = "Luis", document = "1710034065", birthDate = LocalDate(2020, 1, 1), sex = Sex.MALE,
+            documentType = DocumentType.CEDULA, representativeName = "Rosa Torres", representativeRelation = "Madre",
+            representativePhone = "0991234567", representativeDocumentType = DocumentType.PASAPORTE, representativeDocument = "AB123456",
+        )
+        assertEquals(HttpStatusCode.Created, doc.newPatient(norte.id, minor).status)
+        assertEquals(HttpStatusCode.BadRequest, doc.newPatient(norte.id, minor.copy(document = "1700000001", representativeDocumentType = null)).status)
+        val path = "/clinics/${norte.id}/patients/1710034065"
+        assertEquals(DocumentType.PASAPORTE, doc.send(HttpMethod.Get, path).body<PatientSummary>().representativeDocumentType)
+        doc.send(HttpMethod.Put, path, minor.copy(representativeDocumentType = DocumentType.CEDULA, representativeDocument = "1710034065"))
+        assertEquals(DocumentType.CEDULA, doc.send(HttpMethod.Get, path).body<PatientSummary>().representativeDocumentType)
+        assertTrue("PASAPORTE" in transaction(db) { PatientVersions.selectAll().single()[PatientVersions.data] })
     }
 
     @Test

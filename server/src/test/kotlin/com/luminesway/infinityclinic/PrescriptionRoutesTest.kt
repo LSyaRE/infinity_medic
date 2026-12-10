@@ -17,6 +17,7 @@ import com.luminesway.infinityclinic.consultations.DiagnosisKind
 import com.luminesway.infinityclinic.consultations.Prescription
 import com.luminesway.infinityclinic.consultations.PrescriptionItem
 import com.luminesway.infinityclinic.consultations.PrescriptionStatus
+import com.luminesway.infinityclinic.consultations.SYNC_CREATED_AT_HEADER
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
@@ -26,7 +27,12 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.todayIn
+import kotlin.time.Clock
 import kotlinx.serialization.json.Json
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.text.PDFTextStripper
@@ -36,7 +42,7 @@ import kotlin.test.*
 class PrescriptionRoutesTest {
 
 
-    private val item = PrescriptionItem("Amoxicilina", "Amoxil", "500 mg", "cápsula", "oral", "21 cápsulas", "1 cápsula", "cada 8 horas", 7)
+    private val item = PrescriptionItem("Amoxicilina", "Amoxil", "500 mg", "cápsula", "oral", "cápsulas", "1 cápsula", "cada 8 horas", 7, quantityAmount = 21)
 
     @Test
     fun issueVoidPrintAndExport() = testApplication {
@@ -139,6 +145,8 @@ class PrescriptionRoutesTest {
         val branch = clinic.branches.single().id
         admin.postJson("/clinics/${clinic.id}/members", Member("medico@clinica.com", Role.WORKER, branch, staffType = StaffType.MEDICINA))
         val colleague = signUp("medico@clinica.com")
+        admin.completeProfile()
+        colleague.completeProfile(name = "Dr. Pedro Mora")
         val dx = listOf(Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO))
         fun patient(document: String, type: DocumentType?) = PatientSummary(
             firstSurname = "Torres", firstName = "Luis", document = document, documentType = type,
@@ -175,5 +183,129 @@ class PrescriptionRoutesTest {
             assertEquals(status, response.status, document)
             if (status == HttpStatusCode.BadRequest) assertEquals(listOf("CONTROLLED_NO_DOCUMENT"), response.body<List<String>>())
         }
+    }
+
+    /** A clinic with one branch (in [city]), a patient and a consultation; returns the prescriptions URL and the consultation. */
+    private suspend fun ApplicationTestBuilder.setUp(
+        doc: HttpClient, city: String? = null, birth: LocalDate = LocalDate(1990, 1, 1), allergies: String? = null,
+        complete: Boolean = true,
+    ): Pair<String, Long> {
+        if (complete) doc.completeProfile()
+        val clinic = doc.postJson("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1", city = city)))).body<Clinic>()
+        val branch = clinic.branches.single().id
+        doc.postJson("/clinics/${clinic.id}/patients", PatientSummary(firstSurname = "Torres", firstName = "Luis", document = "1700000001", birthDate = birth, sex = Sex.MALE, branchId = branch, allergies = allergies,
+            representativeName = "Rosa Torres", representativeDocument = "1710034065", representativeRelation = "Madre", representativePhone = "0991234567"))
+        val patient = "/clinics/${clinic.id}/patients/1700000001"
+        val consultation = doc.postJson("$patient/consultations", Consultation(reason = "Tos", diagnoses = listOf(Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)))).body<Consultation>()
+        return "$patient/prescriptions" to consultation.id
+    }
+
+    @Test
+    fun syncedPrescriptionWithoutAmountIsAccepted() = testApplication {
+        // R-43 (F3): a desktop sync of the account's own prescription issued before F3 keeps its free quantity.
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, consultationId) = setUp(doc)
+        val legacy = Prescription(consultationId, listOf(item.copy(quantity = "21 cápsulas", quantityAmount = null)), authorEmail = "doc@clinica.com")
+        val past = System.currentTimeMillis() - 86_400_000
+        val res = doc.post(url) { header(SYNC_CREATED_AT_HEADER, "$past"); contentType(ContentType.Application.Json); setBody(legacy) }
+        assertEquals(HttpStatusCode.Created, res.status)
+        val fresh = doc.postJson(url, legacy)
+        assertEquals(HttpStatusCode.BadRequest, fresh.status)
+        assertEquals(listOf("QUANTITY_AMOUNT_INVALID"), fresh.body<List<String>>())
+    }
+
+    @Test
+    fun indicationsAreStoredWithThePrescription() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, consultationId) = setUp(doc)
+        doc.postJson(url, Prescription(consultationId, listOf(item), warningSigns = " Fiebre ", recommendations = " "))
+        val listed = doc.get(url).body<List<Prescription>>().single()
+        assertEquals("Fiebre", listed.warningSigns)
+        assertNull(listed.recommendations)
+    }
+
+    private suspend fun pdfText(response: HttpResponse): String =
+        Loader.loadPDF(response.readRawBytes()).use { PDFTextStripper().getText(it) }
+
+    @Test
+    fun prescriptionPdfHasEverythingTheAgreementAsks() = testApplication {
+        // R-43 (AM 0031-2020 art. 6 ⚠️): city, age in years and months under 5, allergies, CIE-10 on every prescription,
+        // quantity in numbers and words, antimicrobial validity and the tear-off indications.
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val birth = Clock.System.todayIn(TimeZone.of("America/Guayaquil")).minus(DatePeriod(years = 2, months = 3))
+        val (url, consultationId) = setUp(doc, city = "Quito", birth = birth, allergies = "Penicilina")
+        doc.putJson("/auth/profile", Profile(name = "Dra. Ana Ruiz", cedula = "0102030400", profession = Profession.MEDICINE, acessRegistration = "1005-2019-123", phone = "0991112222"))
+        val id = doc.postJson(
+            url,
+            Prescription(
+                consultationId, listOf(item.copy(antimicrobial = true)),
+                warningSigns = "Fiebre de más de 3 días", recommendations = "Abundantes líquidos",
+            ),
+        ).body<Prescription>().id
+        val text = pdfText(doc.get("$url/$id/pdf"))
+        for (expected in listOf(
+            "Ciudad: Quito", "Edad: 2 años 3 meses", "Alergias: Penicilina", "J06.9", "Cantidad: 21 (veintiuno) cápsulas",
+            "válida por 3 días", "Recortar por aquí", "Signos de alarma: Fiebre de más de 3 días", "Recomendaciones: Abundantes líquidos",
+            "Teléfono: 0991112222",
+        )) assertContains(text, expected)
+        assertFalse("Registro de la prescripción" in text) // only on controlled ones
+        assertTrue(text.indexOf("Indicaciones para el paciente") < text.lastIndexOf("Registro ACESS"))
+        assertTrue(text.indexOf("Recortar por aquí") < text.lastIndexOf("1. Amoxicilina"))
+    }
+
+    @Test
+    fun prescriptionPdfSaysWhenNoAllergiesAreRecorded() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, consultationId) = setUp(doc)
+        val id = doc.postJson(url, Prescription(consultationId, listOf(item))).body<Prescription>().id
+        val text = pdfText(doc.get("$url/$id/pdf"))
+        assertContains(text, "Alergias: no registradas")
+        assertContains(text, "Ciudad: —")
+        assertContains(text, "Edad: 3") // over 5: years only
+        assertFalse("meses" in text.substringAfter("Edad:").substringBefore("\n"))
+    }
+
+    @Test
+    fun legacyPrescriptionPrintsItsFreeQuantity() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, consultationId) = setUp(doc)
+        val legacy = Prescription(consultationId, listOf(item.copy(quantity = "21 cápsulas", quantityAmount = null)), authorEmail = "doc@clinica.com")
+        val id = doc.post(url) {
+            header(SYNC_CREATED_AT_HEADER, "${System.currentTimeMillis() - 86_400_000}"); contentType(ContentType.Application.Json); setBody(legacy)
+        }.body<Prescription>().id
+        assertContains(pdfText(doc.get("$url/$id/pdf")), "Cantidad: 21 cápsulas")
+    }
+
+    @Test
+    fun issuingNeedsACompleteProfile() = testApplication {
+        // R-42 (F3): name, valid cédula, profession and ACESS registration before issuing.
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, consultationId) = setUp(doc, complete = false)
+        val refused = doc.postJson(url, Prescription(consultationId, listOf(item)))
+        assertEquals(HttpStatusCode.BadRequest, refused.status)
+        assertEquals(listOf("PROFILE_INCOMPLETE"), refused.body<List<String>>())
+        doc.completeProfile()
+        assertEquals(HttpStatusCode.Created, doc.postJson(url, Prescription(consultationId, listOf(item))).status)
+    }
+
+    @Test
+    fun voidingIsAllowedWithAnIncompleteProfile() = testApplication {
+        // R-42 (F3): voiding issues nothing, so the administrator voids with an empty profile.
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        val (url, consultationId) = setUp(admin, complete = false)
+        val clinicId = url.substringAfter("/clinics/").substringBefore('/').toLong()
+        val branch = admin.get("/clinics").body<List<Clinic>>().single().branches.single().id
+        admin.postJson("/clinics/$clinicId/members", Member("doc@clinica.com", Role.WORKER, branch, staffType = StaffType.MEDICINA))
+        val doc = signUp("doc@clinica.com")
+        doc.completeProfile()
+        val issued = doc.postJson(url, Prescription(consultationId, listOf(item))).body<Prescription>()
+        assertEquals(HttpStatusCode.Created, admin.postJson(url, Prescription(0, status = PrescriptionStatus.ANULADA, replacesId = issued.id)).status)
     }
 }

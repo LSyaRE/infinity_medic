@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.patients
 
+import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.settings.SettingsScreen
 import com.luminesway.infinityclinic.isAppShortcut
 import com.luminesway.infinityclinic.ui.focusRing
@@ -44,6 +45,8 @@ import com.luminesway.infinityclinic.auth.ProfileAvatar
 import com.luminesway.infinityclinic.auth.ProfileScreen
 import com.luminesway.infinityclinic.clinics.TeamScreen
 import com.luminesway.infinityclinic.consultations.ConsultationsScreen
+import com.luminesway.infinityclinic.consultations.IssuerGap
+import com.luminesway.infinityclinic.consultations.issuerGaps
 import com.luminesway.infinityclinic.consultations.prescribes
 import com.luminesway.infinityclinic.destinationsFor
 import com.luminesway.infinityclinic.clinics.Clinic
@@ -157,7 +160,7 @@ fun MainScreen(
         }
     }
     val primaryAction: () -> Unit =
-        if (destination == Destination.CLINICS) ({ openClinicEditor(Clinic(name = "")) }) else ({ createPatient(null) })
+        if (destination == Destination.CLINICS) ({ openClinicEditor(Clinic(name = "", uid = newUid())) }) else ({ createPatient(null) })
     val primaryLabel = if (destination == Destination.CLINICS) Res.string.clinic_new else Res.string.patients_create
     suspend fun notify(text: String) {
         // Replace whatever is showing (e.g. the persistent "disconnected" notice) so this is seen now.
@@ -408,7 +411,7 @@ fun MainScreen(
                     ClinicTopBar(
                         wide, showMenu = !rail, searchOpen, session, profile ?: Profile(email = session.email), clinic, clinics,
                         onClinicSelected = ::switchTo,
-                        onNewClinic = { openClinicEditor(Clinic(name = "")) },
+                        onNewClinic = { openClinicEditor(Clinic(name = "", uid = newUid())) },
                         onManageClinics = { goTo(Destination.CLINICS) },
                         onMenuClick = { scope.launch { drawer.open() } },
                         onSearchClick = { searchOpen = true },
@@ -524,6 +527,9 @@ fun MainScreen(
                         myEmail = session.email,
                         missingRepresentative = patient.missingRepresentative(today()),
                         documentType = patient.documentType,
+                        // R-42 (F3): until the profile loads, assume it's incomplete; the server checks anyway.
+                        issuerGaps = profile?.issuerGaps() ?: IssuerGap.entries.toSet(),
+                        onOpenProfile = { goTo(Destination.PROFILE) },
                     )
                 } else {
                     PatientOverview(
@@ -618,7 +624,7 @@ fun MainScreen(
                 onSave = { patient ->
                     saving = true
                     scope.launch {
-                        val result = api.update(session.token, clinic.id, patient)
+                        val result = api.update(session.token, clinic.id, patient, target.document)
                         saving = false
                         // On failure the dialog stays open with everything typed, so the user can just retry.
                         when (result) {
@@ -629,6 +635,8 @@ fun MainScreen(
                                 notify(getString(Res.string.patient_updated, result.value.displayLabel))
                             }
                             ApiResult.SessionExpired -> { editingPatient = null; sessionExpired() }
+                            // A16 (R-03): another patient has, or once had, the corrected document.
+                            ApiResult.Conflict -> notify(getString(Res.string.new_patient_document_taken))
                             else -> notify(getString(Res.string.new_patient_save_failed))
                         }
                     }

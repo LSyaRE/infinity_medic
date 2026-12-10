@@ -8,6 +8,8 @@ import com.luminesway.infinityclinic.audit.AccessLogImport
 import com.luminesway.infinityclinic.audit.AccessLogImported
 import com.luminesway.infinityclinic.audit.AccessLogLine
 import com.luminesway.infinityclinic.audit.chainIntact
+import com.luminesway.infinityclinic.audit.clinicKey
+import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.audit.hashOf
 import com.luminesway.infinityclinic.audit.importAccessLines
 import com.luminesway.infinityclinic.audit.verifyAccessLog
@@ -144,7 +146,7 @@ class AccessLogImportTest {
     @Test
     fun exportCarriesImportedLinesAndTerminationErasesThem() {
         val db = testDatabase()
-        val clinic = ClinicService(db).create("doc@clinica.com", Clinic(name = "Norte"))
+        val clinic = (ClinicService(db).create("doc@clinica.com", Clinic(name = "Norte")) as ClinicService.Created.New).clinic
         transaction(db) { importAccessLines(clinic.id, node, desktopLines("a")) }
         val zip = ExportService(db).export(clinic, "doc@clinica.com")
         val files = buildMap { ZipInputStream(zip.inputStream()).use { z -> while (true) put((z.nextEntry ?: break).name, z.readBytes().decodeToString()) } }
@@ -153,5 +155,26 @@ class AccessLogImportTest {
         assertTrue(chainIntact(json.decodeFromString<List<AccessLogLine>>(files.getValue("bitacora-cadena.json"))))
         assertIs<ExportService.Termination.Done>(ExportService(db).terminate(clinic, "Norte", "doc@clinica.com"))
         assertEquals(0, transaction(db) { AccessLogTable.selectAll().where { AccessLogTable.originNode eq node }.count() })
+    }
+
+    /** R-22 (A04 + F6): a keyed desktop batch is checked by its links and re-signed here with this server's key. */
+    @Test
+    fun aKeyedDesktopBatchIsReSignedInTheClinicChain() {
+        val db = testDatabase(); setAccessLogKey(db, ByteArray(32) { 1 })
+        val desktopKey = clinicKey(ByteArray(32) { 2 }, 99)
+        var prev = ""
+        val batch = listOf("a", "b").mapIndexed { i, d ->
+            val e = AccessEntry(1_000L + i, "ana@clinica.com", 99, d, AccessAction.READ)
+            AccessLogLine(e, prev, hashOf(prev, e, desktopKey), 3).also { prev = it.hash }
+        }
+        transaction(db) { importAccessLines(7, node, batch) }
+        val rows = lines(db)
+        assertEquals(listOf(3, 3), rows.map { it[AccessLogTable.hashVersion] })
+        assertEquals(listOf(3, 3), rows.map { it[AccessLogTable.originVersion] })
+        assertEquals(batch.map { it.hash }, rows.map { it[AccessLogTable.originHash] })
+        assertTrue(rows.none { it[AccessLogTable.action] == AccessAction.NODE_LOG_BROKEN.name })
+        assertTrue(verifyAccessLog(db, 7))
+        transaction(db) { importAccessLines(7, node, listOf(batch[1].copy(prevHash = "x"))) } // already there: ignored
+        assertEquals(2, lines(db).size)
     }
 }

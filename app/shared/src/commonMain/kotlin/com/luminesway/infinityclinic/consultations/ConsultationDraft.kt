@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.cie10.Diagnosis as Cie10Entry
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.datetime.LocalDate
@@ -30,6 +31,7 @@ enum class Vital(val label: StringResource, val decimal: Boolean) {
  * seen (R-11), null for now; see [withAttendedOn]. A past day is [attendedDayOnly] unless a time is typed in
  * [attendedTime] ("14:30", optional, C26), which [toConsultation] joins to it. [transcribedFromPaper] marks a visit
  * first written on paper while the system was down and typed in later (R-26); it applies to today too, the usual case of an outage.
+ * A08: [uid] is made once per draft, so saving it twice (a double click, a retry after a timeout) stores one consultation.
  */
 data class ConsultationDraft(
     val reason: String = "",
@@ -44,6 +46,7 @@ data class ConsultationDraft(
     val transcribedFromPaper: Boolean = false,
     val attendedDayOnly: Boolean = false,
     val attendedTime: String = "",
+    val uid: String = newUid(),
 ) {
     /**
      * R-11: the patient was seen on [day], to record a past visit. A past one is stored at its start, day only, unless
@@ -75,6 +78,7 @@ data class ConsultationDraft(
         replacesId = replaces?.id, attendedAt = timedAttendedAt(zone) ?: attendedAt,
         attendedDayOnly = attendedDayOnly && attendedAt != null && timedAttendedAt(zone) == null,
         transcribedFromPaper = transcribedFromPaper,
+        uid = uid,
     ).cleaned()
 
     /** C26: a day-only [attendedAt] at the readable [attendedTime] of that day, in [zone]; null otherwise. */
