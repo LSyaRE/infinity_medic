@@ -108,6 +108,7 @@ class PrescriptionService(private val db: Database) {
         val issuer = p.issuer.orProfileOf(by, syncedAt != null)
         val stored = p.copy(
             consultationId = consultationId, items = if (voiding) emptyList() else p.items, controlled = p.controlled && !voiding,
+            warningSigns = p.warningSigns.takeUnless { voiding }, recommendations = p.recommendations.takeUnless { voiding },
             clinicId = clinicId, document = document, authorEmail = by, issuedAt = issued, replacedById = null, issuer = issuer,
         )
         val id = Prescriptions.insert {
@@ -120,6 +121,8 @@ class PrescriptionService(private val db: Database) {
             it[status] = stored.status.name
             it[controlled] = stored.controlled
             it[items] = Json.encodeToString(stored.items)
+            it[warningSigns] = stored.warningSigns
+            it[recommendations] = stored.recommendations
             it[replacesId] = stored.replacesId
             Prescriptions.issuer.write(it, issuer)
         }[Prescriptions.id]
@@ -201,6 +204,8 @@ internal fun toPrescriptions(rows: List<ResultRow>): List<Prescription> {
             controlled = it[Prescriptions.controlled],
             status = PrescriptionStatus.valueOf(it[Prescriptions.status]),
             replacesId = it[Prescriptions.replacesId],
+            warningSigns = it[Prescriptions.warningSigns],
+            recommendations = it[Prescriptions.recommendations],
             id = it[Prescriptions.id],
             clinicId = it[Prescriptions.clinicId],
             document = it[Prescriptions.document],
@@ -235,7 +240,8 @@ fun Route.prescriptionRoutes(service: PrescriptionService) {
             if (!voiding && !clinic.myStaffType.prescribes) return@post call.respond(HttpStatusCode.Forbidden)
             val syncedAt = call.syncedCreatedAt(sent.authorEmail)
             val document = call.parameters["document"].orEmpty()
-            val errors = sent.validate(service.documentType(call.visibleClinics, document))
+            // R-43 (F3): a sync copy issued before F3 keeps its free-text quantity.
+            val errors = sent.validate(service.documentType(call.visibleClinics, document), allowLegacy = syncedAt != null)
             if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
             when (val outcome = service.create(call.visibleClinics, document, sent, call.owner, syncedAt, clinic.isAdmin)) {
                 is PrescriptionService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.prescription)

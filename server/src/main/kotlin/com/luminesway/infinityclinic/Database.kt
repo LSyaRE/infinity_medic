@@ -298,6 +298,8 @@ object Prescriptions : Table("prescriptions") {
     val status = varchar("status", 16) // PrescriptionStatus name
     val controlled = bool("controlled")
     val items = text("items") // List<PrescriptionItem> JSON
+    val warningSigns = text("warning_signs").nullable() // R-43 (F3): tear-off indications
+    val recommendations = text("recommendations").nullable()
     internal val issuer = IssuerColumns(this) // R-11, R-42: the author's profile when issued
     val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
     override val primaryKey = PrimaryKey(id)

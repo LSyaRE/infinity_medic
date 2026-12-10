@@ -17,6 +17,7 @@ import com.luminesway.infinityclinic.consultations.DiagnosisKind
 import com.luminesway.infinityclinic.consultations.Prescription
 import com.luminesway.infinityclinic.consultations.PrescriptionItem
 import com.luminesway.infinityclinic.consultations.PrescriptionStatus
+import com.luminesway.infinityclinic.consultations.SYNC_CREATED_AT_HEADER
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
@@ -36,7 +37,7 @@ import kotlin.test.*
 class PrescriptionRoutesTest {
 
 
-    private val item = PrescriptionItem("Amoxicilina", "Amoxil", "500 mg", "cápsula", "oral", "21 cápsulas", "1 cápsula", "cada 8 horas", 7)
+    private val item = PrescriptionItem("Amoxicilina", "Amoxil", "500 mg", "cápsula", "oral", "cápsulas", "1 cápsula", "cada 8 horas", 7, quantityAmount = 21)
 
     @Test
     fun issueVoidPrintAndExport() = testApplication {
@@ -175,5 +176,43 @@ class PrescriptionRoutesTest {
             assertEquals(status, response.status, document)
             if (status == HttpStatusCode.BadRequest) assertEquals(listOf("CONTROLLED_NO_DOCUMENT"), response.body<List<String>>())
         }
+    }
+
+    /** A clinic with one branch (in [city]), a patient and a consultation; returns the prescriptions URL and the consultation. */
+    private suspend fun ApplicationTestBuilder.setUp(
+        doc: HttpClient, city: String? = null, birth: LocalDate = LocalDate(1990, 1, 1), allergies: String? = null,
+    ): Pair<String, Long> {
+        val clinic = doc.postJson("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1", city = city)))).body<Clinic>()
+        val branch = clinic.branches.single().id
+        doc.postJson("/clinics/${clinic.id}/patients", PatientSummary(firstSurname = "Torres", firstName = "Luis", document = "1700000001", birthDate = birth, sex = Sex.MALE, branchId = branch, allergies = allergies))
+        val patient = "/clinics/${clinic.id}/patients/1700000001"
+        val consultation = doc.postJson("$patient/consultations", Consultation(reason = "Tos", diagnoses = listOf(Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)))).body<Consultation>()
+        return "$patient/prescriptions" to consultation.id
+    }
+
+    @Test
+    fun syncedPrescriptionWithoutAmountIsAccepted() = testApplication {
+        // R-43 (F3): a desktop sync of the account's own prescription issued before F3 keeps its free quantity.
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, consultationId) = setUp(doc)
+        val legacy = Prescription(consultationId, listOf(item.copy(quantity = "21 cápsulas", quantityAmount = null)), authorEmail = "doc@clinica.com")
+        val past = System.currentTimeMillis() - 86_400_000
+        val res = doc.post(url) { header(SYNC_CREATED_AT_HEADER, "$past"); contentType(ContentType.Application.Json); setBody(legacy) }
+        assertEquals(HttpStatusCode.Created, res.status)
+        val fresh = doc.postJson(url, legacy)
+        assertEquals(HttpStatusCode.BadRequest, fresh.status)
+        assertEquals(listOf("QUANTITY_AMOUNT_INVALID"), fresh.body<List<String>>())
+    }
+
+    @Test
+    fun indicationsAreStoredWithThePrescription() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, consultationId) = setUp(doc)
+        doc.postJson(url, Prescription(consultationId, listOf(item), warningSigns = " Fiebre ", recommendations = " "))
+        val listed = doc.get(url).body<List<Prescription>>().single()
+        assertEquals("Fiebre", listed.warningSigns)
+        assertNull(listed.recommendations)
     }
 }

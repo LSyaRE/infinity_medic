@@ -7,16 +7,20 @@ import com.luminesway.infinityclinic.consultations.PrescriptionItem
 import com.luminesway.infinityclinic.consultations.PrescriptionStatus
 import com.luminesway.infinityclinic.consultations.mayBeReplacedBy
 import com.luminesway.infinityclinic.consultations.prescribes
+import com.luminesway.infinityclinic.consultations.quantityText
 import com.luminesway.infinityclinic.consultations.validate
 import com.luminesway.infinityclinic.patients.DocumentType
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertNull
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** R-43, verified parts only: LOS arts. 7 g and 168, ACESS‑2022‑0046. */
 class PrescriptionTest {
-    private val item = PrescriptionItem("Paracetamol", null, "500 mg", "tableta", "oral", "20", "1 tableta", "cada 8 horas", 5)
+    private val item = PrescriptionItem("Paracetamol", null, "500 mg", "tableta", "oral", "tabletas", "1 tableta", "cada 8 horas", 5, quantityAmount = 20)
 
     @Test
     fun aCompletePrescriptionIsValid() {
@@ -68,5 +72,37 @@ class PrescriptionTest {
     fun onlyMedicineDentistryAndObstetricsPrescribe() {
         assertEquals(setOf(StaffType.MEDICINA, StaffType.ODONTOLOGIA, StaffType.OBSTETRICIA), StaffType.entries.filter { it.prescribes }.toSet())
         assertTrue(!StaffType.ENFERMERIA.prescribes && !StaffType.RECEPCION.prescribes)
+    }
+
+    @Test
+    fun quantityAmountMustBeOneTo999() {
+        // R-43, AM 0031-2020 art. 6: the quantity in numbers and words; numberToSpanishWords covers 0..999.
+        fun with(n: Int?) = Prescription(1, listOf(item.copy(quantityAmount = n))).validate()
+        assertContains(with(null), PrescriptionError.QUANTITY_AMOUNT_INVALID)
+        assertContains(with(0), PrescriptionError.QUANTITY_AMOUNT_INVALID)
+        assertContains(with(1000), PrescriptionError.QUANTITY_AMOUNT_INVALID)
+        assertTrue(with(21).isEmpty())
+        assertTrue(Prescription(1, listOf(item.copy(quantityAmount = null))).validate(allowLegacy = true).isEmpty())
+    }
+
+    @Test
+    fun quantityTextSpellsTheAmount() {
+        assertEquals("21 (veintiuno) cápsulas", item.copy(quantity = "cápsulas", quantityAmount = 21).quantityText())
+        assertEquals("21 cápsulas", item.copy(quantity = "21 cápsulas", quantityAmount = null).quantityText())
+    }
+
+    @Test
+    fun notesAreTrimmedAndCapped() {
+        assertNull(Prescription(1, listOf(item), warningSigns = "  ").cleaned().warningSigns)
+        assertEquals("Fiebre", Prescription(1, listOf(item), recommendations = " Fiebre ").cleaned().recommendations)
+        assertContains(Prescription(1, listOf(item), recommendations = "x".repeat(1001)).validate(), PrescriptionError.NOTE_TOO_LONG)
+    }
+
+    @Test
+    fun prescriptionsStoredBeforeF3StillDecode() {
+        val old = """[{"genericName":"Amoxicilina","concentration":"500 mg","form":"cápsula","route":"oral","quantity":"21 cápsulas","dose":"1","frequency":"c/8h","durationDays":7}]"""
+        val decoded = Json.decodeFromString<List<PrescriptionItem>>(old).single()
+        assertNull(decoded.quantityAmount)
+        assertFalse(decoded.antimicrobial)
     }
 }
