@@ -230,6 +230,7 @@
     <string name="clinic_terminate_body">The clinic, its branches, team, patients and consultations are erased from the server. This can’t be undone. Type the clinic’s name to confirm.</string>
     <string name="clinic_terminate_name">Clinic name</string>
     <string name="clinic_terminate_not_exported">Something changed after the last export, or it was never exported. Export again before erasing.</string>
+    <string name="clinic_terminate_shared_records">Another clinic that shares patients has records in this clinic's branches. It can't be terminated on its own: stop sharing patients or terminate both.</string>
     <string name="clinic_terminate_wrong_name">The name doesn’t match.</string>
     <string name="clinic_terminate_failed">The clinic couldn’t be erased. Check the connection and try again.</string>
     <string name="clinic_terminated">“%1$s” and all its data were erased.</string>

@@ -12,6 +12,7 @@ import com.luminesway.infinityclinic.incidents.Incident
 import com.luminesway.infinityclinic.sync.NodeTelemetry
 import io.ktor.client.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.*
 import io.ktor.http.*
 
 class ClinicApi(
@@ -122,16 +123,21 @@ class ClinicApi(
     }
 
     /**
-     * R-33: erases the clinic and all its data for good. [ApiResult.Conflict]: no export since its last change.
+     * R-33: erases the clinic and all its data for good. [ApiResult.Conflict]: no export since its last change or,
+     * when the second value is true, a clinic that shares patients wrote records with this one's branches.
      * [ApiResult.Rejected]: [clinicName] isn't its name. Answers with the clinic as it was and the access-log lines
      * written after the export, which the caller must save for the clinic (C37, C20).
      */
-    suspend fun terminate(token: String, clinicId: Long, clinicName: String): ApiResult<TerminationReceipt> = apiCall {
-        client.post("$baseUrl/clinics/$clinicId/terminate") {
-            bearerAuth(token)
-            contentType(ContentType.Application.Json)
-            setBody(TerminateRequest(clinicName))
+    suspend fun terminate(token: String, clinicId: Long, clinicName: String): Pair<ApiResult<TerminationReceipt>, Boolean> {
+        var sharedRecords = false
+        val result = apiCall<TerminationReceipt> {
+            client.post("$baseUrl/clinics/$clinicId/terminate") {
+                bearerAuth(token)
+                contentType(ContentType.Application.Json)
+                setBody(TerminateRequest(clinicName))
+            }.also { if (it.status == HttpStatusCode.Conflict) sharedRecords = "SHARED_RECORDS" in it.bodyAsText() }
         }
+        return result to sharedRecords
     }
 
     suspend fun removeMember(token: String, clinicId: Long, email: String): ApiResult<Member> = apiCall {
