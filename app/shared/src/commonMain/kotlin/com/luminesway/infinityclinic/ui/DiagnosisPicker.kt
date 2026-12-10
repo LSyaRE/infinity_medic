@@ -1,6 +1,5 @@
 package com.luminesway.infinityclinic.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,7 +66,7 @@ fun DiagnosisPicker(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { onSelect(diagnosis) }
+                    .clickableRow(onClick = { onSelect(diagnosis) })
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Text(

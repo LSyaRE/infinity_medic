@@ -368,7 +368,11 @@ Every text goes through `stringResource` in both languages; the same action keep
   `ChoiceField` (read-only outlined field opening a menu of a few fixed options: branch, province, professional, day),
   `AppointmentRow` (time in a column as wide as the widest «HH:mm–HH:mm» at the current font scale, so patients line up, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; narrower than 600dp in two lines: time · chip · ⋮, then patient and professional · note; agenda, a patient's «Citas», dashboard),
   `ProfileIncompleteNotice` (one outlined line: what the professional profile lacks to prescribe and certify (R-42) + «Completar perfil»; Historia clínica and Inicio for non-administrator health staff),
-  `StatTile` (one headline figure: `labelLarge` label, `headlineMedium` value, optional one-line hint, outlined card; «—» for no data, never 0; the dashboard's counts). Use these instead of
+  `StatTile` (one headline figure: `labelLarge` label, `headlineMedium` value, optional one-line hint, outlined card; «—» for no data, never 0; the dashboard's counts),
+  `InitialsAvatar` (initials in a circle, or the clinic's rounded square; text sized from the circle, not the font scale, so 200% text never spills; `primaryContainer` patient rows, `primary` band, neutral `surfaceContainerHigh` people, `primary` clinic without logo),
+  `Modifier.clickableRow` (`ui/ClickableRow.kt`: a whole row as one button: ≥48dp, role Button, optional click label, keyboard focus ring and ripple in the row's shape, `selected` read out where one row is current; every row, result and tile that opens or picks something),
+  `PatientRow` / `AddPatientOption` / `Modifier.optionKeys` (`ui/PatientRow.kt`: avatar, `displayLabel` (R-08) and a muted line, optional selected state on `secondaryContainer`, trailing slot; the patients table, the list pane, the search palette and the booking picker, which share ↑/↓ + Enter and end in «Agregar nuevo paciente «…»»),
+  `DocumentActions` (the consultation's verbs Recetar · Certificado · Consentimiento · Exámenes as icon + text buttons; the caller leaves out what the role never uses (R-21) and disables with a reason what the profile can't use yet (R-42); the card and its «Consulta guardada · ¿Qué sigue?» line). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of
   guidance. No dead sentences: the body leads somewhere. Its optional `action` (an **outlined** button under the body) is
@@ -398,7 +402,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   from 600dp; narrower, each row is two lines: its first cell, then «Completadas 3 · Pendientes 1 · …» muted (D5).
 - **Search palette (documentation-style):** the header shows an input-like trigger ("Buscar paciente…" + the shortcut:
   `⌘K` on Apple keyboards, `Ctrl K` elsewhere, no hint on phones/tablets; an icon button below 600dp). It opens a full-window overlay: 50% black backdrop over everything, panel max 640dp
-  near the top, options below. When nothing matches, the highlighted option is "Agregar nuevo paciente «…»".
+  near the top, options below. Options are `PatientRow`s (avatar, name, «Doc. · edad»); the highlighted one on `secondaryContainer`. When nothing matches, the highlighted option is "Agregar nuevo paciente «…»".
   ↑/↓ move, Enter picks, Esc, the «Esc» button (48dp, «Cerrar búsqueda») or a backdrop click closes. The backdrop is
   `scrim` at 50%. It is a modal (H14): focus can't leave the panel, everything behind it is hidden from screen
   readers, the field is named by its hint and the highlighted option is announced as selected. It stays in the
@@ -445,12 +449,15 @@ Every text goes through `stringResource` in both languages; the same action keep
   outlined block per medicine, concentration · form and dose · frequency · duration on one row from a 600dp window →
   Indicaciones → Revisar); the consent follows form 024 (Tipo y estado, with the chip groups «Decisión», «Tipo de
   procedimiento», «Tipo de atención» → Procedimiento → Beneficios y riesgos → Alternativas y cuidados posteriores,
-  with the witness and the fixed text → Revisar). "Ver versiones anteriores (n)" lists the
+  with the witness and the fixed text → Revisar). Right after "Guardar consulta" (or a correction) the saved card scrolls into view with «Consulta guardada · ¿Qué
+  sigue?» (check icon, announced, ✕ to dismiss) above its verbs, so the prescription or certificate is one click away
+  (E4). "Ver versiones anteriores (n)" lists the
   replaced ones, muted and marked "Reemplazada el …". The consultation form and the new-prescription dialog keep the
   `AllergyStrip` on top, outside their scroll (R-43). "Recetas" in the overview is a read-only list with one muted
   line saying prescriptions are issued from a consultation in Historia clínica.
 - **New patient modal (`NewPatientDialog.kt`):** opened by "Nuevo paciente", `Ctrl/⌘+N` or "Agregar nuevo paciente «…»"
-  in search (prefills the name). A 4-step `StepDialog` (progress bar + "Paso n de 4 · título" + one-line hint) so it
+  in search or in the booking dialog's patient picker (prefills the name; from booking, the saved patient is picked in
+  the booking instead of opening). A 4-step `StepDialog` (progress bar + "Paso n de 4 · título" + one-line hint) so it
   never shows more than ~4 fields at once: 1 Identificación (full name*, ID document*, date of birth* with picker
   and live age, biological sex* as chips), 2 Contacto (phone, email, address), 3 Contacto de emergencia (name,
   relationship, phone), 4 Salud (blood type chips, tap again to clear; allergies, chronic conditions, current

@@ -1,6 +1,5 @@
 package com.luminesway.infinityclinic.ui
 
-import androidx.compose.foundation.clickable
 import com.luminesway.infinityclinic.patients.display
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Icon
@@ -111,7 +110,7 @@ fun AppointmentRow(
         }
     }
     BoxWithConstraints(
-        modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickableRow(onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         if (maxWidth < TwoLineBelow) {

@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.Role
@@ -54,6 +53,9 @@ import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.foldForSearch
 import com.luminesway.infinityclinic.shortcutHint
 import com.luminesway.infinityclinic.ui.KeyHint
+import com.luminesway.infinityclinic.ui.PatientRow
+import com.luminesway.infinityclinic.ui.AddPatientOption
+import com.luminesway.infinityclinic.ui.optionKeys
 import com.luminesway.infinityclinic.ui.WithTooltip
 import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.painterResource
@@ -232,15 +234,9 @@ private fun PalettePanel(
             // Swallow clicks so they don't reach the backdrop.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.Escape -> { onDismiss(); true }
-                    Key.DirectionDown -> { if (options.isNotEmpty()) selected = (current + 1) % options.size; true }
-                    Key.DirectionUp -> { if (options.isNotEmpty()) selected = (current - 1 + options.size) % options.size; true }
-                    Key.Enter, Key.NumPadEnter -> { options.getOrNull(current)?.let(::choose); true }
-                    else -> false
-                }
-            },
+                (event.type == KeyEventType.KeyDown && event.key == Key.Escape).also { if (it) onDismiss() }
+            }
+            .optionKeys(options.size, current, onHighlight = { selected = it }, onPick = { choose(options[it]) }),
     ) {
         Column {
             Row(Modifier.height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -326,42 +322,17 @@ private fun PalettePanel(
     }
 }
 
+/** H14: the highlighted option is announced as selected as ↑/↓ move it; Enter's hint sits at its end. */
 @Composable
 private fun OptionRow(option: SearchOption, highlighted: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(if (highlighted) colors.primaryContainer else Color.Transparent, MaterialTheme.shapes.medium)
-            // H14: the highlighted option is announced as selected as ↑/↓ move it.
-            .selectable(selected = highlighted, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val content = if (highlighted) colors.onPrimaryContainer else colors.onSurface
-        when (option) {
-            is SearchOption.Patient -> Column(Modifier.weight(1f)) {
-                Text(option.patient.displayLabel, style = MaterialTheme.typography.bodyLarge, color = content)
-                Text(
-                    stringResource(Res.string.patient_meta, option.patient.document, option.patient.age),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (highlighted) content else colors.onSurfaceVariant,
-                )
-            }
-            is SearchOption.AddNew -> {
-                Icon(painterResource(Res.drawable.ic_person_add), null, Modifier.size(20.dp), tint = content)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    stringResource(Res.string.search_add_named, option.name),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = content,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        if (highlighted) KeyHint(stringResource(Res.string.search_enter))
+    val enter: @Composable RowScope.() -> Unit = { if (highlighted) KeyHint(stringResource(Res.string.search_enter)) }
+    when (option) {
+        is SearchOption.Patient -> PatientRow(
+            option.patient, onClick,
+            supporting = stringResource(Res.string.patient_meta, option.patient.document, option.patient.age),
+            selected = highlighted, trailing = enter,
+        )
+        is SearchOption.AddNew -> AddPatientOption(option.name, onClick, selected = highlighted, trailing = enter)
     }
 }
 

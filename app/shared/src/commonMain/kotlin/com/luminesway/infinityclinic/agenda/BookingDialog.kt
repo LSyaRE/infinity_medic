@@ -1,6 +1,5 @@
 package com.luminesway.infinityclinic.agenda
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +18,9 @@ import com.luminesway.infinityclinic.ui.DialogError
 import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.hhmm
+import com.luminesway.infinityclinic.ui.PatientRow
+import com.luminesway.infinityclinic.ui.AddPatientOption
+import com.luminesway.infinityclinic.ui.optionKeys
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -33,6 +35,9 @@ import org.jetbrains.compose.resources.stringResource
  *
  * @param patients whom to pick from; unused when [initial] already names the patient.
  * @param onBooked runs with the appointment as stored, after the server accepted it.
+ * @param onAddPatient opens the new-patient form prefilled with the typed name, from the picker's last option
+ *   «Agregar nuevo paciente «…»»; the caller runs the callback with the patient once saved, and they get picked here.
+ *   Null leaves the option out.
  */
 @Composable
 fun BookingDialog(
@@ -45,6 +50,7 @@ fun BookingDialog(
     onBooked: (Appointment) -> Unit,
     onSessionExpired: () -> Unit,
     rescheduling: Appointment? = null,
+    onAddPatient: ((name: String, onCreated: (PatientSummary) -> Unit) -> Unit)? = null,
 ) {
     val api = remember { AgendaApi() }
     val scope = rememberCoroutineScope()
@@ -53,6 +59,7 @@ fun BookingDialog(
     var slots by remember { mutableStateOf<List<Slot>?>(null) }
     var slotsReload by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
+    var highlighted by remember { mutableStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<StringResource?>(null) }
     var dayValid by remember { mutableStateOf(true) }
@@ -112,17 +119,25 @@ fun BookingDialog(
                         if (!patientFixed) TextButton(onClick = { draft = draft.copy(document = null) }) { Text(stringResource(Res.string.booking_change)) }
                     }
                 } else {
+                    // E3: the search palette's picker: ↑/↓ and Enter, and «Agregar nuevo paciente «…»» last when it can.
+                    val trimmed = query.trim()
+                    val found = patients.filter { trimmed.isNotEmpty() && it.matches(trimmed) }.take(5)
+                    val canAdd = onAddPatient != null && trimmed.isNotEmpty()
+                    val count = found.size + if (canAdd) 1 else 0
+                    val current = highlighted.coerceIn(0, (count - 1).coerceAtLeast(0))
+                    fun pick(index: Int) {
+                        val p = found.getOrNull(index)
+                        if (p != null) { draft = draft.copy(document = p.document); query = "" }
+                        else onAddPatient?.invoke(trimmed) { created -> draft = draft.copy(document = created.document); query = "" }
+                    }
                     OutlinedTextField(
-                        query, { query = it }, label = { Text(stringResource(Res.string.booking_find_patient)) },
-                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        query, { query = it; highlighted = 0 }, label = { Text(stringResource(Res.string.booking_find_patient)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().optionKeys(count, current, onHighlight = { highlighted = it }, onPick = ::pick),
                     )
                     // R-08: patients by their displayLabel, as everywhere else.
-                    patients.filter { query.isNotBlank() && it.matches(query) }.take(5).forEach { p ->
-                        Text(
-                            "${p.displayLabel} · ${p.document}",
-                            Modifier.fillMaxWidth().clickable { draft = draft.copy(document = p.document); query = "" }.padding(vertical = 10.dp, horizontal = 4.dp),
-                        )
-                    }
+                    found.forEachIndexed { i, p -> PatientRow(p, onClick = { pick(i) }, selected = i == current) }
+                    if (canAdd) AddPatientOption(trimmed, onClick = { pick(found.size) }, selected = current == found.size)
                 }
                 // 2–3. Professional and branch
                 if (rescheduling == null) {

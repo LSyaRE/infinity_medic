@@ -170,6 +170,8 @@ fun MainScreen(
     var shellFocused by remember { mutableStateOf(false) }
     // null = closed; otherwise the modal is open, prefilled with this name (from search) or empty.
     var newPatientName by remember { mutableStateOf<String?>(null) }
+    // E3: set when the modal was opened from the booking dialog: the saved patient goes back there instead of opening.
+    var onPatientCreated by remember { mutableStateOf<((PatientSummary) -> Unit)?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf(Destination.DASHBOARD) }
     var settingsTab by rememberSaveable { mutableIntStateOf(SETTINGS_TAB_GENERAL) }
@@ -193,6 +195,7 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     val createPatient: (String?) -> Unit = { name ->
         searchOpen = false
+        onPatientCreated = null
         newPatientName = name.orEmpty()
     }
     val editingClinic = destination == Destination.CLINICS && clinicDraft != null
@@ -684,6 +687,7 @@ fun MainScreen(
                     session.token, clinic, session.email, patients, snackbar, bookRequests,
                     onSessionExpired = ::sessionExpired, onOpenConsultation = ::openConsultation,
                     branchId = branchFilter, openSchedules = openSchedules,
+                    onAddPatient = { name, onCreated -> newPatientName = name; onPatientCreated = onCreated },
                 )
             } else if (patient == null && destination == Destination.PATIENTS) {
                 when {
@@ -902,7 +906,7 @@ fun MainScreen(
                 existingDocuments = patients.mapTo(HashSet()) { it.document },
                 saving = saving,
                 error = patientError,
-                onDismiss = { newPatientName = null; patientError = null },
+                onDismiss = { newPatientName = null; onPatientCreated = null; patientError = null },
                 onSave = save@{ patient ->
                     val token = session.token
                     saving = true
@@ -916,12 +920,14 @@ fun MainScreen(
                                 patients = listOf(result.value) + patients // newest first, so it is on page 1
                                 lastBranchId = result.value.branchId
                                 newPatientName = null
-                                openPatient(result.value)
+                                val back = onPatientCreated
+                                onPatientCreated = null
+                                if (back != null) back(result.value) else openPatient(result.value)
                                 notify(getString(Res.string.new_patient_saved, result.value.displayLabel))
                             }
                             ApiResult.Conflict -> patientError = getString(Res.string.new_patient_document_taken)
                             // ponytail: the typed form is lost here; keep it across re-login if expiries become common.
-                            ApiResult.SessionExpired -> { newPatientName = null; sessionExpired() }
+                            ApiResult.SessionExpired -> { newPatientName = null; onPatientCreated = null; sessionExpired() }
                             ApiResult.Rejected -> patientError = getString(Res.string.save_rejected)
                             ApiResult.Failed -> patientError = getString(Res.string.save_failed_offline)
                         }

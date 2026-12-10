@@ -238,6 +238,7 @@ private fun HistoryDialog(a: Appointment, events: List<AppointmentEvent>, onDism
  *   in it; null shows every branch. Filtered here: the server's list has no branch parameter.
  * @param onOpenConsultation runs when the signed-in professional starts an appointment.
  * @param openSchedules opens the schedule editor on arrival («Configura tu horario de atención» of Primeros pasos).
+ * @param onAddPatient registers a patient from the booking picker (see [BookingDialog]); null leaves that option out.
  */
 @Composable
 fun AgendaScreen(
@@ -252,6 +253,7 @@ fun AgendaScreen(
     modifier: Modifier = Modifier,
     branchId: Long? = null,
     openSchedules: Boolean = false,
+    onAddPatient: ((name: String, onCreated: (PatientSummary) -> Unit) -> Unit)? = null,
 ) {
     val api = remember { AgendaApi() }
     var day by remember(clinic.id) { mutableStateOf(clinic.nowIn(null).date) }
@@ -377,7 +379,7 @@ fun AgendaScreen(
     booking?.let { draft ->
         BookingDialog(
             token, clinic, me, draft, patients, onDismiss = { booking = null },
-            onBooked = { booking = null; reload++ }, onSessionExpired = onSessionExpired,
+            onBooked = { booking = null; reload++ }, onSessionExpired = onSessionExpired, onAddPatient = onAddPatient,
         )
     }
     rescheduling?.let { a ->

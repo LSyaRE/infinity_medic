@@ -36,18 +36,22 @@ import com.luminesway.infinityclinic.ui.LabeledValue
 import com.luminesway.infinityclinic.ui.SectionHeader
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
+import com.luminesway.infinityclinic.ui.DocumentAction
+import com.luminesway.infinityclinic.ui.DocumentActions
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import com.luminesway.infinityclinic.ui.DialogStep
 import com.luminesway.infinityclinic.ui.DialogError
 import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.WireJson
 import kotlinx.coroutines.delay
 import com.luminesway.infinityclinic.ui.ReviewStep
-import com.luminesway.infinityclinic.ui.WithTooltip
 import com.luminesway.infinityclinic.ui.StepDialog
 import com.luminesway.infinityclinic.ui.StepFlow
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.getString
@@ -122,6 +126,8 @@ fun ConsultationsScreen(
     var saving by remember { mutableStateOf(false) }
     // H10: why the open form's last save failed, shown inside it.
     var saveError by remember { mutableStateOf<String?>(null) }
+    // E4: the consultation just saved here; its card offers what's next until dismissed.
+    var justSaved by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(newRequested) {
         if (newRequested) {
             draft = ConsultationDraft()
@@ -206,13 +212,13 @@ fun ConsultationsScreen(
                         // see it: Recetar and Certificado only exist for the professions that prescribe).
                         val verbs = listOfNotNull(
                             if (canPrescribe) {
-                                CardVerb(
+                                DocumentAction(
                                     Res.string.consultation_verb_prescribe, Res.drawable.ic_pharmacy,
                                     disabledReason = gapsText.takeIf { !canIssue }?.let { stringResource(Res.string.prescribe_needs_profile, it) },
                                 ) { prescribeRequests++ }
                             } else null,
                             if (limitFor(current) != null) {
-                                CardVerb(
+                                DocumentAction(
                                     Res.string.consultation_verb_certificate, Res.drawable.ic_description,
                                     disabledReason = when {
                                         !canIssue -> stringResource(Res.string.profile_incomplete_notice, gapsText)
@@ -221,11 +227,14 @@ fun ConsultationsScreen(
                                     },
                                 ) { certifying = current to null }
                             } else null,
-                            if (clinic.myStaffType.recordsConsents) CardVerb(Res.string.consultation_verb_consent, Res.drawable.ic_check) { consentRequests++ } else null,
-                            onOrderExams?.let { CardVerb(Res.string.consultation_verb_exams, Res.drawable.ic_science) { it(current.id) } },
+                            if (clinic.myStaffType.recordsConsents) DocumentAction(Res.string.consultation_verb_consent, Res.drawable.ic_check) { consentRequests++ } else null,
+                            onOrderExams?.let { DocumentAction(Res.string.consultation_verb_exams, Res.drawable.ic_science) { it(current.id) } },
                         )
                         Column {
-                            ConsultationChain(chain, onCorrect = { draft = current.toDraft() }, verbs = verbs)
+                            ConsultationChain(
+                                chain, onCorrect = { draft = current.toDraft() }, verbs = verbs,
+                                justSaved = justSaved == current.id, onDismissSaved = { justSaved = null },
+                            )
                             DocumentsToggle(
                                 prescriptions = prescriptions.count { it.status == PrescriptionStatus.EMITIDA && it.consultationId in ids },
                                 certificates = certs.size,
@@ -275,7 +284,7 @@ fun ConsultationsScreen(
                     val result = api.create(token, clinicId, document, consultation)
                     saving = false
                     when (result) {
-                        is ApiResult.Ok -> { key?.let(localDrafts::clear); draft = null; reload++; notify(Res.string.consultation_saved) }
+                        is ApiResult.Ok -> { key?.let(localDrafts::clear); draft = null; reload++; justSaved = result.value.id }
                         // Someone corrected it first: show theirs; correcting again starts from the newest.
                         ApiResult.Conflict -> { draft = null; reload++; notify(Res.string.consultation_already_corrected) }
                         ApiResult.SessionExpired -> { draft = null; onSessionExpired() }
@@ -319,18 +328,20 @@ fun ConsultationsScreen(
     }
 }
 
-/**
- * A verb on a consultation card: what can be issued from it, with its icon. With a [disabledReason] it is drawn
- * disabled and the reason shows in a tooltip and is read by screen readers, so it never just greys out.
- */
-private class CardVerb(val label: StringResource, val icon: DrawableResource, val disabledReason: String? = null, val onClick: () -> Unit)
-
 /** The current version of a consultation, with its [verbs], and, on demand, the ones it replaced. */
 @Composable
-private fun ConsultationChain(chain: List<Consultation>, onCorrect: () -> Unit, verbs: List<CardVerb>) {
+private fun ConsultationChain(
+    chain: List<Consultation>,
+    onCorrect: () -> Unit,
+    verbs: List<DocumentAction>,
+    justSaved: Boolean,
+    onDismissSaved: () -> Unit,
+) {
     var showOlder by remember { mutableStateOf(false) }
-    Column {
-        ConsultationCard(chain.first(), replacedAt = null, onCorrect = onCorrect, verbs = verbs)
+    val bring = remember { BringIntoViewRequester() }
+    LaunchedEffect(justSaved) { if (justSaved) bring.bringIntoView() }
+    Column(Modifier.bringIntoViewRequester(bring)) {
+        ConsultationCard(chain.first(), replacedAt = null, onCorrect = onCorrect, verbs = verbs, justSaved = justSaved, onDismissSaved = onDismissSaved)
         if (chain.size > 1) {
             TextButton(onClick = { showOlder = !showOlder }) {
                 Text(stringResource(if (showOlder) Res.string.consultation_hide_versions else Res.string.consultation_show_versions, chain.size - 1))
@@ -347,11 +358,18 @@ private fun ConsultationChain(chain: List<Consultation>, onCorrect: () -> Unit, 
 
 /**
  * One version. [replacedAt] marks it as replaced (R-12) and mutes it; only the current one can be corrected and has
- * [verbs], a row of text buttons under its content.
+ * [verbs], a [DocumentActions] row under its content. [justSaved]: it was just written, so «Consulta guardada · ¿Qué
+ * sigue?» sits above the verbs until [onDismissSaved] (✕).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() -> Unit)?, verbs: List<CardVerb> = emptyList()) {
+private fun ConsultationCard(
+    c: Consultation,
+    replacedAt: Long?,
+    onCorrect: (() -> Unit)?,
+    verbs: List<DocumentAction> = emptyList(),
+    justSaved: Boolean = false,
+    onDismissSaved: () -> Unit = {},
+) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     Surface(
@@ -416,28 +434,19 @@ private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() 
                     }
                 }
             }
-            if (verbs.isNotEmpty()) {
-                // Pulled back by the buttons' own padding so the first label lines up with the text above.
-                FlowRow(Modifier.padding(top = 8.dp).offset(x = (-12).dp)) {
-                    verbs.forEach { verb ->
-                        val reason = verb.disabledReason
-                        val label = stringResource(verb.label)
-                        val button = @Composable {
-                            TextButton(
-                                onClick = verb.onClick,
-                                enabled = reason == null,
-                                contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
-                                modifier = if (reason == null) Modifier else Modifier.semantics { contentDescription = "$label. $reason" },
-                            ) {
-                                Icon(painterResource(verb.icon), null, Modifier.size(ButtonDefaults.IconSize))
-                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                Text(label)
-                            }
-                        }
-                        if (reason == null) button() else WithTooltip(reason, button)
-                    }
+            if (justSaved) {
+                // E4: right after «Guardar consulta», the next step is one click away on the card itself.
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(Res.drawable.ic_check), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(if (verbs.isEmpty()) Res.string.consultation_saved else Res.string.consultation_saved_next),
+                        style = typography.labelLarge, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    IconButton(onClick = onDismissSaved) { Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.action_close)) }
                 }
             }
+            DocumentActions(verbs, Modifier.padding(top = if (justSaved) 0.dp else 8.dp))
         }
     }
 }

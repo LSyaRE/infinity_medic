@@ -7,6 +7,8 @@ import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
+import com.luminesway.infinityclinic.ui.InitialsAvatar
+import com.luminesway.infinityclinic.ui.clickableRow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -115,14 +117,7 @@ fun ClinicLogo(clinic: Clinic, size: Dp, modifier: Modifier = Modifier, maxWidth
                 .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
         )
-        else -> Box(modifier.size(size).background(MaterialTheme.colorScheme.primary, shape), contentAlignment = Alignment.Center) {
-            Text(
-                clinic.initials.ifEmpty { "?" },
-                color = MaterialTheme.colorScheme.onPrimary,
-                style = MaterialTheme.typography.labelLarge,
-                fontSize = (size.value * 0.36f).sp,
-            )
-        }
+        else -> InitialsAvatar(clinic.initials, size, modifier, containerColor = MaterialTheme.colorScheme.primary, shape = shape)
     }
 }
 
@@ -828,7 +823,7 @@ private fun ClinicRow(
     val editLabel = stringResource(Res.string.action_edit)
     Column(
         Modifier.fillMaxWidth()
-            .then(if (clinic.isAdmin) Modifier.clickable(onClickLabel = editLabel, onClick = onEdit) else Modifier)
+            .then(if (clinic.isAdmin) Modifier.clickableRow(onEdit, onClickLabel = editLabel) else Modifier)
             .padding(20.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {

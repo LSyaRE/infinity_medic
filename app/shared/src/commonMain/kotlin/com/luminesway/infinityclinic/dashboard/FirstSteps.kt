@@ -3,14 +3,12 @@ package com.luminesway.infinityclinic.dashboard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -22,7 +20,7 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.consultations.issuerGaps
 import com.luminesway.infinityclinic.resources.*
-import com.luminesway.infinityclinic.ui.focusRing
+import com.luminesway.infinityclinic.ui.clickableRow
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -86,9 +84,8 @@ fun FirstStepsCard(done: Set<FirstStep>, onOpen: (FirstStep) -> Unit, onHide: ()
                 val label = stringResource(step.label)
                 val spoken = stringResource(if (isDone) Res.string.onboarding_step_done else Res.string.onboarding_step_pending, label)
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .focusRing(MaterialTheme.shapes.small)
-                        .clickable(role = Role.Button) { onOpen(step) }
+                    Modifier.fillMaxWidth()
+                        .clickableRow(onClick = { onOpen(step) }, shape = MaterialTheme.shapes.small)
                         .semantics(mergeDescendants = true) { contentDescription = spoken }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,

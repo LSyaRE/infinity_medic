@@ -563,6 +563,7 @@
     <string name="consultation_correct_hint">Saved as a new version that can’t be edited; the original is kept, marked as replaced.</string>
     <string name="consultation_save">Save consultation</string>
     <string name="consultation_saved">Consultation saved.</string>
+    <string name="consultation_saved_next">Consultation saved · What’s next?</string>
     <string name="consultation_already_corrected">Someone already corrected that consultation. Their version is shown; correct that one.</string>
     <string name="consultation_meta">%1$s · %2$s</string>
     <string name="consultation_from_paper">Transcribed from paper on %1$s</string>

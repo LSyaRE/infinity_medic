@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import com.luminesway.infinityclinic.ui.InitialsAvatar
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,14 +44,10 @@ fun ProfileAvatar(profile: Profile, size: Dp, modifier: Modifier = Modifier) {
         Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.size(size).clip(CircleShape))
     } else {
         // Neutral on purpose: the clinic is the colored mark in the bar, and primary stays for actions.
-        Box(modifier.size(size).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape), contentAlignment = Alignment.Center) {
-            Text(
-                profile.initials.ifEmpty { "?" },
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = (size.value * 0.4f).sp,
-            )
-        }
+        InitialsAvatar(
+            profile.initials, size, modifier,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

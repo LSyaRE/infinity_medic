@@ -1,8 +1,6 @@
 package com.luminesway.infinityclinic.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -55,9 +53,7 @@ fun PatientBand(
             Icon(painterResource(Res.drawable.ic_chevron_right), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
-                Text(patient.initials, style = MaterialTheme.typography.titleSmall, color = colors.onPrimary)
-            }
+            InitialsAvatar(patient.initials, 40.dp, containerColor = colors.primary)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (nameShown) patient.fullName else patient.displayLabel, style = MaterialTheme.typography.headlineSmall)

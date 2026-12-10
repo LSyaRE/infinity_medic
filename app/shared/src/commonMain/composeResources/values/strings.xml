@@ -564,6 +564,7 @@
     <string name="consultation_correct_hint">Se guarda como versión nueva y no se puede editar; la original se conserva marcada como reemplazada.</string>
     <string name="consultation_save">Guardar consulta</string>
     <string name="consultation_saved">Consulta guardada.</string>
+    <string name="consultation_saved_next">Consulta guardada · ¿Qué sigue?</string>
     <string name="consultation_already_corrected">Alguien ya corrigió esa consulta. Se muestra su versión; corrige sobre ella.</string>
     <string name="consultation_meta">%1$s · %2$s</string>
     <string name="consultation_from_paper">Transcrita de papel el %1$s</string>

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
+import com.luminesway.infinityclinic.ui.clickableRow
 import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
@@ -149,11 +150,10 @@ fun PatientMenu(
 private fun SectionButton(section: PatientSection, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        onClick = onClick,
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLowest,
         border = BorderStroke(1.dp, colors.outlineVariant),
-        modifier = modifier,
+        modifier = modifier.clickableRow(onClick, shape = MaterialTheme.shapes.large),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
             Box(
