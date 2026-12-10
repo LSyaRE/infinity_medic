@@ -45,6 +45,7 @@ import com.luminesway.infinityclinic.auth.ProfileAvatar
 import com.luminesway.infinityclinic.auth.ProfileScreen
 import com.luminesway.infinityclinic.clinics.TeamScreen
 import com.luminesway.infinityclinic.consultations.ConsultationsScreen
+import com.luminesway.infinityclinic.consultations.PatientPrescriptionsScreen
 import com.luminesway.infinityclinic.consultations.IssuerGap
 import com.luminesway.infinityclinic.consultations.issuerGaps
 import com.luminesway.infinityclinic.consultations.prescribes
@@ -71,7 +72,7 @@ private val ContentMaxWidth = 960.dp
 private val WideLayout = 600.dp
 private val RailLayout = 1200.dp
 // Sections with a screen of their own; the rest are still «coming soon» (APPOINTMENTS waits for F8).
-private val OpenableSections = setOf(PatientSection.HISTORY, PatientSection.PERSONAL, PatientSection.ALLERGIES)
+private val OpenableSections = setOf(PatientSection.HISTORY, PatientSection.PERSONAL, PatientSection.ALLERGIES, PatientSection.PRESCRIPTIONS)
 private val ClinicKeys =listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
@@ -535,6 +536,8 @@ fun MainScreen(
                         issuerGaps = profile?.issuerGaps() ?: IssuerGap.entries.toSet(),
                         onOpenProfile = { goTo(Destination.PROFILE) },
                     )
+                } else if (openSection == PatientSection.PRESCRIPTIONS && clinic.myStaffType.seesClinical) {
+                    PatientPrescriptionsScreen(session.token, clinic.id, patient.document, snackbar, onBack = { openSection = null }, onSessionExpired = ::sessionExpired)
                 } else if (openSection == PatientSection.PERSONAL) {
                     PatientPersonalScreen(
                         patient, nameShown = nameShownFor == patient.document, onBack = { openSection = null },

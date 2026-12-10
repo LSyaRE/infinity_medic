@@ -780,4 +780,7 @@
     <string name="baseline_record">Registrar antecedentes</string>
     <string name="baseline_allergies">Alergias</string>
     <string name="baseline_no_allergies">Sin alergias registradas (no significa que no tenga).</string>
+    <string name="prescriptions_empty_title">Sin recetas</string>
+    <string name="prescriptions_empty_body">Las recetas se emiten desde una consulta de la historia clínica.</string>
+    <string name="prescriptions_error_title">No se pudieron cargar las recetas</string>
 </resources>
