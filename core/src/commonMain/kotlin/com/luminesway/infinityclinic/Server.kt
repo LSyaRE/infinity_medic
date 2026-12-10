@@ -9,6 +9,12 @@ const val SERVER_PORT = 9090
 /** Returned by `GET /health`, so the apps can tell our server apart from anything else on the port. */
 const val SERVICE_NAME = "infinity-clinic"
 
+/**
+ * F1 T8, R-23: only the desktop's own local server answers it, with the secret its window wrote to the app's data
+ * folder; a new window checks it before sending a password to whatever holds [SERVER_PORT].
+ */
+const val LOCAL_IDENTITY_PATH = "/local/identity"
+
 /** Body of `GET /health`. [version] is the server's [APP_VERSION]; empty from servers older than A06. */
 @Serializable
 data class HealthResponse(

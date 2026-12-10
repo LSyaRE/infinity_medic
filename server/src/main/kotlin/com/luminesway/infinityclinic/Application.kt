@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.auth.AuthService
 import com.luminesway.infinityclinic.auth.authRoutes
 import com.luminesway.infinityclinic.auth.installBearer
@@ -16,6 +17,14 @@ import com.luminesway.infinityclinic.consultations.prescriptionRoutes
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.MemberService
 import com.luminesway.infinityclinic.clinics.clinicRoutes
+import com.luminesway.infinityclinic.clinics.clinicEditRoutes
+import com.luminesway.infinityclinic.clinics.clinicScope
+import com.luminesway.infinityclinic.clinics.clinical
+import com.luminesway.infinityclinic.clinics.memberRoutes
+import com.luminesway.infinityclinic.clinics.patientExportRoute
+import com.luminesway.infinityclinic.patients.patientRoutes
+import com.luminesway.infinityclinic.consultations.consultationRoutes
+import com.luminesway.infinityclinic.incidents.clinicIncidentRoutes
 import com.luminesway.infinityclinic.clinics.ExportService
 import com.luminesway.infinityclinic.clinics.exportRoutes
 import com.luminesway.infinityclinic.incidents.IncidentService
@@ -64,6 +73,7 @@ internal fun serverPort(env: String?): Int = env?.trim()?.toIntOrNull() ?: SERVE
  * e.g. by another open window or `gradlew :server:run`. The database opens first, so a wrong key fails here, loudly.
  * Apps older than [minClientVersion] get 426 (A06, R-12; tests raise it to play an outdated desktop).
  * [beforeMigrating] runs before a schema migration (A07, R-23: the desktop backs up there, see [connectDatabase]).
+ * [identity] is answered at [LOCAL_IDENTITY_PATH] (F1 T8, R-23), so another window can tell this server is the app's.
  */
 fun startLocalServer(
     dbPath: String,
@@ -71,10 +81,11 @@ fun startLocalServer(
     key: String? = null,
     minClientVersion: String = MIN_CLIENT_VERSION,
     beforeMigrating: () -> Unit = {},
+    identity: String? = null,
 ): Boolean = try {
     val db = connectDatabase(dbPath, key, beforeMigrating = beforeMigrating)
     embeddedServer(Netty, port = port, host = "127.0.0.1") {
-        module(db, metricsToken = null) // the desktop never exposes metrics, whatever its environment says
+        module(db, metricsToken = null, localIdentity = identity) // the desktop never exposes metrics, whatever its environment says
         requireClientVersion(minClientVersion)
     }.start(wait = false)
     true
@@ -82,11 +93,15 @@ fun startLocalServer(
     false
 }
 
-/** [metricsToken]: `/metrics` exists only with it (A12, see [installMetrics]); the desktop passes null. */
+/**
+ * [metricsToken]: `/metrics` exists only with it (A12, see [installMetrics]); the desktop passes null.
+ * [localIdentity]: `GET` [LOCAL_IDENTITY_PATH] exists only with it, on the desktop's local server (F1 T8, R-23).
+ */
 fun Application.module(
     db: Database = connectDatabase(),
     operatorToken: String? = System.getenv("OPERATOR_TOKEN"),
     metricsToken: String? = System.getenv("METRICS_TOKEN"),
+    localIdentity: String? = null,
 ) {
     val authService = AuthService(db)
     metricsToken?.takeIf { it.isNotBlank() }?.let { installMetrics(it) }
@@ -112,6 +127,7 @@ fun Application.module(
         allowHeader(CLIENT_VERSION_HEADER)
     }
     install(Authentication) { installBearer(authService) }
+    val clinics = ClinicService(db) // the one instance (A11): clinicScope resolves every clinic call through it
     routing {
         get("/") {
             call.respondText(sayHello("Ktor"))
@@ -120,16 +136,37 @@ fun Application.module(
             call.respond(HealthResponse(SERVICE_NAME, APP_VERSION, databaseEpoch(db)))
         }
         // A12, R-23: the process is up / it also reaches its database. Exempt from requireClientVersion like /health.
+        localIdentity?.let { identity -> get(LOCAL_IDENTITY_PATH) { call.respondText(identity) } }
         get("/health/live") { call.respond(HttpStatusCode.OK) }
         get("/health/ready") { call.respond(if (databaseReady(db)) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable) }
         authRoutes(authService)
-        clinicRoutes(ClinicService(db), PatientService(db), MemberService(db), ConsultationService(db))
-        incidentRoutes(IncidentService(db), ClinicService(db), operatorToken)
-        exportRoutes(ExportService(db), ClinicService(db))
-        historyPdfRoutes(HistoryPdfService(db), ClinicService(db))
-        restCertificateRoutes(RestCertificateService(db), ClinicService(db))
-        prescriptionRoutes(PrescriptionService(db), ClinicService(db))
-        consentRoutes(ConsentService(db), ClinicService(db))
+        val incidents = IncidentService(db)
+        incidentRoutes(incidents, operatorToken) // operator only, no account: outside authenticate
+        val exports = ExportService(db)
+        authenticate(AUTH_BEARER) {
+            clinicRoutes(clinics)
+            // A11, R-21, R-24: the clinic is resolved once for every route below (404 to outsiders), and the clinical
+            // ones answer 403 to staff outside the health chain. A new clinical route goes inside clinical { }.
+            route("/clinics/{id}") {
+                clinicScope(clinics) {
+                    clinicEditRoutes(clinics)
+                    patientRoutes(PatientService(db))
+                    memberRoutes(MemberService(db), clinics)
+                    clinicIncidentRoutes(incidents)
+                    exportRoutes(exports)
+                    clinical {
+                        route("/patients/{document}") {
+                            consultationRoutes(ConsultationService(db))
+                            prescriptionRoutes(PrescriptionService(db))
+                            restCertificateRoutes(RestCertificateService(db))
+                            consentRoutes(ConsentService(db))
+                            historyPdfRoutes(HistoryPdfService(db))
+                            patientExportRoute(exports)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

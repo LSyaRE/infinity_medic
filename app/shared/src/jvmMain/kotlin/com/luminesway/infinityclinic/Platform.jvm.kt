@@ -8,6 +8,11 @@ import com.luminesway.infinityclinic.resources.backup_restore_failed_body
 import com.luminesway.infinityclinic.resources.backup_restore_failed_title
 import com.luminesway.infinityclinic.resources.local_key_error_body
 import com.luminesway.infinityclinic.resources.local_key_error_title
+import com.luminesway.infinityclinic.resources.local_key_recover_body
+import com.luminesway.infinityclinic.resources.local_key_recover_title
+import com.luminesway.infinityclinic.resources.local_key_recover_wrong
+import com.luminesway.infinityclinic.resources.local_port_taken_body
+import com.luminesway.infinityclinic.resources.local_port_taken_title
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.getString
 import java.io.File
@@ -56,8 +61,25 @@ fun restoreErrorMessage(e: Throwable): Pair<String, String> = runBlocking {
  * @throws IllegalStateException if there is no key store, or the key can't be read; [keyErrorMessage] explains it.
  */
 fun localDatabaseKey(canCreate: Boolean): String {
+    val (read, _) = keyStore()
+    read()?.takeIf { it.isNotEmpty() }?.let { return it }
+    check(canCreate) { "the key of the encrypted database could not be read from the system's key store" }
+    return HexFormat.of().formatHex(ByteArray(32).also { SecureRandom().nextBytes(it) }).also(::storeLocalDatabaseKey)
+}
+
+/**
+ * A14, R-23: keeps [key] in the system's key store, as [localDatabaseKey] does with a new one; used when the key was
+ * recovered with the clinic's recovery phrase. Throws if the store can't keep it.
+ */
+fun storeLocalDatabaseKey(key: String) {
+    val (read, write) = keyStore()
+    check(runCatching { write(key) }.getOrDefault(false) && read() == key) { "this computer has no usable key store" }
+}
+
+/** How this system's key store reads the key (null if there is none) and writes it (false if it can't). */
+private fun keyStore(): Pair<() -> String?, (String) -> Boolean> {
     val os = System.getProperty("os.name").orEmpty()
-    val (read, write) = when {
+    return when {
         os.startsWith("Windows") -> {
             val file = File(localDataDir, "clinic.key")
             Pair(
@@ -75,16 +97,21 @@ fun localDatabaseKey(canCreate: Boolean): String {
             { key: String -> runTool("secret-tool", "store", "--label=$APP_TITLE", "service", KEY_SERVICE, input = key) != null },
         )
     }
-    read()?.takeIf { it.isNotEmpty() }?.let { return it }
-    check(canCreate) { "the key of the encrypted database could not be read from the system's key store" }
-    val key = HexFormat.of().formatHex(ByteArray(32).also { SecureRandom().nextBytes(it) })
-    check(runCatching { write(key) }.getOrDefault(false) && read() == key) { "this computer has no usable key store" }
-    return key
 }
 
 /** The localized text that tells the user why [localDatabaseKey] failed, for a dialog before the window opens. */
 fun keyErrorMessage(e: Throwable): Pair<String, String> = runBlocking {
     getString(Res.string.local_key_error_title) to getString(Res.string.local_key_error_body, e.message.orEmpty())
+}
+
+/** A14: the localized title, text and wrong-phrase text of the dialog that asks for the recovery phrase on start. */
+fun recoverKeyMessages(): Triple<String, String, String> = runBlocking {
+    Triple(getString(Res.string.local_key_recover_title), getString(Res.string.local_key_recover_body), getString(Res.string.local_key_recover_wrong))
+}
+
+/** F1 T8, R-23: the localized text for when another program holds [SERVER_PORT], for a dialog before quitting. */
+fun localPortTakenMessage(): Pair<String, String> = runBlocking {
+    getString(Res.string.local_port_taken_title, SERVER_PORT) to getString(Res.string.local_port_taken_body)
 }
 
 private const val KEY_SERVICE = "InfinityClinic"

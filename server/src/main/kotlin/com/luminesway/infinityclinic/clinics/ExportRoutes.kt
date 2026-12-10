@@ -25,12 +25,10 @@ import com.luminesway.infinityclinic.audit.accessChainOf
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.eraseAccessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
-import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.consultations.toConsultations
 import com.luminesway.infinityclinic.consultations.toRestCertificates
 import com.luminesway.infinityclinic.consultations.toPrescriptions
 import com.luminesway.infinityclinic.patients.PatientService
-import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.patients.today
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -317,45 +315,40 @@ internal fun eraseClinic(id: Long) {
 /**
  * `GET /clinics/{id}/export` and `POST /clinics/{id}/terminate`, for the clinic's administrator only (R-33); anyone
  * else gets 404, as for the access log. Terminating answers 400 for a wrong name and 409 without a fresh export.
- * Also `GET /clinics/{id}/patients/{document}/export`, one patient's data (R-41).
+ * Mounted inside [clinicScope].
  */
-fun Route.exportRoutes(service: ExportService, clinics: ClinicService) {
-    authenticate(AUTH_BEARER) {
-        route("/clinics/{id}") {
-            val adminClinic = { call: ApplicationCall ->
-                call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }?.takeIf { it.isAdmin }
-            }
-            get("/export") {
-                val clinic = adminClinic(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-                val zip = service.export(clinic, call.owner)
-                call.response.header(
-                    HttpHeaders.ContentDisposition,
-                    ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, exportFileName(today())).toString(),
-                )
-                call.respondBytes(zip, ContentType.Application.Zip)
-            }
-            // R-41: one patient's data as JSON, for the health chain only (R-21: it carries clinical data), any role.
-            // A patient of another sharing clinic is exported too, as the record itself is visible here.
-            get("/patients/{document}/export") {
-                val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
-                    ?: return@get call.respond(HttpStatusCode.NotFound)
-                if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                val record = service.exportPatient(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), call.owner)
-                    ?: return@get call.respond(HttpStatusCode.NotFound)
-                call.response.header(
-                    HttpHeaders.ContentDisposition,
-                    ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, confidentialFileName("paciente", "json")).toString(),
-                )
-                call.respond(record)
-            }
-            post("/terminate") {
-                val clinic = adminClinic(call) ?: return@post call.respond(HttpStatusCode.NotFound)
-                when (val result = service.terminate(clinic, call.receive<TerminateRequest>().clinicName, call.owner)) {
-                    is ExportService.Termination.Done -> call.respond(TerminationReceipt(clinic.answered(), result.accessLogTail))
-                    ExportService.Termination.NameMismatch -> call.respond(HttpStatusCode.BadRequest, listOf("NAME_MISMATCH"))
-                    ExportService.Termination.NotExported -> call.respond(HttpStatusCode.Conflict, listOf("NOT_EXPORTED"))
-                }
-            }
+fun Route.exportRoutes(service: ExportService) {
+    get("/export") {
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
+        val zip = service.export(clinic, call.owner)
+        call.response.header(
+            HttpHeaders.ContentDisposition,
+            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, exportFileName(today())).toString(),
+        )
+        call.respondBytes(zip, ContentType.Application.Zip)
+    }
+    post("/terminate") {
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@post call.respond(HttpStatusCode.NotFound)
+        when (val result = service.terminate(clinic, call.receive<TerminateRequest>().clinicName, call.owner)) {
+            is ExportService.Termination.Done -> call.respond(TerminationReceipt(clinic.answered(), result.accessLogTail))
+            ExportService.Termination.NameMismatch -> call.respond(HttpStatusCode.BadRequest, listOf("NAME_MISMATCH"))
+            ExportService.Termination.NotExported -> call.respond(HttpStatusCode.Conflict, listOf("NOT_EXPORTED"))
         }
+    }
+}
+
+/**
+ * `GET …/patients/{document}/export`: one patient's data as JSON (R-41), mounted inside [clinical] (R-21: it carries
+ * clinical data), any role. A patient of another sharing clinic is exported too, as the record itself is visible here.
+ */
+fun Route.patientExportRoute(service: ExportService) {
+    get("/export") {
+        val record = service.exportPatient(call.visibleClinics, call.parameters["document"].orEmpty(), call.owner)
+            ?: return@get call.respond(HttpStatusCode.NotFound)
+        call.response.header(
+            HttpHeaders.ContentDisposition,
+            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, confidentialFileName("paciente", "json")).toString(),
+        )
+        call.respond(record)
     }
 }

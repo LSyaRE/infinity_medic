@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.clinics.clinic
+import com.luminesway.infinityclinic.clinics.visibleClinics
 import com.luminesway.infinityclinic.ConsultationDiagnoses
 import com.luminesway.infinityclinic.Consultations
 import com.luminesway.infinityclinic.Patients
@@ -8,9 +10,7 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logRead
 import com.luminesway.infinityclinic.audit.logSyncPull
-import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.owner
-import com.luminesway.infinityclinic.patients.seesClinical
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
@@ -169,21 +169,18 @@ private fun toConsultation(r: ResultRow, diagnoses: List<Diagnosis>, replacedByI
 )
 
 /**
- * Mounted under /clinics/{id}, inside the authenticated routes; [scope] works as for the patient routes.
+ * `…/patients/{document}/consultations`, mounted inside [clinical] (R-21: staff who don't see clinical data get 403).
  * R-12: GET and POST only. A correction is a POST with [Consultation.replacesId].
- * R-21: consultations are clinical data, so staff who don't see it get 403 on both.
  */
-fun Route.consultationRoutes(service: ConsultationService, scope: (ApplicationCall) -> Pair<Clinic, List<Long>>?) {
-    route("/patients/{document}/consultations") {
+fun Route.consultationRoutes(service: ConsultationService) {
+    route("/consultations") {
         get {
-            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-            if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
             val document = call.parameters["document"].orEmpty()
-            call.respond(service.list(visible, document, call.owner, call.syncPull) ?: return@get call.respond(HttpStatusCode.NotFound))
+            call.respond(service.list(call.visibleClinics, document, call.owner, call.syncPull) ?: return@get call.respond(HttpStatusCode.NotFound))
         }
         post {
-            val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
-            if (!clinic.seesClinical) return@post call.respond(HttpStatusCode.Forbidden)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val document = call.parameters["document"].orEmpty()
             val sent = call.receive<Consultation>().cleaned()
             val syncedAt = call.syncedCreatedAt(sent.authorEmail)

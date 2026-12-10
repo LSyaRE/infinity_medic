@@ -37,6 +37,22 @@ la misma confidencialidad.
 
 Avise al responsable del sistema de la clínica y anote la hora en que empezó y terminó el corte.
 
+### Se perdió el equipo o la clave (frase de recuperación)
+
+Los respaldos del escritorio están cifrados con una clave que guarda el sistema operativo de ese equipo. Para poder
+abrirlos en otro, cree antes la **frase de recuperación** en *Ajustes › Servidor › Respaldos › Crear frase de
+recuperación* y apúntela en papel. La app guarda `clinic.recovery` junto a la base y en la carpeta `backups/`.
+
+- **Equipo nuevo:** instale la app y cree una cuenta local cualquiera (se reemplaza al restaurar). En *Ajustes ›
+  Servidor › Respaldos › Restaurar desde otro equipo* elija un respaldo de la carpeta `backups/` copiada (debe llevar
+  `clinic.recovery` al lado), escriba la frase y reinicie la app. Los datos que tuviera ese equipo se guardan aparte
+  30 días.
+- **Mismo equipo sin clave** (por ejemplo, Windows reinstalado conservando `%APPDATA%\InfinityClinic`): al abrir, la
+  app pide la frase de recuperación y vuelve a guardar la clave.
+- La frase es como una llave física: guárdela en un lugar seguro y cámbiela si sospecha que alguien la vio. Al
+  cambiarla, las copias viejas de `clinic.recovery` (por ejemplo, en un USB) siguen abriendo con la frase vieja.
+- Copie la carpeta `backups/` a un USB o carpeta de red cada semana: si el disco muere, es lo que queda.
+
 ## 3. Pasar el papel al sistema
 
 Cuando el sistema vuelva:
