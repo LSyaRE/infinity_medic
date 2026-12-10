@@ -2,6 +2,8 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.consultations.IssuerColumns
 import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
+import com.luminesway.infinityclinic.auth.AuthEvents
+import com.luminesway.infinityclinic.auth.MfaRecoveryCodes
 import com.luminesway.infinityclinic.auth.Sessions
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.ExportService
@@ -48,6 +50,12 @@ object Users : Table("users") {
     val cedula = varchar("cedula", 10).nullable()
     val profession = varchar("profession", 16).nullable() // Profession name
     val specialty = varchar("specialty", 80).nullable()
+    // F4, R-24: the TOTP second factor (see auth/MfaService.kt). Account data, never synced: each server enrolls its own.
+    val mfaSecret = varchar("mfa_secret", 64).nullable()
+    val mfaPendingSecret = varchar("mfa_pending_secret", 64).nullable()
+    val mfaEnabledAt = long("mfa_enabled_at").nullable()
+    /** The last TOTP step accepted: a code is never accepted twice. */
+    val mfaLastStep = long("mfa_last_step").nullable()
     override val primaryKey = PrimaryKey(email)
 }
 
@@ -496,7 +504,7 @@ fun opsCheck(path: String, key: String?, name: String): Boolean? =
 internal val ALL_TABLES: Array<Table> = arrayOf(
     Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
     IncidentAcks, AccessLogTable, AccessLogHeads, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
-    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus,
+    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus, MfaRecoveryCodes, AuthEvents,
 )
 
 private const val EPOCH = "epoch"
@@ -638,6 +646,8 @@ fun purgeClosedAccounts(db: Database, now: Long = System.currentTimeMillis()): I
         }
     }
     Members.deleteWhere { Members.email inList emails } // its places in other clinics; its own clinics' teams stay
+    MfaRecoveryCodes.deleteWhere { MfaRecoveryCodes.email inList emails } // F4: account data, not clinical (R-31)
+    AuthEvents.deleteWhere { AuthEvents.email inList emails }
     Users.deleteWhere { Users.email inList emails }
 }
 

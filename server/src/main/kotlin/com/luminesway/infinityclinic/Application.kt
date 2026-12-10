@@ -4,6 +4,9 @@ import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.auth.AuthService
 import com.luminesway.infinityclinic.auth.authRoutes
 import com.luminesway.infinityclinic.auth.installBearer
+import com.luminesway.infinityclinic.auth.LoginThrottle
+import com.luminesway.infinityclinic.auth.MfaService
+import com.luminesway.infinityclinic.auth.mfaRoutes
 import com.luminesway.infinityclinic.consultations.ConsultationService
 import com.luminesway.infinityclinic.patients.HistoryPdfService
 import com.luminesway.infinityclinic.patients.PatientService
@@ -118,6 +121,7 @@ fun Application.module(
     trustProxy: Boolean = false,
 ) {
     val authService = AuthService(db)
+    val mfa = MfaService(db, authService)
     if (trustProxy) install(XForwardedHeaders)
     metricsToken?.takeIf { it.isNotBlank() }?.let { installMetrics(it, db) }
     // Development only (IntelliJ runs with -Dio.ktor.development=true): a known account to try the app.
@@ -156,7 +160,9 @@ fun Application.module(
         localIdentity?.let { identity -> get(LOCAL_IDENTITY_PATH) { call.respondText(identity) } }
         get("/health/live") { call.respond(HttpStatusCode.OK) }
         get("/health/ready") { call.respond(if (databaseReady(db)) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable) }
-        authRoutes(authService)
+        val throttle = LoginThrottle()
+        authRoutes(authService, throttle, mfa)
+        mfaRoutes(mfa, throttle) // F4, R-24
         val incidents = IncidentService(db)
         incidentRoutes(incidents, operatorToken) // operator only, no account: outside authenticate
         val exports = ExportService(db)
