@@ -137,8 +137,10 @@ private fun <T> ApiResult<T>.createdOrNull(remote: Boolean): T? =
 /**
  * Signs in to the remote server as [email], creating the account there if it doesn't exist yet. If it exists,
  * [password] must be the remote one, so nobody takes over an account on the server from a computer of their own.
+ * F4, R-24: if the remote account has a second factor, [code] is its TOTP or recovery code; without it this throws
+ * [SyncError.MFA_CODE_NEEDED], with a wrong one [SyncError.WRONG_MFA_CODE]. A 426 still wins over both (A06).
  */
-suspend fun connectRemote(remoteUrl: String, email: String, password: String): String {
+suspend fun connectRemote(remoteUrl: String, email: String, password: String, code: String? = null): String {
     requireAllowedServer(remoteUrl)
     val api = AuthApi(server = { remoteUrl })
     val result = api.register(email, password).let { if (it is AuthResult.EmailTaken) api.login(email, password) else it }
@@ -149,6 +151,12 @@ suspend fun connectRemote(remoteUrl: String, email: String, password: String): S
             throw SyncFailure(SyncError.WRONG_PASSWORD)
         AuthResult.NetworkError -> throw SyncFailure(SyncError.NETWORK)
         AuthResult.ClientOutdated -> throw SyncFailure(SyncError.CLIENT_OUTDATED)
+        is AuthResult.MfaRequired -> when (val second = api.verifyMfa(result.challenge, code ?: throw SyncFailure(SyncError.MFA_CODE_NEEDED))) {
+            is AuthResult.Success -> second.session.token
+            AuthResult.NetworkError -> throw SyncFailure(SyncError.NETWORK)
+            AuthResult.ClientOutdated -> throw SyncFailure(SyncError.CLIENT_OUTDATED)
+            else -> throw SyncFailure(SyncError.WRONG_MFA_CODE)
+        }
     }
 }
 
@@ -206,6 +214,10 @@ class SyncEngine(
 
     /** [progress] gets (done, total) records as the upload goes. */
     suspend fun run(progress: (Int, Int) -> Unit = { _, _ -> }) {
+        // F4, R-24, D4: before anything is written. Its 403s would otherwise read as "no clinical access" (R-21) and
+        // be skipped in silence, leaving a half sync. Own clinics and those it is a member of alike.
+        // ponytail: one clinic needing MFA stops the whole run; skip only that clinic if accounts in several clinics complain.
+        if (remote.clinics.list(remoteToken).ok(true).any { it.mfaSetupRequired }) throw SyncFailure(SyncError.MFA_SETUP_NEEDED)
         checkEpochs()
         val profile = local.profile()
         email = profile.email
@@ -229,6 +241,8 @@ class SyncEngine(
             clinicMap[lc.id] = rid
             remoteClinics = remote.ownClinics()
             val rc = remoteClinics.firstOrNull { it.id == rid } ?: continue // deleted on the server: not brought back
+            // Just created there by this pass: the first check couldn't see it (F4, D4). Only its empty shell went up.
+            if (rc.mfaSetupRequired) throw SyncFailure(SyncError.MFA_SETUP_NEEDED)
             done = syncClinic(lc, rc) { progress(done + it, total) } + done
         }
         // Created on the server from another device: comes down. Deleted here ones already left clinicMap and the server.

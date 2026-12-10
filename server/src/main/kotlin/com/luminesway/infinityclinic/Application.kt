@@ -88,6 +88,7 @@ internal fun serverPort(env: String?): Int = env?.trim()?.toIntOrNull() ?: SERVE
  * Apps older than [minClientVersion] get 426 (A06, R-12; tests raise it to play an outdated desktop).
  * [beforeMigrating] runs before a schema migration (A07, R-23: the desktop backs up there, see [connectDatabase]).
  * [identity] is answered at [LOCAL_IDENTITY_PATH] (F1 T8, R-23), so another window can tell this server is the app's.
+ * [requireMfa]: only tests turn it on, to play a central server that asks for the second factor (F4, D4).
  */
 fun startLocalServer(
     dbPath: String,
@@ -96,12 +97,13 @@ fun startLocalServer(
     minClientVersion: String = MIN_CLIENT_VERSION,
     beforeMigrating: () -> Unit = {},
     identity: String? = null,
+    requireMfa: Boolean = false,
 ): Boolean = try {
     val db = connectDatabase(dbPath, key, beforeMigrating = beforeMigrating)
     embeddedServer(Netty, port = port, host = "127.0.0.1") {
-        // The desktop never exposes metrics, whatever its environment says, and never asks for a second factor: its
-        // database is already locked by the system's key (R-23, F4 D4).
-        module(db, metricsToken = null, localIdentity = identity, requireMfa = false)
+        // The desktop never exposes metrics, whatever its environment says, and never asks for a second factor (only
+        // tests pass requireMfa): its database is already locked by the system's key (R-23, F4 D4).
+        module(db, metricsToken = null, localIdentity = identity, requireMfa = requireMfa)
         requireClientVersion(minClientVersion)
     }.start(wait = false)
     true
