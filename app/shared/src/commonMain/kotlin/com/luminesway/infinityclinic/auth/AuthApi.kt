@@ -16,6 +16,8 @@ sealed interface AuthResult {
     data object EmailTaken : AuthResult
     data object InvalidData : AuthResult
     data object NetworkError : AuthResult
+    /** 429: too many failed sign-ins for this e-mail from here, or too many sign-ups from here (R-24); wait 15 minutes. */
+    data object TooManyAttempts : AuthResult
     /** A06, R-12: the server answered 426, this app is older than it accepts; sets [clientOutdated]. */
     data object ClientOutdated : AuthResult
 }
@@ -70,6 +72,7 @@ class AuthApi(
             HttpStatusCode.Unauthorized -> AuthResult.InvalidCredentials
             HttpStatusCode.Conflict -> AuthResult.EmailTaken
             HttpStatusCode.BadRequest -> AuthResult.InvalidData
+            HttpStatusCode.TooManyRequests -> AuthResult.TooManyAttempts
             HttpStatusCode.UpgradeRequired -> {
                 clientOutdated = true
                 AuthResult.ClientOutdated

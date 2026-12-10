@@ -3,6 +3,7 @@ package com.luminesway.infinityclinic.auth
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
+import io.ktor.server.plugins.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -171,20 +172,37 @@ fun AuthenticationConfig.installBearer(service: AuthService) {
     }
 }
 
-fun Route.authRoutes(service: AuthService) {
+/** The `/auth` routes. Sign-in and sign-up answer 429 past [throttle]'s limits (R-24, D2). */
+fun Route.authRoutes(service: AuthService, throttle: LoginThrottle = LoginThrottle()) {
     route("/auth") {
         post("/register") {
             val body = call.receive<Credentials>()
             val error = validateCredentials(body.email, body.password)
+            val address = call.request.origin.remoteHost
             when {
                 error != null -> call.respond(HttpStatusCode.BadRequest, error.name)
+                !throttle.mayRegister(address) -> call.respond(HttpStatusCode.TooManyRequests)
                 !service.register(body.email, body.password) -> call.respond(HttpStatusCode.Conflict)
-                else -> call.respond(HttpStatusCode.Created, AuthResponse(service.createSession(body.email), normalizeEmail(body.email)))
+                else -> {
+                    throttle.recordRegistration(address)
+                    call.respond(HttpStatusCode.Created, AuthResponse(service.createSession(body.email), normalizeEmail(body.email)))
+                }
             }
         }
         post("/login") {
             val body = call.receive<Credentials>()
-            call.respond(service.login(body.email, body.password) ?: return@post call.respond(HttpStatusCode.Unauthorized))
+            val email = normalizeEmail(body.email)
+            val address = call.request.origin.remoteHost
+            // Checked before the password, so a locked attempt costs no PBKDF2 either.
+            if (throttle.isLocked(email, address)) return@post call.respond(HttpStatusCode.TooManyRequests)
+            val response = service.login(email, body.password)
+            if (response == null) {
+                throttle.recordFailure(email, address)
+                call.respond(HttpStatusCode.Unauthorized)
+            } else {
+                throttle.recordSuccess(email, address)
+                call.respond(response)
+            }
         }
         authenticate(AUTH_BEARER) {
             get("/me") {

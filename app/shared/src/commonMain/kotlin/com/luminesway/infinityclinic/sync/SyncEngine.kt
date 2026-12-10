@@ -138,7 +138,9 @@ suspend fun connectRemote(remoteUrl: String, email: String, password: String): S
     val result = api.register(email, password).let { if (it is AuthResult.EmailTaken) api.login(email, password) else it }
     return when (result) {
         is AuthResult.Success -> result.session.token
-        AuthResult.InvalidCredentials, AuthResult.InvalidData, AuthResult.EmailTaken -> throw SyncFailure(SyncError.WRONG_PASSWORD)
+        // TooManyAttempts: the server locked this e-mail after wrong passwords (R-24); the fix is the same.
+        AuthResult.InvalidCredentials, AuthResult.InvalidData, AuthResult.EmailTaken, AuthResult.TooManyAttempts ->
+            throw SyncFailure(SyncError.WRONG_PASSWORD)
         AuthResult.NetworkError -> throw SyncFailure(SyncError.NETWORK)
         AuthResult.ClientOutdated -> throw SyncFailure(SyncError.CLIENT_OUTDATED)
     }

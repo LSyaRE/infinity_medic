@@ -15,6 +15,7 @@
     <string name="error_invalid_email">Enter a valid email address</string>
     <string name="error_password_too_short">Password must be at least %1$d characters</string>
     <string name="error_invalid_credentials">Incorrect email or password</string>
+    <string name="auth_too_many_attempts">Too many attempts. Wait 15 minutes and try again.</string>
     <string name="error_email_taken">An account with that email already exists. If you deleted it less than a year ago, sign in to get it back.</string>
     <string name="error_server_unavailable">We couldn’t reach the clinic. Please try again in a few minutes.</string>
 

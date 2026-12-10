@@ -16,6 +16,7 @@
     <string name="error_invalid_email">Ingresa un correo electrónico válido</string>
     <string name="error_password_too_short">La contraseña debe tener al menos %1$d caracteres</string>
     <string name="error_invalid_credentials">Correo o contraseña incorrectos</string>
+    <string name="auth_too_many_attempts">Demasiados intentos. Espera 15 minutos y vuelve a intentarlo.</string>
     <string name="error_email_taken">Ya existe una cuenta con ese correo. Si la eliminaste hace menos de un año, inicia sesión para recuperarla.</string>
     <string name="error_server_unavailable">No pudimos conectarnos con la clínica. Inténtalo de nuevo en unos minutos.</string>
 
