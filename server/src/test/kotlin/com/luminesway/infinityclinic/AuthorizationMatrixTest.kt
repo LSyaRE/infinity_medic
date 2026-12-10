@@ -89,6 +89,13 @@ class AuthorizationMatrixTest {
         assertTrue(all.any { it.second == "/clinics/{id}/appointments" }, "agenda routes are mounted")
         assertEquals(HttpStatusCode.OK, reception.send(HttpMethod.Get, "/clinics/${clinic.id}/schedules").status)
         assertEquals(HttpStatusCode.OK, reception.send(HttpMethod.Get, "/clinics/${clinic.id}/appointments?document=$document").status)
+        // F10: reports are for the administrator and branch heads (R-21): a worker, even reception, gets 403.
+        for (path in listOf("/clinics/{id}/reports", "/clinics/{id}/reports.csv")) {
+            assertTrue(all.any { it == HttpMethod.Get to path }, "$path is mounted")
+            assertEquals(HttpStatusCode.Forbidden, reception.send(HttpMethod.Get, concrete(path) + "?from=2027-01-04&to=2027-01-04").status, path)
+            assertEquals(HttpStatusCode.Forbidden, doctor.send(HttpMethod.Get, concrete(path) + "?from=2027-01-04&to=2027-01-04").status, path)
+            assertEquals(HttpStatusCode.OK, admin.send(HttpMethod.Get, concrete(path) + "?from=2027-01-04&to=2027-01-04").status, path)
+        }
     }
 
     /** F4, R-24, D4: on the central server, every `/clinics/{id}/…` route refuses an administrator without MFA. */
