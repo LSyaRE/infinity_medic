@@ -32,12 +32,12 @@ fun destinationsFor(clinic: Clinic): List<Destination> =
     Destination.entries.filter { it != Destination.PROFILE && (it != Destination.TEAM || clinic.managesTeam) }
 
 /** What the system back does in the shell (A4), most specific first: [shellBack]. */
-internal enum class ShellBack { CLOSE_SEARCH, CLOSE_SECTION, CLOSE_PATIENT, CLOSE_CLINIC_EDITOR, PREVIOUS_DESTINATION }
+internal enum class ShellBack { CLOSE_SEARCH, CLOSE_SECTION, CLOSE_PATIENT, CLOSE_CLINIC_EDITOR, CLOSE_SCHEDULE, PREVIOUS_DESTINATION }
 
 /**
  * A4: what back closes, or null to let the system have it (the app goes to the background). Dialogs and sheets
- * aren't here: they close on back themselves, through the same path as Esc (and its discard guard). Inicio is the
- * last stop: back there leaves the app.
+ * aren't here: they close on back themselves, through the same path as Esc (and its discard guard). Agenda's
+ * «Horario» tab ([scheduleTab]) goes back to «Citas» first. Inicio is the last stop: back there leaves the app.
  */
 internal fun shellBack(
     searchOpen: Boolean,
@@ -45,11 +45,13 @@ internal fun shellBack(
     sectionOpen: Boolean,
     editingClinic: Boolean,
     destination: Destination,
+    scheduleTab: Boolean = false,
 ): ShellBack? = when {
     searchOpen -> ShellBack.CLOSE_SEARCH
     patientOpen && sectionOpen -> ShellBack.CLOSE_SECTION
     patientOpen -> ShellBack.CLOSE_PATIENT
     editingClinic -> ShellBack.CLOSE_CLINIC_EDITOR
+    scheduleTab -> ShellBack.CLOSE_SCHEDULE
     destination != Destination.DASHBOARD -> ShellBack.PREVIOUS_DESTINATION
     else -> null
 }

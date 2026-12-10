@@ -53,6 +53,9 @@ import com.luminesway.infinityclinic.Destination
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.agenda.AgendaScreen
+import com.luminesway.infinityclinic.agenda.AgendaTab
+import com.luminesway.infinityclinic.agenda.ScheduleEditState
+import com.luminesway.infinityclinic.agenda.editsSchedules
 import com.luminesway.infinityclinic.agenda.Appointment
 import com.luminesway.infinityclinic.agenda.PatientAppointments
 import com.luminesway.infinityclinic.rememberFileSaver
@@ -78,6 +81,7 @@ import com.luminesway.infinityclinic.settings.LocalAppSettings
 import com.luminesway.infinityclinic.clinics.ClinicApi
 import com.luminesway.infinityclinic.clinics.ClinicDangerZone
 import com.luminesway.infinityclinic.clinics.ClinicEditor
+import com.luminesway.infinityclinic.clinics.ClinicSpecialties
 import com.luminesway.infinityclinic.clinics.ClinicSwitcher
 import com.luminesway.infinityclinic.clinics.ClinicsList
 import com.luminesway.infinityclinic.clinics.IncidentNotice
@@ -190,9 +194,11 @@ fun MainScreen(
         pendingConsultation = null
     }
     var bookRequests by remember { mutableStateOf(0) }
-    // O3: «Configura tu horario de atención» opens the agenda with its schedule editor.
-    var openSchedules by remember { mutableStateOf(false) }
-    LaunchedEffect(destination) { if (destination != Destination.AGENDA) openSchedules = false }
+    // Agenda › Horario (H1): the tab, the professional it opens on (Equipo's ⋮) and its editor's title-row save (H8).
+    var agendaTab by remember { mutableStateOf(AgendaTab.APPOINTMENTS) }
+    var scheduleOf by remember { mutableStateOf<String?>(null) }
+    val scheduleForm = remember { ScheduleEditState() }
+    LaunchedEffect(destination) { if (destination != Destination.AGENDA) { agendaTab = AgendaTab.APPOINTMENTS; scheduleOf = null } }
     val rootFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val createPatient: (String?) -> Unit = { name ->
@@ -205,7 +211,8 @@ fun MainScreen(
     fun guarded(leave: () -> Unit) {
         // Reads the state now, not the composition's copy: these run later, from callbacks.
         val unsaved = (destination == Destination.CLINICS && clinicDraft != null && clinicDirty) ||
-            (destination == Destination.PROFILE && profileDirty)
+            (destination == Destination.PROFILE && profileDirty) ||
+            (destination == Destination.AGENDA && scheduleForm.shown && scheduleForm.dirty)
         if (unsaved) pendingLeave = leave else leave()
     }
     val openClinicEditor: (Clinic) -> Unit = { draft ->
@@ -247,6 +254,7 @@ fun MainScreen(
     fun switchTo(picked: Clinic) {
         if (picked.id == clinic.id) return
         if (destination == Destination.CLINICS && clinicDraft != null) return guarded { clinicDraft = null; switchTo(picked) }
+        if (scheduleForm.shown && scheduleForm.dirty) return guarded { switchTo(picked) }
         val previous = clinic
         onClinicSelected(picked)
         scope.launch {
@@ -295,6 +303,14 @@ fun MainScreen(
         navigate(picked)
         selectedPatient = null
         clinicDraft = null
+    }
+    // H1: Agenda › Horario, on [email]'s schedule (null: the account's own, or the first it may edit).
+    fun openSchedule(email: String?) = guarded {
+        navigate(Destination.AGENDA)
+        selectedPatient = null
+        clinicDraft = null
+        agendaTab = AgendaTab.SCHEDULE
+        scheduleOf = email
     }
     // A4: back from a destination goes to the one before it, or to Inicio.
     fun goBack() = guarded {
@@ -490,6 +506,7 @@ fun MainScreen(
     // Inside a patient it is the open section's (R-21: «Nueva consulta» only for whoever attends patients).
     val canConsult = staff.seesClinical && staff.attendsPatients
     val editable = recordLoaded && selectedPatient?.clinicId == clinic.id // the server edits only this clinic's own patients
+    val scheduleTabOpen = destination == Destination.AGENDA && agendaTab == AgendaTab.SCHEDULE && clinic.editsSchedules && !patientOpen
     val pageAction: PageAction? = when {
         patientOpen -> when (section) {
             null -> if (canConsult) PageAction(Res.string.consultation_new) { requestNew(PatientSection.HISTORY) }
@@ -507,6 +524,8 @@ fun MainScreen(
         // F10: the dashboard has no primary action; creating a patient lives in Pacientes and search.
         editingClinic || destination in setOf(Destination.DASHBOARD, Destination.SETTINGS, Destination.TEAM, Destination.PROFILE) -> null
         destination == Destination.CLINICS -> PageAction(Res.string.clinic_new) { openClinicEditor(Clinic(name = "", uid = newUid())) }
+        // H8: on «Horario» the filled button is «Guardar horario», drawn in the title row below.
+        destination == Destination.AGENDA && scheduleTabOpen -> null
         destination == Destination.AGENDA -> PageAction(Res.string.agenda_new) { bookRequests++ }
         else -> PageAction(Res.string.patients_create) { createPatient(null) }
     }
@@ -536,6 +555,9 @@ fun MainScreen(
         val command = event.isCtrlPressed || event.isMetaPressed
         when {
             editingClinic && event.key == Key.Escape -> { guarded { clinicDraft = null }; true }
+            // Esc on «Horario» goes back to «Citas», asking first with unsaved edits, as the clinic editor does.
+            scheduleTabOpen && event.key == Key.Escape -> { guarded { agendaTab = AgendaTab.APPOINTMENTS }; true }
+            scheduleTabOpen && isAppShortcut(event) && event.key == Key.S -> { scheduleForm.saveRequests++; true }
             // A7: Esc on a patient (overview or section, no dialog open: dialogs take their own keys) = ✕.
             patientOpen && event.key == Key.Escape -> { selectedPatient = null; true }
             editingClinic && isAppShortcut(event) && event.key == Key.S -> { clinicSaveRequests++; true }
@@ -556,13 +578,14 @@ fun MainScreen(
     }
 
     // A4: system back (Android, iOS) closes the innermost page first; at Inicio it leaves the app.
-    val back = shellBack(searchOpen, patientOpen, patientOpen && section != null, editingClinic, destination)
+    val back = shellBack(searchOpen, patientOpen, patientOpen && section != null, editingClinic, destination, scheduleTab = scheduleTabOpen)
     SystemBackHandler(enabled = back != null) {
         when (back) {
             ShellBack.CLOSE_SEARCH -> searchOpen = false
             ShellBack.CLOSE_SECTION -> openSection = null
             ShellBack.CLOSE_PATIENT -> selectedPatient = null
             ShellBack.CLOSE_CLINIC_EDITOR -> guarded { clinicDraft = null }
+            ShellBack.CLOSE_SCHEDULE -> guarded { agendaTab = AgendaTab.APPOINTMENTS }
             ShellBack.PREVIOUS_DESTINATION -> goBack()
             null -> Unit
         }
@@ -613,6 +636,7 @@ fun MainScreen(
                 val unsaved = when {
                     editingClinic -> clinicDirty && draft?.id != 0L
                     destination == Destination.PROFILE -> profileDirty
+                    scheduleTabOpen -> scheduleForm.shown && scheduleForm.dirty
                     else -> false
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -643,6 +667,10 @@ fun MainScreen(
                             stringResource(Res.string.profile_save), loading = profileSaving, onClick = { profileSaveRequests++ },
                             enabled = profileDirty,
                         )
+                        scheduleTabOpen && scheduleForm.shown -> LoadingButton(
+                            stringResource(Res.string.schedule_save), loading = scheduleForm.saving, onClick = { scheduleForm.saveRequests++ },
+                            enabled = scheduleForm.canSave,
+                        )
                         wide -> pageAction?.let { PageActionButton(it) }
                     }
                 }
@@ -664,7 +692,7 @@ fun MainScreen(
                     onSessionExpired = ::sessionExpired,
                 )
             } else if (destination == Destination.TEAM) {
-                TeamScreen(session, clinic, snackbar, onEditClinic = { openClinicEditor(clinic) }, onSessionExpired = ::sessionExpired)
+                TeamScreen(session, clinic, snackbar, onEditClinic = { openClinicEditor(clinic) }, onOpenSchedule = ::openSchedule, onSessionExpired = ::sessionExpired)
             } else if (destination == Destination.CLINICS) {
                 val draft = clinicDraft
                 if (draft != null) {
@@ -675,6 +703,8 @@ fun MainScreen(
                             onDirtyChange = { clinicDirty = it },
                             saveRequests = clinicSaveRequests,
                             footer = {
+                                // H7: the specialty catalog of a saved clinic, administrator only (it goes to the server at once).
+                                if (draft.id != 0L && draft.isAdmin) ClinicSpecialties(session, draft, onSessionExpired = ::sessionExpired)
                                 // R-33: only the administrator exports or ends a saved clinic.
                                 if (draft.id != 0L && draft.isAdmin) ClinicDangerZone(
                                     session, draft, notify = { scope.launch { notify(it) } },
@@ -698,7 +728,7 @@ fun MainScreen(
                             FirstStep.PROFILE -> goTo(Destination.PROFILE)
                             FirstStep.BRANCHES -> openClinicEditor(clinic)
                             FirstStep.TEAM -> goTo(Destination.TEAM)
-                            FirstStep.SCHEDULE -> { openSchedules = true; goTo(Destination.AGENDA) }
+                            FirstStep.SCHEDULE -> openSchedule(null)
                             FirstStep.PATIENT -> createPatient(null)
                         }
                     },
@@ -708,7 +738,9 @@ fun MainScreen(
                 AgendaScreen(
                     session.token, clinic, session.email, patients, snackbar, bookRequests,
                     onSessionExpired = ::sessionExpired, onOpenConsultation = ::openConsultation,
-                    branchId = branchFilter, openSchedules = openSchedules,
+                    branchId = branchFilter,
+                    tab = agendaTab, onTabChange = { picked -> guarded { agendaTab = picked } },
+                    scheduleOf = scheduleOf, scheduleState = scheduleForm,
                     onAddPatient = { name, onCreated -> newPatientName = name; onPatientCreated = onCreated },
                 )
             } else if (patient == null && destination == Destination.PATIENTS) {
@@ -879,8 +911,14 @@ fun MainScreen(
             DiscardDialog(
                 stringResource(Res.string.discard_clinic_title),
                 onKeepEditing = { pendingLeave = null },
-                onDiscard = { pendingLeave = null; clinicDirty = false; profileDirty = false; leave() },
-                body = stringResource(if (destination == Destination.PROFILE) Res.string.discard_profile_body else Res.string.discard_clinic_body),
+                onDiscard = { pendingLeave = null; clinicDirty = false; profileDirty = false; scheduleForm.dirty = false; leave() },
+                body = stringResource(
+                    when (destination) {
+                        Destination.PROFILE -> Res.string.discard_profile_body
+                        Destination.AGENDA -> Res.string.schedule_discard_body
+                        else -> Res.string.discard_clinic_body
+                    },
+                ),
             )
         }
         editingPatient?.let { target ->

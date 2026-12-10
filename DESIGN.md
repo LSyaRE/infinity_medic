@@ -290,6 +290,8 @@ Every text goes through `stringResource` in both languages; the same action keep
   clinic); **Quitar** takes something out of a list (a diagnosis, a person from the team, a logo).
 - **Agregar**, never "Añadir"; **Cancelar** closes without doing; **Descartar** drops what was typed; **Reintentar**
   on buttons, "inténtalo de nuevo" in text; **Recuperar** undoes an Eliminar, **Restaurar** is for backups.
+- **horario** for a professional's week (the Agenda tab «Horario»); **franja** for one of its ranges («08:00–12:00»);
+  **ausencia** for time off, «Ausencias y vacaciones» (never "bloqueo").
 - **sucursal** (never "sede"); **esta computadora** for the device ("equipo" is the team); **el servidor** for the
   connection; **Configuración** for settings; **historia clínica** for the clinical record, **ficha** for the
   patient's data, **historial** for versions.
@@ -311,7 +313,7 @@ Every text goes through `stringResource` in both languages; the same action keep
 - **System back (A4, Android button and predictive gesture, iOS edge swipe; `ui/SystemBack.kt`):** the innermost
   thing first: a dialog or sheet (through its own dismiss, so discard guards ask as with Esc) → the search palette →
   an open patient section (back to the overview) → the open patient (back to the list) → a sub-page (Bitácora de
-  accesos, the clinic editor with its «¿Descartar…?», Mi perfil's) → the previous destination (each one once, Inicio
+  accesos, the clinic editor with its «¿Descartar…?», Mi perfil's) → Agenda's «Horario» tab (back to «Citas», with the same question) → the previous destination (each one once, Inicio
   at the end) → at Inicio the system takes it and the app leaves. Desktop and web keep Esc's own paths: Compose would
   turn an unhandled Esc into back there, so the handler is off; the browser's back button isn't bound.
 
@@ -380,7 +382,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   `logoPainter` (`ui/Logo.kt`: the mark for the window and the header),
   `ChoiceField` (read-only outlined field opening a menu of a few fixed options: branch, province, professional, day),
   `AppointmentRow` (time in a column as wide as the widest «HH:mm–HH:mm» at the current font scale, so patients line up, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; narrower than 600dp in two lines: time · chip · ⋮, then patient and professional · note; agenda, a patient's «Citas», dashboard),
-  `ProfileIncompleteNotice` (one outlined line: what the professional profile lacks to prescribe and certify (R-42) + «Completar perfil»; Historia clínica and Inicio for non-administrator health staff),
+  `ActionNotice` (`ui/ActionNotice.kt`: one outlined line, a missing setup step of the person's own + the text button that goes to do it; `ProfileIncompleteNotice` is its R-42 case, what the profile lacks to prescribe and certify + «Completar perfil», in Historia clínica and on Inicio for non-administrator health staff; on Inicio also «Configura tu horario para recibir citas…» + «Configurar horario» for non-administrator staff who see patients and have no hours),
   `StatTile` (one headline figure: `labelLarge` label, `headlineMedium` value, optional one-line hint, outlined card; «—» for no data, never 0; the dashboard's counts),
   `InitialsAvatar` (initials in a circle, or the clinic's rounded square; text sized from the circle, not the font scale, so 200% text never spills; `primaryContainer` patient rows, `primary` band, neutral `surfaceContainerHigh` people, `primary` clinic without logo),
   `Modifier.clickableRow` (`ui/ClickableRow.kt`: a whole row as one button: ≥48dp, role Button, optional click label, keyboard focus ring and ripple in the row's shape, `selected` read out where one row is current; every row, result and tile that opens or picks something; a fold row (Datos regulatorios, the recovery phrase) is a `clickableRow` read as «Desplegado/Plegado» with expand/collapse actions, never an on/off switch; radio, switch and checkbox rows are ≥48dp with the same focus ring, P10),
@@ -390,7 +392,9 @@ Every text goes through `stringResource` in both languages; the same action keep
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of
   guidance. No dead sentences: the body leads somewhere. Its optional `action` (an **outlined** button under the body) is
   only for pages with **no primary action of their own** (errors: `RetryEmptyState` with «Reintentar»; Equipo without
-  branches: «Editar clínica»; Alergias without a baseline: «Registrar»), so the page's filled button stays the only one.
+  branches: «Editar clínica»; Alergias without a baseline: «Registrar»; the one exception: the agenda of a professional
+  without hours, «Sin horario de atención» + «Configurar horario» when the viewer may edit it, since «Nueva cita» has
+  no slot to book there), so the page's filled button stays the only one.
   When the page already has the action, the body names it instead («Usa «Nueva consulta» para registrar la primera.»).
   Where the viewer can't act (reception, a clinic that doesn't own the patient), no action and a body that says why. Inicio shows the dashboard (F10) until a patient is picked;
   the Patients screen shows `EmptyPatients` ("Aún no hay pacientes") when the list is empty.
@@ -402,7 +406,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   is pending. Outlined card (no shadow): «Primeros pasos · n de 5» (`titleMedium`) + text button «Ocultar» (remembered
   per clinic on this device), then five rows, each ticked from data the app already has: perfil profesional (R-42) →
   Mi perfil; sucursales with address and ACESS permit date (R-50) → clinic editor; someone else in the team → Equipo;
-  a schedule with hours → Agenda's schedule editor; a patient → «Nuevo paciente». Row = filled check / empty circle,
+  a schedule with hours → Agenda › Horario; a patient → «Nuevo paciente». Row = filled check / empty circle,
   label, chevron; the whole row a 48dp button with focus ring, read as «label: hecho/pendiente». Waits for all its data,
   so no step flashes undone; gone once all five are done. Other health staff who issue documents get only a
   `ProfileIncompleteNotice` line there (O4).
@@ -508,7 +512,10 @@ Every text goes through `stringResource` in both languages; the same action keep
   A new clinic starts with one open, empty branch block, and a clinic can't be saved without a branch (O2,
   `ClinicError.BRANCH_REQUIRED`, also enforced by the server): its message sits in the Sucursales section, and the last
   branch has no ✕. Supporting lines are always reserved so fields don't jump. Errors appear on the first save attempt (a branch with
-  an error gets a red outline) and the form scrolls to the first one. New/edit clinic is a **page** of Clínicas
+  an error gets a red outline) and the form scrolls to the first one. Editing a saved clinic, its administrator also gets **Especialidades** above the danger zone (the catalog
+  offered when booking and on each franja: a row per specialty with ✕ «Quitar», then a field and an outlined «Agregar»;
+  these go to the server at once, as its hint says, not with «Guardar»).
+  New/edit clinic is a **page** of Clínicas
   (‹ back + "Nueva clínica"/"Editar clínica" as the title, "Guardar" at the end of that title row), not a modal.
   "Cambios sin guardar" sits beside "Guardar" (under the title below 600dp), which stays disabled until something changes. Ctrl/⌘+S saves, Esc goes back; leaving with
   changes by any path (‹, Esc, system back, bar, rail, clinic switch) asks "¿Descartar los cambios?". Deleting is not
@@ -527,6 +534,29 @@ Every text goes through `stringResource` in both languages; the same action keep
   For the administrator, a «Bitácora de accesos» line (`SettingRow` + outlined "Ver bitácora") at the end opens the
   access log (R-22) as a sub-page of Equipo: `SectionHeader` with ‹ back, its intro, the entries and "Cargar más".
   In Clínicas, someone else's clinic shows "Trabajador en Centro" in `primary` under its name and its ⋮ has only "Usar esta clínica".
+- **Agenda › Horario (F8, `agenda/ScheduleEditor.kt`):** the agenda has two `SecondaryTabRow` tabs under its title,
+  «Citas | Horario», the second only for accounts that may edit a schedule (R-21: administrator, branch heads, staff
+  who see patients). «Horario» is a page, not a dialog: «Profesional» (only with more than one editable, own first),
+  «Sucursal» (only with several branches: one branch's week at a time, the others' kept and saved with it) and «Citas
+  de [20 min]» (the length new franjas get; changing it moves every franja that used the old one), then «Horario
+  semanal»: an outlined block of seven day rows, Monday first. A row is the day, «Atiende» (a ≥48dp switch row; off
+  drops the day's franjas, on brings them back), the franjas as `InputChip`s «08:00–12:00» (plus «· 30 min» when its
+  length isn't the common one, and its specialty; click edits, ✕ removes, «Quitar» also as a screen-reader action),
+  «+ Franja» and «Copiar a…» (Días laborables · Todos los días · Elegir días…). Below 600dp the chips flow under the
+  day and its switch. A franja is edited in a small dialog: Desde / Hasta typed as «8», «830», «14:30» (`parseTime`,
+  quarter-hour suggestions under the field, HH:mm once left) and, folded behind «Más opciones», its own length and
+  specialty. Core's errors sit on the franja that causes them (`rangeIssues`): chip outlined in `error` with a warning
+  icon, and a sentence under the day («08:00–12:00 se cruza con 10:00–13:00.»); a problem in another branch is named
+  under the week. Under the block, one muted line per run of identical days («Lun–Vie 08:00–12:00 · 14:00–18:00 · 24
+  citas por día», `weekSummary`). With no hours at all, a hint and an outlined «Usar horario típico» (Lun–Vie
+  08:00–12:00 and 14:00–18:00) fill the week as unsaved changes. Then «Ausencias y vacaciones»: «20/12/2026 –
+  03/01/2027 · Vacaciones» rows with ✕, and «Agregar ausencia» (dialog: Desde, Hasta (incluido), Motivo optional and
+  never clinical). The page's one filled button is «Guardar horario» at the end of the title row at every width (as in
+  the clinic editor; no FAB on this tab), disabled until something changed and nothing is wrong, with «Cambios sin
+  guardar»; Ctrl/⌘+S saves; a failed save shows `DialogError` above the page; success says «Horario guardado» and
+  reloads the agenda. Leaving with changes (the «Citas» tab, Esc, system back, another professional, destination,
+  clinic, sign-out) asks «¿Descartar los cambios?». Ways in: the tab; Primeros pasos; Inicio's `ActionNotice`; the
+  agenda's empty state for a professional without hours; Equipo's ⋮ «Horario» on people who see patients.
 - **Eliminar cuenta:** last row of Mi perfil → Cuenta, outlined in `error`. Its dialog says the data is kept a
   year and then erased, and asks for the password; the login screen then shows the date the data will be erased.
   Signing in before that date reopens the account and says so ("Recuperamos tu cuenta…").
@@ -571,7 +601,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   main action (whatever the filled title-row button or FAB is; its tooltip shows the keys; none → nothing),
   `Ctrl/⌘+Enter` the filled button of a step dialog's current step (Siguiente / Revisar / the save) or of the
   certificate and exam order forms (Revisar, then Emitir / Ordenar), only when enabled; `Esc` on a patient with no
-  dialog open closes it (= ✕); `Alt/⌥+1–6` the navigation destinations in rail order (those the account sees),
+  dialog open closes it (= ✕), on Agenda › Horario goes back to «Citas»; `Alt/⌥+1–6` the navigation destinations in rail order (those the account sees),
   desktop only. On the web the app's modifier is `Alt` (`Alt+N`, `Alt+Shift+N`, `Alt+1–9` clinics), so there are no
   destination digits. `Ctrl+Alt` is AltGr and never a shortcut. `/` and `?` act only when no field
   has focus (in a field they are typed; so is `⌥+digit` on Apple keyboards), `Ctrl/⌘` shortcuts and `F1` work everywhere. Picking a patient in search, or

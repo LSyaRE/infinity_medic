@@ -25,6 +25,7 @@ class AdaptLogicTest {
         assertEquals(ShellBack.CLOSE_PATIENT, shellBack(false, patientOpen = true, sectionOpen = false, editingClinic = false, destination = DASHBOARD))
         assertEquals(ShellBack.CLOSE_CLINIC_EDITOR, shellBack(false, false, false, editingClinic = true, destination = CLINICS))
         assertEquals(ShellBack.PREVIOUS_DESTINATION, shellBack(false, false, false, false, SETTINGS))
+        assertEquals(ShellBack.CLOSE_SCHEDULE, shellBack(false, false, false, false, AGENDA, scheduleTab = true))
         // Inicio with nothing open: the system takes back and the app leaves.
         assertNull(shellBack(false, false, false, false, DASHBOARD))
     }

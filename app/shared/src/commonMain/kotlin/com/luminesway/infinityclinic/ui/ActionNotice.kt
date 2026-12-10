@@ -32,17 +32,18 @@ internal fun issuerGapsText(gaps: Set<IssuerGap>): String =
     }.joinToString(", ")
 
 /**
- * One outlined line saying what the signed-in professional's profile lacks to prescribe and issue certificates (R-42),
- * with «Completar perfil» to fix it. Not a card: it sits above the content it gates, without pushing it away.
+ * One outlined line: something the signed-in person should set up, with the button that goes to do it. Not a card:
+ * it sits above the content it gates, without pushing it away.
  *
- * Shown in Historia clínica above the consultations and on Inicio for health staff who aren't the administrator
- * (the administrator gets the same step in «Primeros pasos» instead).
+ * Use it on Inicio and above a section for a missing setup step of the person's own (profile, schedule). For the
+ * administrator's whole setup use «Primeros pasos» instead; for an error use [DialogError].
  *
- * @param gaps what is missing; the caller shows the notice only when it isn't empty.
- * @param onOpenProfile runs on «Completar perfil»; the caller opens Mi perfil.
+ * @param text what is missing and why it matters, one sentence.
+ * @param action the verb of the button («Completar perfil», «Configurar horario»).
+ * @param onAction runs on the button; the caller opens the place where it is done.
  */
 @Composable
-fun ProfileIncompleteNotice(gaps: Set<IssuerGap>, onOpenProfile: () -> Unit, modifier: Modifier = Modifier) {
+fun ActionNotice(text: String, action: String, onAction: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -50,17 +51,29 @@ fun ProfileIncompleteNotice(gaps: Set<IssuerGap>, onOpenProfile: () -> Unit, mod
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(Res.string.profile_incomplete_notice, issuerGapsText(gaps)),
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onOpenProfile) { Text(stringResource(Res.string.profile_incomplete_action)) }
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onAction) { Text(action) }
         }
     }
 }
 
+/**
+ * The [ActionNotice] of an incomplete professional profile (R-42): what it lacks to prescribe and issue certificates,
+ * with «Completar perfil». Shown in Historia clínica above the consultations and on Inicio for health staff who aren't
+ * the administrator (the administrator gets the same step in «Primeros pasos» instead).
+ *
+ * @param gaps what is missing; the caller shows the notice only when it isn't empty.
+ * @param onOpenProfile runs on «Completar perfil»; the caller opens Mi perfil.
+ */
+@Composable
+fun ProfileIncompleteNotice(gaps: Set<IssuerGap>, onOpenProfile: () -> Unit, modifier: Modifier = Modifier) =
+    ActionNotice(
+        stringResource(Res.string.profile_incomplete_notice, issuerGapsText(gaps)), stringResource(Res.string.profile_incomplete_action),
+        onOpenProfile, modifier,
+    )
+
 @Preview
 @Composable
-private fun ProfileIncompleteNoticePreview() = MaterialTheme {
+private fun ActionNoticePreview() = MaterialTheme {
     ProfileIncompleteNotice(setOf(IssuerGap.CEDULA, IssuerGap.ACESS_REGISTRATION), onOpenProfile = {})
 }

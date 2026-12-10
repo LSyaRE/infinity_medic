@@ -20,6 +20,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.agenda.attendsPatients
+import com.luminesway.infinityclinic.agenda.mayEditSchedule
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.normalizeEmail
 import com.luminesway.infinityclinic.ui.ConfirmDialog
@@ -112,6 +114,9 @@ fun RoleTag(role: Role, modifier: Modifier = Modifier) {
  * "Equipo": who works in each branch. The administrator adds heads and workers to any branch; a branch head adds
  * and removes the workers of theirs. People are added by e-mail and sign in with their own account.
  * Only shown to accounts that manage a team ([Clinic.managesTeam]).
+ *
+ * @param onOpenSchedule opens Agenda › Horario on that person's schedule, from the ⋮ of those who see patients and
+ *   whose schedule the account may edit ([mayEditSchedule], R-21).
  */
 @Composable
 fun TeamScreen(
@@ -119,6 +124,7 @@ fun TeamScreen(
     clinic: Clinic,
     snackbar: SnackbarHostState,
     onEditClinic: () -> Unit,
+    onOpenSchedule: (String) -> Unit,
     onSessionExpired: () -> Unit,
 ) {
     val api = remember { ClinicApi() }
@@ -194,7 +200,8 @@ fun TeamScreen(
                         val people = list.filter { it.branchId == branch.id }.sortedBy { it.role != Role.BRANCH_HEAD }
                         BranchTeam(
                             branch, people, session.email, canManage = { clinic.canManage(it.role, it.branchId) },
-                            onEdit = { editing = it }, onRemove = { removing = it },
+                            hasSchedule = { it.staffType.attendsPatients && clinic.mayEditSchedule(it.email, it.branchId, session.email) },
+                            onEdit = { editing = it }, onRemove = { removing = it }, onOpenSchedule = { onOpenSchedule(it.email) },
                         )
                     }
                 }
@@ -439,8 +446,10 @@ private fun BranchTeam(
     people: List<Member>,
     me: String,
     canManage: (Member) -> Boolean,
+    hasSchedule: (Member) -> Boolean,
     onEdit: (Member) -> Unit,
     onRemove: (Member) -> Unit,
+    onOpenSchedule: (Member) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column {
@@ -482,10 +491,11 @@ private fun BranchTeam(
                             Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
                         OverflowMenu(
-                            if (member.email != me && canManage(member)) listOf(
-                                MenuAction(Res.string.action_edit) { onEdit(member) },
-                                MenuAction(Res.string.team_remove, destructive = true) { onRemove(member) },
-                            ) else emptyList(),
+                            listOfNotNull(MenuAction(Res.string.agenda_tab_schedule) { onOpenSchedule(member) }.takeIf { hasSchedule(member) }) +
+                                if (member.email != me && canManage(member)) listOf(
+                                    MenuAction(Res.string.action_edit) { onEdit(member) },
+                                    MenuAction(Res.string.team_remove, destructive = true, group = 1) { onRemove(member) },
+                                ) else emptyList(),
                         )
                     }
                 }

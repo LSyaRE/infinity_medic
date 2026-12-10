@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic.agenda
 
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.Role
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -65,3 +66,9 @@ data class BookingDraft(
 
 /** The schedule editor's errors: core's validation against the clinic's [branches]. */
 fun scheduleErrorsFor(s: ProfessionalSchedule, branches: List<Branch>): Set<ScheduleError> = s.validate(branches.map { it.id }.toSet())
+
+/**
+ * R-21: whether the account may edit some schedule here, so the agenda shows its «Horario» tab: the administrator and
+ * branch heads (their people, themselves), anyone else who sees patients (their own). See [mayEditSchedule].
+ */
+val Clinic.editsSchedules: Boolean get() = isAdmin || role == Role.BRANCH_HEAD || myStaffType.attendsPatients

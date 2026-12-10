@@ -25,6 +25,7 @@ import com.luminesway.infinityclinic.consultations.issuerGaps
 import com.luminesway.infinityclinic.consultations.maxRestDays
 import com.luminesway.infinityclinic.consultations.prescribes
 import com.luminesway.infinityclinic.settings.LocalAppSettings
+import com.luminesway.infinityclinic.ui.ActionNotice
 import com.luminesway.infinityclinic.ui.ProfileIncompleteNotice
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.patients.display
@@ -73,8 +74,10 @@ internal fun dashboardSections(clinic: Clinic, today: LocalDate): List<Dashboard
  *   activity report stays clinic-wide (its server route has no branch filter) and the permits stay all (R-50).
  * @param profile the signed-in account's profile, null until loaded: «Primeros pasos» for the administrator (O3), and
  *   for other health staff who issue documents, a [ProfileIncompleteNotice] while it lacks what R-42 asks (O4).
+ *   Other staff who see patients and have no working hours get «Configura tu horario…» ([ActionNotice]).
  * @param hasPatient whether the clinic has a patient of its own; null while the list loads.
- * @param onOpenStep runs when a step of «Primeros pasos» is pressed, or with [FirstStep.PROFILE] on «Completar perfil»;
+ * @param onOpenStep runs when a step of «Primeros pasos» is pressed, or with [FirstStep.PROFILE] on «Completar perfil»
+ *   and [FirstStep.SCHEDULE] on «Configurar horario»;
  *   the caller opens the place where it is done.
  */
 @Composable
@@ -104,6 +107,7 @@ fun DashboardScreen(
         else if (profile != null && issuesDocuments(clinic, profile)) {
             profile.issuerGaps().takeIf { it.isNotEmpty() }?.let { ProfileIncompleteNotice(it, onOpenProfile = { onOpenStep(FirstStep.PROFILE) }) }
         }
+        if (!clinic.isAdmin && clinic.myStaffType.attendsPatients) ScheduleNotice(token, clinic, me, onSessionExpired, onOpen = { onOpenStep(FirstStep.SCHEDULE) })
         if (DashboardSection.MY_DAY in sections) MyDay(token, clinic, me, today, branchId, onSessionExpired, onOpenAppointment)
         if (DashboardSection.PERMITS in sections) Permits(clinic, today)
         if (DashboardSection.METRICS in sections) Metrics(token, clinic, today, snackbar, onSessionExpired, onRefused = { metricsRefused = true })
@@ -146,6 +150,20 @@ private fun FirstSteps(
     val done = firstStepsDone(profile, clinic, me, members, schedules, hasPatient)
     if (done.size == FirstStep.entries.size) return
     FirstStepsCard(done, onOpenStep, onHide = { hidden = true; settings.hideFirstSteps(clinic.id) })
+}
+
+/** «Configura tu horario para recibir citas» while [me] has no working hours here; nothing while loading or on failure. */
+@Composable
+private fun ScheduleNotice(token: String, clinic: Clinic, me: String, onSessionExpired: () -> Unit, onOpen: () -> Unit) {
+    var hasHours by remember(clinic.id) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(clinic.id) {
+        when (val result = AgendaApi().schedules(token, clinic.id)) {
+            is ApiResult.Ok -> hasHours = result.value.firstOrNull { it.email == me }?.hours?.isNotEmpty() ?: true
+            ApiResult.SessionExpired -> onSessionExpired()
+            else -> Unit
+        }
+    }
+    if (hasHours == false) ActionNotice(stringResource(Res.string.schedule_notice), stringResource(Res.string.schedule_configure), onOpen)
 }
 
 @Composable

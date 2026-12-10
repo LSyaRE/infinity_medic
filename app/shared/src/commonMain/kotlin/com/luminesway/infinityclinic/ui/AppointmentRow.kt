@@ -22,6 +22,7 @@ import com.luminesway.infinityclinic.agenda.Appointment
 import com.luminesway.infinityclinic.agenda.AppointmentStatus
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
@@ -46,7 +47,10 @@ private val AppointmentStatus.icon: DrawableResource get() = when (this) {
 }
 
 /** "08:20" from a local date-time. */
-internal fun LocalDateTime.hhmm(): String = time.toString().take(5)
+internal fun LocalDateTime.hhmm(): String = time.hhmm()
+
+/** "08:20" from a time of day. */
+internal fun LocalTime.hhmm(): String = toString().take(5)
 
 /**
  * The width of the widest "HH:mm–HH:mm" in [style] at the current font scale, so names after a time column line up

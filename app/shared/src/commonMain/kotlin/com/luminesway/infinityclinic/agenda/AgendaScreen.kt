@@ -238,9 +238,13 @@ private fun HistoryDialog(a: Appointment, events: List<AppointmentEvent>, onDism
  * @param branchId the branch picked in the header: only its appointments and free slots show, and a new booking starts
  *   in it; null shows every branch. Filtered here: the server's list has no branch parameter.
  * @param onOpenConsultation runs when the signed-in professional starts an appointment.
- * @param openSchedules opens the schedule editor on arrival («Configura tu horario de atención» of Primeros pasos).
+ * @param tab the open tab: «Citas», or «Horario» ([SchedulePage]) for accounts that [editsSchedules]; [onTabChange]
+ *   asks for another (the caller guards unsaved schedule edits).
+ * @param scheduleOf the professional «Horario» opens on (Equipo's ⋮); null: the agenda's filter, else the account's own.
+ * @param scheduleState the «Horario» editor's state for the page's title row ([ScheduleEditState]).
  * @param onAddPatient registers a patient from the booking picker (see [BookingDialog]); null leaves that option out.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgendaScreen(
     token: String,
@@ -253,7 +257,10 @@ fun AgendaScreen(
     onOpenConsultation: (Appointment) -> Unit,
     modifier: Modifier = Modifier,
     branchId: Long? = null,
-    openSchedules: Boolean = false,
+    tab: AgendaTab = AgendaTab.APPOINTMENTS,
+    onTabChange: (AgendaTab) -> Unit = {},
+    scheduleOf: String? = null,
+    scheduleState: ScheduleEditState = remember { ScheduleEditState() },
     onAddPatient: ((name: String, onCreated: (PatientSummary) -> Unit) -> Unit)? = null,
 ) {
     val api = remember { AgendaApi() }
@@ -261,15 +268,15 @@ fun AgendaScreen(
     var week by remember { mutableStateOf(false) }
     var professional by remember(clinic.id) { mutableStateOf<String?>(null) }
     var schedules by remember(clinic.id) { mutableStateOf(emptyList<ProfessionalSchedule>()) }
+    var schedulesLoaded by remember(clinic.id) { mutableStateOf(false) }
+    var schedulesFailed by remember(clinic.id) { mutableStateOf(false) }
+    var scheduleEmail by remember(clinic.id, scheduleOf) { mutableStateOf(scheduleOf) }
     var appointments by remember { mutableStateOf<List<Appointment>?>(null) }
     var free by remember { mutableStateOf(emptyList<Pair<Long, Slot>>()) }
     var failed by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
     var booking by remember { mutableStateOf<BookingDraft?>(null) }
     var rescheduling by remember { mutableStateOf<Appointment?>(null) }
-    var editingSchedules by remember { mutableStateOf(false) }
-    // The editor starts from the loaded schedules, so [openSchedules] waits for them.
-    var schedulesPending by remember { mutableStateOf(openSchedules) }
     val days = if (week) weekOf(day) else listOf(day)
     // Health staff see only their own agenda (R-21): the filter would offer nothing.
     val ownOnly = !clinic.isAdmin && clinic.role == Role.WORKER && clinic.myStaffType.seesClinical
@@ -286,12 +293,12 @@ fun AgendaScreen(
         }
     }
     LaunchedEffect(clinic.id, reload) {
+        schedulesFailed = false
         when (val result = api.schedules(token, clinic.id)) {
-            is ApiResult.Ok -> schedules = result.value
+            is ApiResult.Ok -> { schedules = result.value; schedulesLoaded = true }
             ApiResult.SessionExpired -> onSessionExpired()
-            else -> Unit // the agenda still works; only the filter and free slots are missing
+            else -> schedulesFailed = true // the agenda still works; only the filter, free slots and «Horario» are missing
         }
-        if (schedulesPending) { schedulesPending = false; editingSchedules = true }
     }
     LaunchedEffect(clinic.id, day, week, professional, reload, schedules, branchId) {
         failed = false
@@ -307,8 +314,27 @@ fun AgendaScreen(
             .sortedBy { it.second.start }
     }
 
+    val tabs = clinic.editsSchedules
+    Column(modifier.fillMaxSize()) {
+    if (tabs) {
+        SecondaryTabRow(selectedTabIndex = if (tab == AgendaTab.SCHEDULE) 1 else 0, modifier = Modifier.widthIn(max = 400.dp)) {
+            Tab(selected = tab == AgendaTab.APPOINTMENTS, onClick = { onTabChange(AgendaTab.APPOINTMENTS) }, text = { Text(stringResource(Res.string.agenda_tab_appointments)) })
+            Tab(
+                selected = tab == AgendaTab.SCHEDULE,
+                onClick = { if (tab != AgendaTab.SCHEDULE) { professional?.let { scheduleEmail = it }; onTabChange(AgendaTab.SCHEDULE) } },
+                text = { Text(stringResource(Res.string.agenda_tab_schedule)) },
+            )
+        }
+    }
+    if (tabs && tab == AgendaTab.SCHEDULE) {
+        SchedulePage(
+            token, clinic, me, schedules.takeIf { schedulesLoaded }, schedulesFailed, scheduleEmail, onProfessionalChange = { scheduleEmail = it },
+            scheduleState, snackbar, onRetry = { reload++ }, onSaved = { reload++ }, onSessionExpired = onSessionExpired, modifier = Modifier.weight(1f),
+        )
+        return@Column
+    }
     // Bottom room so the last appointment scrolls above the FAB, as on every other page.
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             SingleChoiceSegmentedButtonRow {
                 listOf(false to Res.string.agenda_day, true to Res.string.agenda_week).forEachIndexed { i, (isWeek, label) ->
@@ -332,9 +358,6 @@ fun AgendaScreen(
                 }
             }
             TextButton(onClick = { day = clinic.nowIn(null).date }) { Text(stringResource(Res.string.agenda_today)) }
-            if (schedules.any { clinic.mayEditSchedule(it.email, it.branchId, me) } || clinic.isAdmin) {
-                OutlinedButton(onClick = { editingSchedules = true }) { Text(stringResource(Res.string.agenda_schedules)) }
-            }
         }
         if (!ownOnly && schedules.isNotEmpty()) {
             ChoiceField(
@@ -344,11 +367,23 @@ fun AgendaScreen(
             )
         }
         val list = appointments
+        // Whose agenda this is, when it is one person's: without hours nobody can book them (the empty state says so).
+        val subject = schedules.firstOrNull { it.email == (professional ?: me.takeIf { ownOnly }) }
         when {
             failed -> Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) {
                 RetryEmptyState(Res.string.agenda_error_title, Res.string.agenda_error_body, onRetry = { reload++ })
             }
             list == null -> Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            list.isEmpty() && subject != null && subject.hours.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) {
+                val mayEdit = tabs && clinic.mayEditSchedule(subject.email, subject.branchId, me)
+                EmptyState(
+                    Res.drawable.ic_event, Res.string.agenda_no_hours_title,
+                    if (mayEdit) Res.string.agenda_no_hours_body else Res.string.agenda_no_hours_body_readonly,
+                    action = if (mayEdit) ({
+                        OutlinedButton(onClick = { scheduleEmail = subject.email; onTabChange(AgendaTab.SCHEDULE) }) { Text(stringResource(Res.string.schedule_configure)) }
+                    }) else null,
+                )
+            }
             list.isEmpty() && free.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) {
                 EmptyState(Res.drawable.ic_event, Res.string.agenda_empty_title, Res.string.agenda_empty_body)
             }
@@ -377,6 +412,7 @@ fun AgendaScreen(
             }
         }
     }
+    }
     booking?.let { draft ->
         BookingDialog(
             token, clinic, me, draft, patients, onDismiss = { booking = null },
@@ -389,8 +425,5 @@ fun AgendaScreen(
             onDismiss = { rescheduling = null }, onBooked = { rescheduling = null; reload++ }, onSessionExpired = onSessionExpired,
             rescheduling = a,
         )
-    }
-    if (editingSchedules) {
-        ScheduleDialog(token, clinic, me, schedules, onDismiss = { editingSchedules = false }, onSaved = { reload++ }, onSessionExpired = onSessionExpired)
     }
 }
