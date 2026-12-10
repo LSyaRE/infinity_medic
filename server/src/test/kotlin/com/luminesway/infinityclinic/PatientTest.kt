@@ -452,9 +452,12 @@ class PatientTest {
         assertEquals("Clínica Norte", norte.name)
         assertEquals(listOf(norte), doc.clinics())
 
-        val edited = doc.send(HttpMethod.Put, "/clinics/${norte.id}", norte.copy(name = "Norte", logo = null))
+        assertNull(norte.logo) // A13: the list carries its hash; the bytes come from /logo
+        val edited = doc.send(HttpMethod.Put, "/clinics/${norte.id}", norte.copy(name = "Norte"))
         assertEquals("Norte", edited.body<Clinic>().name)
-        assertNull(doc.clinics().single().logo)
+        assertNotNull(doc.clinics().single().logoHash) // a null logo keeps it
+        doc.send(HttpMethod.Delete, "/clinics/${norte.id}/logo")
+        assertNull(doc.clinics().single().logoHash)
 
         // Another account can't see, edit or use it: 404, as if it didn't exist.
         val other = signUp("otro@clinica.com")

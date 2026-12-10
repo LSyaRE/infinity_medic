@@ -61,6 +61,8 @@ Centralize the day-to-day operation of a general medicine clinic:
 - **Multiplatform availability:** the same logic and shared UI across all platforms.
 - **Traceability:** recorded consultations are never deleted; corrections are versioned.
 
+Figures (scale, latency, availability, RPO/RTO, size at 15 years): [docs/operacion/requisitos-no-funcionales.md](docs/operacion/requisitos-no-funcionales.md).
+
 ## MVP scope
 
 1. Login with roles.

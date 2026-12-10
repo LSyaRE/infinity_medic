@@ -30,6 +30,9 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.HexFormat
 
 class ClinicService(private val db: Database) {
 
@@ -88,7 +91,7 @@ class ClinicService(private val db: Database) {
             it[createdAt] = System.currentTimeMillis()
         }[Clinics.id]
         // Its creator is its administrator, whatever role the body carried.
-        c.copy(id = id, branches = c.branches.map { b -> b.copy(id = insertBranch(id, b)) }, role = Role.ADMIN, myBranchId = null)
+        c.copy(id = id, logoHash = c.logo?.let(::logoHash), branches = c.branches.map { b -> b.copy(id = insertBranch(id, b)) }, role = Role.ADMIN, myBranchId = null)
     }
 
     /**
@@ -98,7 +101,7 @@ class ClinicService(private val db: Database) {
     fun update(owner: String, id: Long, c: Clinic): Clinic? = transaction(db) {
         val updated = Clinics.update({ (Clinics.id eq id) and (Clinics.ownerEmail eq owner) }) {
             it[name] = c.name
-            it[logo] = c.logo
+            if (c.logo != null) it[logo] = c.logo // A13: null keeps it; [removeLogo] removes it
             it[sharePatients] = c.sharePatients
             it[taxId] = c.taxId
             it[phone] = c.phone
@@ -112,6 +115,15 @@ class ClinicService(private val db: Database) {
             else Branches.update({ (Branches.id eq b.id) and (Branches.clinicId eq id) }) { it.setFields(b) }
         }
         get(owner, id)
+    }
+
+    /** A13: removes the logo of [owner]'s clinic [id]; null if it isn't the owner's. Returns the clinic as stored. */
+    fun removeLogo(owner: String, id: Long): Clinic? = transaction(db) {
+        val updated = Clinics.update({ (Clinics.id eq id) and (Clinics.ownerEmail eq owner) }) {
+            it[logo] = null
+            it[exportedAt] = null // R-33: an earlier export has the logo
+        } == 1
+        if (updated) get(owner, id) else null
     }
 
     /**
@@ -169,6 +181,7 @@ class ClinicService(private val db: Database) {
         id = r[Clinics.id],
         name = r[Clinics.name],
         logo = r[Clinics.logo],
+        logoHash = r[Clinics.logo]?.let(::logoHash),
         sharePatients = r[Clinics.sharePatients],
         taxId = r[Clinics.taxId],
         phone = r[Clinics.phone],
@@ -177,18 +190,29 @@ class ClinicService(private val db: Database) {
     )
 }
 
+/** A13: what `/clinics` answers carry: the [Clinic.logoHash], not the logo, which `GET /clinics/{id}/logo` serves. */
+internal fun Clinic.answered() = copy(logo = null)
+
+/**
+ * SHA-256 hex of the stored Base64 [logo]'s bytes: its ETag, and what the sync compares. Of the bytes, not the text, so
+ * a copy re-encoded on another server hashes the same.
+ * ponytail: hashed on every read; a logo_hash column if clinics number in the hundreds.
+ */
+internal fun logoHash(logo: String): String =
+    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Base64.getDecoder().decode(logo)))
+
 internal val ApplicationCall.owner: String get() = principal<UserIdPrincipal>()!!.name
 
 /** Clinics of the signed-in account, and the patients of each one under /clinics/{id}/patients. */
 fun Route.clinicRoutes(clinics: ClinicService, patients: PatientService, members: MemberService, consultations: ConsultationService) {
     authenticate(AUTH_BEARER) {
         route("/clinics") {
-            get { call.respond(clinics.list(call.owner)) }
+            get { call.respond(clinics.list(call.owner).map { it.answered() }) }
             post {
                 val clinic = call.receive<Clinic>().cleaned()
                 val errors = clinic.validate()
                 if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-                call.respond(HttpStatusCode.Created, clinics.create(call.owner, clinic))
+                call.respond(HttpStatusCode.Created, clinics.create(call.owner, clinic).answered())
             }
             route("/{id}") {
                 put {
@@ -197,15 +221,30 @@ fun Route.clinicRoutes(clinics: ClinicService, patients: PatientService, members
                     val errors = clinic.validate()
                     if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
                     val stored = clinics.update(call.owner, id, clinic) ?: return@put call.respond(HttpStatusCode.NotFound)
-                    call.respond(stored)
+                    call.respond(stored.answered())
                 }
                 delete {
                     val id = call.parameters["id"]?.toLongOrNull() ?: return@delete call.respond(HttpStatusCode.NotFound)
-                    call.respond(clinics.delete(call.owner, id) ?: return@delete call.respond(HttpStatusCode.NotFound))
+                    call.respond(clinics.delete(call.owner, id)?.answered() ?: return@delete call.respond(HttpStatusCode.NotFound))
                 }
                 post("/restore") {
                     val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
-                    call.respond(clinics.restore(call.owner, id) ?: return@post call.respond(HttpStatusCode.NotFound))
+                    call.respond(clinics.restore(call.owner, id)?.answered() ?: return@post call.respond(HttpStatusCode.NotFound))
+                }
+                // A13: any member may read it; the ETag (its hash) lets the app skip it when unchanged.
+                get("/logo") {
+                    val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
+                    val logo = clinic?.logo ?: return@get call.respond(HttpStatusCode.NotFound)
+                    val etag = "\"${logoHash(logo)}\""
+                    if (call.request.headers[HttpHeaders.IfNoneMatch] == etag) return@get call.respond(HttpStatusCode.NotModified)
+                    val bytes = Base64.getDecoder().decode(logo)
+                    call.response.header(HttpHeaders.ETag, etag)
+                    // validate() only lets PNG or JPEG in.
+                    call.respondBytes(bytes, if (bytes.firstOrNull() == 0x89.toByte()) ContentType.Image.PNG else ContentType.Image.JPEG)
+                }
+                delete("/logo") {
+                    val id = call.parameters["id"]?.toLongOrNull() ?: return@delete call.respond(HttpStatusCode.NotFound)
+                    call.respond(clinics.removeLogo(call.owner, id)?.answered() ?: return@delete call.respond(HttpStatusCode.NotFound))
                 }
                 // A clinic the account isn't in answers 404, same as one that doesn't exist.
                 val scope = { call: ApplicationCall ->

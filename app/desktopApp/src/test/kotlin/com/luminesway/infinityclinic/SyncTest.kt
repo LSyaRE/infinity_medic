@@ -120,6 +120,39 @@ class SyncTest {
 
     private fun <T> ApiResult<T>.value(): T = (this as ApiResult.Ok).value
 
+    /** A13: the logo isn't in the clinic list, so the sync merges its hash and copies the bytes to the side that lacks them. */
+    @Test
+    fun theLogoSyncsByItsHash() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinics = ClinicApi(server = { here })
+        val rClinics = ClinicApi(server = { there })
+        fun png(last: Byte) = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, last)
+        val clinic = clinics.save(token, Clinic(name = "Norte", logo = kotlin.io.encoding.Base64.encode(png(1)))).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        var state = sync(SyncState())
+        val rClinic = rClinics.list(remoteToken).value().single()
+        assertEquals(clinic.logoHash, rClinic.logoHash)
+        assertContentEquals(png(1), rClinics.logo(remoteToken, rClinic.id).value())
+
+        // Changed on the central: comes down. A rename there (logo null) doesn't drop it.
+        rClinics.save(remoteToken, rClinic.copy(logo = kotlin.io.encoding.Base64.encode(png(2)))).value()
+        rClinics.save(remoteToken, rClinic.copy(name = "Norte 2")).value()
+        state = sync(state)
+        val synced = clinics.list(token).value().single()
+        assertEquals("Norte 2", synced.name)
+        assertEquals(rClinics.list(remoteToken).value().single().logoHash, synced.logoHash)
+        assertContentEquals(png(2), clinics.logo(token, clinic.id).value())
+        assertEquals(state, sync(state).copy(lastSync = state.lastSync)) // nothing new: nothing changes
+
+        // Removed here: removed there.
+        clinics.removeLogo(token, clinic.id).value()
+        sync(state)
+        assertNull(rClinics.list(remoteToken).value().single().logoHash)
+    }
+
     @Test
     fun uploadsEverythingMergesOneSidedChangesAndAsksAboutTheRest() = runBlocking {
         val here = startServer()

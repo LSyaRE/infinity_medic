@@ -215,7 +215,7 @@ internal fun displayValue(field: String, value: JsonElement): String {
     val primitive = value as? JsonPrimitive
     return when {
         value is JsonNull || primitive?.content.isNullOrEmpty() -> stringResource(Res.string.sync_empty)
-        field == "photo" || field == "logo" -> stringResource(Res.string.sync_image)
+        field == "photo" || field == "logoHash" -> stringResource(Res.string.sync_image)
         field in setOf("sharePatients", "legallyIncapable", "catastrophic") ->
             stringResource(if (primitive?.booleanOrNull == true) Res.string.sync_yes else Res.string.sync_no)
         field == "documentType" -> DocumentType.entries.firstOrNull { it.name == primitive?.content }?.let { stringResource(it.label) } ?: primitive!!.content
@@ -264,7 +264,7 @@ internal fun fieldLabel(field: String): StringResource = when (field) {
     "profession" -> Res.string.sync_field_profession
     "specialty" -> Res.string.sync_field_specialty
     "photo" -> Res.string.sync_field_photo
-    "logo" -> Res.string.sync_field_logo
+    "logoHash" -> Res.string.sync_field_logo
     "sharePatients" -> Res.string.sync_field_sharePatients
     "taxId" -> Res.string.sync_field_taxId
     "email" -> Res.string.sync_field_email

@@ -344,7 +344,7 @@ fun Route.exportRoutes(service: ExportService, clinics: ClinicService) {
             post("/terminate") {
                 val clinic = adminClinic(call) ?: return@post call.respond(HttpStatusCode.NotFound)
                 when (val result = service.terminate(clinic, call.receive<TerminateRequest>().clinicName, call.owner)) {
-                    is ExportService.Termination.Done -> call.respond(TerminationReceipt(clinic, result.accessLogTail))
+                    is ExportService.Termination.Done -> call.respond(TerminationReceipt(clinic.answered(), result.accessLogTail))
                     ExportService.Termination.NameMismatch -> call.respond(HttpStatusCode.BadRequest, listOf("NAME_MISMATCH"))
                     ExportService.Termination.NotExported -> call.respond(HttpStatusCode.Conflict, listOf("NOT_EXPORTED"))
                 }

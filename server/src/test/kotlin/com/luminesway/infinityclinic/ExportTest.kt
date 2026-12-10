@@ -30,6 +30,7 @@ import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
+import kotlin.io.encoding.Base64
 import io.ktor.http.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
@@ -169,6 +170,19 @@ class ExportTest {
         admin.get("/clinics/${clinic.id}/export")
         admin.put("/clinics/${clinic.id}") { contentType(ContentType.Application.Json); setBody(clinic.copy(name = "Sur")) }
         assertEquals(HttpStatusCode.Conflict, admin.terminate(clinic.id, "Sur").status)
+    }
+
+    /** A13: the logo is left out of `/clinics` answers, not out of the export (R-33); removing it needs another export. */
+    @Test
+    fun theExportKeepsTheLogoAndRemovingItNeedsAnotherExport() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        val logo = Base64.encode(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0))
+        val clinic = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", logo = logo)) }.body<Clinic>()
+        val files = unzip(admin.get("/clinics/${clinic.id}/export").readRawBytes())
+        assertEquals(logo, Json { ignoreUnknownKeys = true }.decodeFromString<ExportedClinic>(files.getValue("clinica.json")).clinic.logo)
+        admin.delete("/clinics/${clinic.id}/logo")
+        assertEquals(HttpStatusCode.Conflict, admin.terminate(clinic.id, "Norte").status)
     }
 
     /** R-41: one patient's data as JSON that reads back with core's types, logged as EXPORT, for the health chain only. */

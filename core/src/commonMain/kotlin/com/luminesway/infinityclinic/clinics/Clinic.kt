@@ -14,6 +14,10 @@ import kotlin.io.encoding.Base64
  * [taxId] (RUC), [phone] and [email] are the clinic's own contact data; addresses belong to each branch.
  * [role] and [myBranchId] are the signed-in account's place in it, filled in by the server and ignored when sent.
  * [myStaffType] is the account's kind of staff here (R-21); sent on creation, it is the administrator's own.
+ *
+ * A13: [logoHash] is filled by the server (SHA-256 of the stored logo); [logo] comes back null in its answers, so the
+ * list stays small: fetch the bytes from `GET /clinics/{id}/logo` when the hash changes. On update a null [logo] keeps
+ * the stored one; `DELETE /clinics/{id}/logo` removes it. The export still carries the logo (R-33).
  */
 @Serializable
 data class Clinic(
@@ -28,6 +32,7 @@ data class Clinic(
     val role: Role = Role.ADMIN,
     val myBranchId: Long? = null,
     val myStaffType: StaffType = StaffType.MEDICINA,
+    val logoHash: String? = null,
 ) {
     /** Whether the signed-in account may edit or delete the clinic and its branches: only its administrator. */
     val isAdmin: Boolean get() = role == Role.ADMIN

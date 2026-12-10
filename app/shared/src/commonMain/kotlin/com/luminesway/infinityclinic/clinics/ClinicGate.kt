@@ -17,6 +17,7 @@ import com.luminesway.infinityclinic.patients.MainScreen
 import com.luminesway.infinityclinic.ui.logoPainter
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
+import kotlin.io.encoding.Base64
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -83,7 +84,17 @@ fun SignedInApp(
         }
     }
 
-    val list = clinics
+    // A13: the list carries each logo's hash, not its bytes: fetched once per hash while signed in, then put back on
+    // the clinics, so everything below (header, list, form) reads Clinic.logo as before.
+    val logos = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(clinics) {
+        for (c in clinics.orEmpty()) {
+            val hash = c.logoHash ?: continue
+            if (hash in logos) continue
+            (api.logo(session.token, c.id) as? ApiResult.Ok)?.let { logos[hash] = Base64.encode(it.value) }
+        }
+    }
+    val list = clinics?.map { it.copy(logo = it.logoHash?.let(logos::get)) }
     when {
         list == null -> GateScaffold(snackbar) {
             if (loadFailed) {

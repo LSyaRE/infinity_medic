@@ -697,7 +697,7 @@ fun ClinicsList(clinics: List<Clinic>, activeId: Long, onUse: (Clinic) -> Unit, 
         val wide = maxWidth >= 600.dp
         // Room for wide logos only when some clinic has a logo; initials alone don't need a 96dp gap.
         val logoSlot = when {
-            clinics.none { it.logo != null } -> 40.dp
+            clinics.none { it.logoHash != null } -> 40.dp
             wide -> 96.dp
             else -> 56.dp
         }
