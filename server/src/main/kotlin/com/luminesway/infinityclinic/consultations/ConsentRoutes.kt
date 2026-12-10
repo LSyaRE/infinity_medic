@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.clinics.clinic
+import com.luminesway.infinityclinic.clinics.visibleClinics
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.ConsentAttachments
@@ -18,15 +20,12 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logRead
 import com.luminesway.infinityclinic.audit.logSyncPull
-import com.luminesway.infinityclinic.auth.AUTH_BEARER
-import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.isPngOrJpeg
 import com.luminesway.infinityclinic.clinics.owner
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.documentLabel
 import com.luminesway.infinityclinic.patients.establishment
 import com.luminesway.infinityclinic.patients.needsRepresentative
-import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.patients.today
 import com.luminesway.infinityclinic.pdf.branchZone
 import com.luminesway.infinityclinic.pdf.confidentialPdf
@@ -372,67 +371,57 @@ internal fun toConsentAttachments(rows: List<ResultRow>): List<ConsentAttachment
 
 /**
  * `GET|POST /clinics/{id}/patients/{document}/consents`, `GET …/{consentId}/pdf` and `GET|POST …/{consentId}/attachment`
- * (R-15). R-12: no PUT or DELETE. R-21: clinical data, so staff who don't see it get 403; recording or revoking a
+ * (R-15). R-12: no PUT or DELETE. R-21: clinical data, mounted inside [clinical] (403 to staff who don't see it); recording or revoking a
  * consent is for the professionals responsible for a procedure ([recordsConsents]: medicine, dentistry, obstetrics, psychology), others
  * get 403. Anyone who sees clinical data may add the scan. A clinic the account isn't in, or a patient it doesn't see, 404.
  */
-fun Route.consentRoutes(service: ConsentService, clinics: ClinicService) {
-    authenticate(AUTH_BEARER) {
-        route("/clinics/{id}/patients/{document}/consents") {
-            val scope = { call: ApplicationCall ->
-                call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }?.let { it to clinics.visibleIds(it) }
+fun Route.consentRoutes(service: ConsentService) {
+    route("/consents") {
+        get {
+            val visible = call.visibleClinics
+            call.respond(service.list(visible, call.parameters["document"].orEmpty(), call.owner, call.syncPull) ?: return@get call.respond(HttpStatusCode.NotFound))
+        }
+        post {
+            if (!call.clinic.myStaffType.recordsConsents) return@post call.respond(HttpStatusCode.Forbidden)
+            val sent = call.receive<Consent>().cleaned()
+            requireValidUids(sent.uid)
+            val syncedAt = call.syncedCreatedAt(sent.authorEmail)
+            when (val outcome = retryingUidRace { service.create(call.visibleClinics, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt) }) {
+                is ConsentService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.consent)
+                is ConsentService.Outcome.Existing -> call.respond(outcome.consent)
+                ConsentService.Outcome.UidTaken -> call.respond(HttpStatusCode.Conflict, listOf("UID_TAKEN"))
+                ConsentService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
+                ConsentService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
+                is ConsentService.Outcome.Invalid -> call.respond(HttpStatusCode.BadRequest, outcome.errors.map { it.name })
+                ConsentService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
+                ConsentService.Outcome.AlreadyRevoked -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REVOKED"))
             }
-            get {
-                val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-                if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                call.respond(service.list(visible, call.parameters["document"].orEmpty(), call.owner, call.syncPull) ?: return@get call.respond(HttpStatusCode.NotFound))
+        }
+        route("/{consentId}") {
+            get("/pdf") {
+                val visible = call.visibleClinics
+                val id = call.parameters["consentId"]?.toLongOrNull() ?: return@get call.respond(HttpStatusCode.NotFound)
+                val pdf = service.pdf(visible, call.parameters["document"].orEmpty(), id, call.owner)
+                    ?: return@get call.respond(HttpStatusCode.NotFound)
+                call.respondPdf(pdf, "consentimiento")
             }
-            post {
-                val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
-                if (!clinic.myStaffType.recordsConsents) return@post call.respond(HttpStatusCode.Forbidden)
-                val sent = call.receive<Consent>().cleaned()
-                requireValidUids(sent.uid)
-                val syncedAt = call.syncedCreatedAt(sent.authorEmail)
-                when (val outcome = retryingUidRace { service.create(visible, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt) }) {
-                    is ConsentService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.consent)
-                    is ConsentService.Outcome.Existing -> call.respond(outcome.consent)
-                    ConsentService.Outcome.UidTaken -> call.respond(HttpStatusCode.Conflict, listOf("UID_TAKEN"))
-                    ConsentService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
-                    ConsentService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
-                    is ConsentService.Outcome.Invalid -> call.respond(HttpStatusCode.BadRequest, outcome.errors.map { it.name })
-                    ConsentService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
-                    ConsentService.Outcome.AlreadyRevoked -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REVOKED"))
-                }
+            get("/attachment") {
+                val visible = call.visibleClinics
+                val id = call.parameters["consentId"]?.toLongOrNull() ?: return@get call.respond(HttpStatusCode.NotFound)
+                val (bytes, type) = service.attachment(visible, call.parameters["document"].orEmpty(), id, call.owner, call.syncPull)
+                    ?: return@get call.respond(HttpStatusCode.NotFound)
+                call.respondBytes(bytes, type)
             }
-            route("/{consentId}") {
-                get("/pdf") {
-                    val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-                    if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                    val id = call.parameters["consentId"]?.toLongOrNull() ?: return@get call.respond(HttpStatusCode.NotFound)
-                    val pdf = service.pdf(visible, call.parameters["document"].orEmpty(), id, call.owner)
-                        ?: return@get call.respond(HttpStatusCode.NotFound)
-                    call.respondPdf(pdf, "consentimiento")
-                }
-                get("/attachment") {
-                    val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-                    if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                    val id = call.parameters["consentId"]?.toLongOrNull() ?: return@get call.respond(HttpStatusCode.NotFound)
-                    val (bytes, type) = service.attachment(visible, call.parameters["document"].orEmpty(), id, call.owner, call.syncPull)
-                        ?: return@get call.respond(HttpStatusCode.NotFound)
-                    call.respondBytes(bytes, type)
-                }
-                post("/attachment") {
-                    val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
-                    if (!clinic.seesClinical) return@post call.respond(HttpStatusCode.Forbidden)
-                    val id = call.parameters["consentId"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
-                    val sent = call.receive<ConsentAttachment>()
-                    val syncedAt = call.syncedCreatedAt(sent.uploadedBy)
-                    when (val outcome = service.attach(visible, call.parameters["document"].orEmpty(), id, sent.data, call.owner, syncedAt)) {
-                        is ConsentService.Attached.Done -> call.respond(HttpStatusCode.Created, outcome.attachment.copy(data = ""))
-                        ConsentService.Attached.NoConsent -> call.respond(HttpStatusCode.NotFound)
-                        is ConsentService.Attached.Invalid -> call.respond(HttpStatusCode.BadRequest, outcome.errors.map { it.name })
-                        ConsentService.Attached.AlreadyAttached -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_ATTACHED"))
-                    }
+            post("/attachment") {
+                val visible = call.visibleClinics
+                val id = call.parameters["consentId"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
+                val sent = call.receive<ConsentAttachment>()
+                val syncedAt = call.syncedCreatedAt(sent.uploadedBy)
+                when (val outcome = service.attach(visible, call.parameters["document"].orEmpty(), id, sent.data, call.owner, syncedAt)) {
+                    is ConsentService.Attached.Done -> call.respond(HttpStatusCode.Created, outcome.attachment.copy(data = ""))
+                    ConsentService.Attached.NoConsent -> call.respond(HttpStatusCode.NotFound)
+                    is ConsentService.Attached.Invalid -> call.respond(HttpStatusCode.BadRequest, outcome.errors.map { it.name })
+                    ConsentService.Attached.AlreadyAttached -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_ATTACHED"))
                 }
             }
         }

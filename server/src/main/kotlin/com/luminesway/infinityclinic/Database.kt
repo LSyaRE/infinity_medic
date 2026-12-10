@@ -20,6 +20,7 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
+import org.jetbrains.exposed.v1.jdbc.upsert
 import kotlin.time.Duration.Companion.days
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -437,12 +438,36 @@ object AccessLogTable : Table("access_log") {
     val member = varchar("member", 320).nullable()
     /** What a MEMBER_ action gave them (R-21), as JSON of [com.luminesway.infinityclinic.audit.MemberChange]; null otherwise. */
     val change = text("member_change").nullable()
+    /** How [hash] is computed and chained (R-22): 2 = SHA-256, one chain per clinic (A03). F6 adds 3 (keyed). */
+    val hashVersion = integer("hash_version")
     val prevHash = varchar("prev_hash", 64)
     val hash = varchar("hash", 64)
+    /** A04: the desktop (node id) a line was uploaded from, its hash and chain version there; null for lines written here. */
+    val originNode = varchar("origin_node", 36).nullable()
+    val originHash = varchar("origin_hash", 64).nullable()
+    val originVersion = integer("origin_version").nullable()
+    /** A04: when an uploaded line reached this server ([at] stays the time it happened). */
+    val receivedAt = long("received_at").nullable()
     override val primaryKey = PrimaryKey(id)
 
-    // A02: the daily SYNC_PULL check looks lines up by clinic, patient and time.
-    init { index("access_log_clinic_document_at", false, clinicId, document, at) }
+    init {
+        // A02: the daily SYNC_PULL check looks lines up by clinic, patient and time.
+        index("access_log_clinic_document_at", false, clinicId, document, at)
+        // A04: a resent batch doesn't duplicate; several NULLs (lines written here) don't collide.
+        uniqueIndex("access_log_origin", originNode, originHash)
+    }
+}
+
+/**
+ * R-22 (A03): the newest hash of each clinic's access-log chain, rewritten in the transaction that adds a line.
+ * On PostgreSQL, SERIALIZABLE with retries (A07) keeps two writers of one clinic from forking its chain; the
+ * FOR UPDATE read makes the second one wait and keeps it right under READ COMMITTED too. Other clinics don't
+ * wait. Erased with the clinic's lines when it terminates (R-33).
+ */
+object AccessLogHeads : Table("access_log_head") {
+    val clinicId = long("clinic_id")
+    val lastHash = varchar("last_hash", 64)
+    override val primaryKey = PrimaryKey(clinicId)
 }
 
 /** Settings of this database itself, one row per [key]. A09: holds [databaseEpoch]. */
@@ -453,13 +478,64 @@ object ServerMeta : Table("server_meta") {
 }
 
 /**
+ * A07/A12: results of operational checks (restore test, access-log verification), read by the metrics. One row per
+ * check, overwritten each run ([recordCheck]). No personal data: [name] is a fixed name, with a clinic id at most.
+ */
+object OpsChecks : Table("ops_checks") {
+    val name = varchar("name", 80)
+    val ok = bool("ok")
+    val at = long("at")
+    override val primaryKey = PrimaryKey(name)
+}
+
+/**
+ * A12, R-25, R-26: the latest [com.luminesway.infinityclinic.sync.NodeTelemetry] of each desktop ([nodeId], a UUID of
+ * the computer) for each clinic it syncs; overwritten on each report, not a history. No personal data.
+ */
+object NodeStatus : Table("node_status") {
+    val nodeId = varchar("node_id", 36)
+    val clinicId = long("clinic_id")
+    val updatedAt = long("updated_at")
+    val appVersion = varchar("app_version", 20)
+    val lastSyncOkAt = long("last_sync_ok_at").nullable()
+    val lastSyncError = varchar("last_sync_error", 32).nullable()
+    val openConflicts = integer("open_conflicts")
+    val backupLastOkAt = long("backup_last_ok_at").nullable()
+    val localLogIntact = bool("local_log_intact").nullable()
+    override val primaryKey = PrimaryKey(nodeId, clinicId)
+}
+
+/** Stores the outcome of the operational check [name] at [now] in [db], replacing the previous one (A07, A12). */
+fun recordCheck(db: Database, name: String, ok: Boolean, now: Long = System.currentTimeMillis()) {
+    transaction(db) {
+        OpsChecks.upsert {
+            it[OpsChecks.name] = name
+            it[OpsChecks.ok] = ok
+            it[at] = now
+        }
+    }
+}
+
+/**
+ * The outcome of the check [name] in the desktop's SQLite file at [path] (encrypted with [key], R-23), or null if it
+ * never ran. Reads the file directly, without migrating: the desktop's telemetry asks after each sync (A12).
+ */
+fun opsCheck(path: String, key: String?, name: String): Boolean? =
+    DriverManager.getConnection("jdbc:sqlite:$path", key?.let(::cipherProperties) ?: Properties()).use { c ->
+        c.prepareStatement("SELECT ok FROM ops_checks WHERE name = ?").use { s ->
+            s.setString(1, name)
+            s.executeQuery().use { r -> if (r.next()) r.getBoolean(1) else null }
+        }
+    }
+
+/**
  * Every table, parents before children. A07: each must match the Flyway migrations of both dialects (see SchemaTest);
  * a new table or column is a `V<n>__*.sql` in `db/migration/sqlite/` and in `db/migration/postgres/`.
  */
 internal val ALL_TABLES: Array<Table> = arrayOf(
     Users, Clinics, Branches, Patients, PatientDocuments, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
-    IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
-    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions,
+    IncidentAcks, AccessLogTable, AccessLogHeads, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
+    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus,
 )
 
 private const val EPOCH = "epoch"

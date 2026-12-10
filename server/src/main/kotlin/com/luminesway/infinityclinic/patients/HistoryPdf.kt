@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.patients
 
+import com.luminesway.infinityclinic.clinics.clinic
+import com.luminesway.infinityclinic.clinics.visibleClinics
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.Consultations
@@ -7,9 +9,7 @@ import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
-import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.auth.Profession
-import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.clinics.owner
 import com.luminesway.infinityclinic.consultations.Consultation
@@ -185,18 +185,13 @@ internal fun professionLabel(p: Profession) = when (p) {
 }
 
 /**
- * `GET /clinics/{id}/patients/{document}/pdf` (R-40). R-21: clinical data, so staff who don't see it get 403; a
+ * `GET /clinics/{id}/patients/{document}/pdf` (R-40). R-21: clinical data, mounted inside [clinical] (403 to staff who don't see it); a
  * clinic the account isn't in, or a patient it doesn't see, 404.
  */
-fun Route.historyPdfRoutes(service: HistoryPdfService, clinics: ClinicService) {
-    authenticate(AUTH_BEARER) {
-        get("/clinics/{id}/patients/{document}/pdf") {
-            val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
-                ?: return@get call.respond(HttpStatusCode.NotFound)
-            if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-            val pdf = service.render(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), call.owner)
-                ?: return@get call.respond(HttpStatusCode.NotFound)
-            call.respondPdf(pdf, "historia")
-        }
+fun Route.historyPdfRoutes(service: HistoryPdfService) {
+    get("/pdf") {
+        val pdf = service.render(call.visibleClinics, call.parameters["document"].orEmpty(), call.owner)
+            ?: return@get call.respond(HttpStatusCode.NotFound)
+        call.respondPdf(pdf, "historia")
     }
 }

@@ -105,3 +105,20 @@ kotlin {
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
 }
+
+// F2 T6, R-23: release builds bake the central server's URL with -Pclinic.serverUrl=https://…; without it, "" (dev).
+val generateBuildServer by tasks.registering {
+    val url = providers.gradleProperty("clinic.serverUrl").orElse("")
+    val out = layout.buildDirectory.dir("generated/buildServer/commonMain/kotlin")
+    inputs.property("url", url)
+    outputs.dir(out)
+    doLast {
+        val value = url.get().trim().trimEnd('/')
+        if (value.isNotEmpty() && !value.startsWith("https://")) error("clinic.serverUrl must be https://")
+        out.get().file("com/luminesway/infinityclinic/BuildServer.kt").asFile.apply {
+            parentFile.mkdirs()
+            writeText("package com.luminesway.infinityclinic\n\n/** The server this build goes to by default, from the clinic.serverUrl Gradle property; \"\" in development (F2 T6). */\ninternal const val BUILD_SERVER_URL = \"$value\"\n")
+        }
+    }
+}
+kotlin.sourceSets.commonMain { kotlin.srcDir(generateBuildServer) }

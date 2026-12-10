@@ -3,9 +3,13 @@ package com.luminesway.infinityclinic.clinics
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.apiCall
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.AccessLogImport
+import com.luminesway.infinityclinic.audit.AccessLogImported
+import com.luminesway.infinityclinic.audit.AccessLogLine
 import com.luminesway.infinityclinic.defaultHttpClient
 import com.luminesway.infinityclinic.currentServerUrl
 import com.luminesway.infinityclinic.incidents.Incident
+import com.luminesway.infinityclinic.sync.NodeTelemetry
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.http.*
@@ -94,9 +98,22 @@ class ClinicApi(
         client.post("$baseUrl/clinics/$clinicId/incidents/$incidentId/ack") { bearerAuth(token) }
     }
 
-    /** Who opened or changed which patient, newest first (R-22). Administrator only; anyone else gets a failure. */
-    suspend fun accessLog(token: String, clinicId: Long): ApiResult<AccessLog> = apiCall {
-        client.get("$baseUrl/clinics/$clinicId/access-log") { bearerAuth(token) }
+    /**
+     * Who opened or changed which patient, newest first (R-22), one page: pass the last page's [AccessLog.nextBefore]
+     * as [before] for the next, older one (F6). Administrator only; anyone else gets a failure.
+     */
+    suspend fun accessLog(token: String, clinicId: Long, before: Long? = null): ApiResult<AccessLog> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/access-log") { bearerAuth(token); before?.let { parameter("before", it) } }
+    }
+
+    /** R-22 (A04): this clinic's log lines after the one hashed [after], oldest first (administrator only). */
+    suspend fun accessLogLines(token: String, clinicId: Long, after: String?): ApiResult<List<AccessLogLine>> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/access-log/lines") { bearerAuth(token); after?.let { parameter("after", it) } }
+    }
+
+    /** R-22 (A04): uploads a batch of a desktop's log lines to the clinic on this server (administrator only). */
+    suspend fun importAccessLog(token: String, clinicId: Long, batch: AccessLogImport): ApiResult<AccessLogImported> = apiCall {
+        client.post("$baseUrl/clinics/$clinicId/access-log/import") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(batch) }
     }
 
     /** R-33: every record of the clinic as a ZIP (see the LEEME.txt inside). Administrator only; logged as EXPORT. */
@@ -119,5 +136,18 @@ class ClinicApi(
 
     suspend fun removeMember(token: String, clinicId: Long, email: String): ApiResult<Member> = apiCall {
         client.delete("$baseUrl/clinics/$clinicId/members/${email.encodeURLPathPart()}") { bearerAuth(token) }
+    }
+
+    /** A12: reports this computer's health for [clinicId] (administrators only). True if the server took it (204). */
+    suspend fun sendTelemetry(token: String, clinicId: Long, report: NodeTelemetry): Boolean =
+        client.post("$baseUrl/clinics/$clinicId/telemetry") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(report)
+        }.status == HttpStatusCode.NoContent
+
+    /** A12: the latest report of each computer that syncs [clinicId] (administrators only). */
+    suspend fun nodes(token: String, clinicId: Long): ApiResult<List<NodeTelemetry>> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/nodes") { bearerAuth(token) }
     }
 }

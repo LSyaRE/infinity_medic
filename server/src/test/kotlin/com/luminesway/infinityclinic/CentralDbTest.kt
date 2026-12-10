@@ -43,4 +43,20 @@ class CentralDbTest {
 
     @Test
     fun thePasswordNeverShowsInLogs() = assertEquals(false, "s3cret" in CentralDb(pg, "clinic", "s3cret").toString())
+
+    /** R-22 (F6): the access-log key is required outside development, as 64 hex characters. */
+    @Test
+    fun accessLogKeyIsRequiredOutsideDevelopment() {
+        assertContains(assertFailsWith<ConfigError> { accessLogKey(emptyMap(), development = false) }.message!!, "ACCESS_LOG_KEY")
+    }
+
+    @Test
+    fun developmentMayRunUnkeyed() = assertNull(accessLogKey(emptyMap(), development = true))
+
+    @Test
+    fun accessLogKeyMustBe64Hex() {
+        assertEquals(32, accessLogKey(mapOf("ACCESS_LOG_KEY" to "ab".repeat(32)), false)!!.size)
+        assertFailsWith<ConfigError> { accessLogKey(mapOf("ACCESS_LOG_KEY" to "abc"), true) }
+        assertFailsWith<ConfigError> { accessLogKey(mapOf("ACCESS_LOG_KEY" to "zz".repeat(32)), true) }
+    }
 }

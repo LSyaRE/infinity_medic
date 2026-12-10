@@ -47,4 +47,24 @@ class ConcurrencyTest {
         pool.shutdown()
         assertTrue(verifyAccessLog(db)) // R-22: the chain never forks
     }
+
+    /** R-22 (A03 + A07): concurrent writers of one clinic, its first lines included, never fork its chain. */
+    @Test
+    fun concurrentWritersOfOneClinicNeverForkItsChain() {
+        requirePostgres()
+        val db = testDatabase()
+        val pool = Executors.newFixedThreadPool(8)
+        (1..40).map { i ->
+            pool.submit { transaction(db) { logAccess("u$i@c.ec", (i % 2 + 1).toLong(), "17000000${i % 10}", AccessAction.READ, i.toLong()) } }
+        }.forEach { it.get() }
+        pool.shutdown()
+        val rows = transaction(db) { AccessLogTable.selectAll().toList() }
+        assertEquals(40, rows.size) // no line lost after the retries
+        for (c in 1L..2L) {
+            val prevs = rows.filter { it[AccessLogTable.clinicId] == c }.map { it[AccessLogTable.prevHash] }
+            assertEquals(prevs.size, prevs.toSet().size) // a fork = two lines with the same prev
+            assertEquals(1, prevs.count { it == "" })    // one genesis per clinic
+            assertTrue(verifyAccessLog(db, c))
+        }
+    }
 }

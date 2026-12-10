@@ -116,17 +116,17 @@ class MemberService(private val db: Database) {
 
 /**
  * /clinics/{id}/members. The administrator sees and manages everyone; a branch head the people of their branch
- * (adding, editing and removing only its workers); a worker gets 403. [access] gives the clinic as the caller sees it, or null (404).
+ * (adding, editing and removing only its workers); a worker gets 403. Mounted inside [clinicScope].
  */
-fun Route.memberRoutes(service: MemberService, clinics: ClinicService, access: (ApplicationCall) -> Clinic?) {
+fun Route.memberRoutes(service: MemberService, clinics: ClinicService) {
     route("/members") {
         get {
-            val clinic = access(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             if (!clinic.managesTeam) return@get call.respond(HttpStatusCode.Forbidden)
             call.respond(service.list(clinic.id).filter { clinic.isAdmin || it.branchId == clinic.myBranchId })
         }
         post {
-            val clinic = access(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             val sent = call.receive<Member>()
             val member = sent.copy(email = normalizeEmail(sent.email), branchName = null, registered = false)
             val errors = member.validate(clinic).toMutableSet()
@@ -140,7 +140,7 @@ fun Route.memberRoutes(service: MemberService, clinics: ClinicService, access: (
         }
         // Someone the caller can't manage answers 404, as on delete; the new role and branch must be manageable too.
         put("/{email}") {
-            val clinic = access(call) ?: return@put call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             val email = normalizeEmail(call.parameters["email"].orEmpty())
             service.find(clinic.id, email)?.takeIf { clinic.canManage(it.role, it.branchId) }
                 ?: return@put call.respond(HttpStatusCode.NotFound)
@@ -152,7 +152,7 @@ fun Route.memberRoutes(service: MemberService, clinics: ClinicService, access: (
             call.respond(service.find(clinic.id, email)!!)
         }
         delete("/{email}") {
-            val clinic = access(call) ?: return@delete call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             val email = normalizeEmail(call.parameters["email"].orEmpty())
             // Someone the caller can't manage answers 404 too, so a head can't probe other branches.
             val target = service.find(clinic.id, email)?.takeIf { clinic.canManage(it.role, it.branchId) }

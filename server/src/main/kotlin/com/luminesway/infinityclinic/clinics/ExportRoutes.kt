@@ -21,17 +21,17 @@ import com.luminesway.infinityclinic.RestCertificates
 import com.luminesway.infinityclinic.Prescriptions
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessEntry
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
 import com.luminesway.infinityclinic.audit.changesData
 import com.luminesway.infinityclinic.confidentialFileName
+import com.luminesway.infinityclinic.audit.accessChainOf
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.eraseAccessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
-import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.consultations.toConsultations
 import com.luminesway.infinityclinic.consultations.toRestCertificates
 import com.luminesway.infinityclinic.consultations.toPrescriptions
 import com.luminesway.infinityclinic.patients.PatientService
-import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.patients.today
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -56,9 +56,10 @@ import java.util.zip.ZipOutputStream
 
 /**
  * R-33 (Reglamento LOPDP art. 46): when the contract ends, the clinic gets **all** its data, and only then are the
- * copies erased. Who may call this (the administrator) is the route's check.
+ * copies erased. Who may call this (the administrator) is the route's check. [anchor]: the access log's checkpoints
+ * (F6, R-22), exported with the clinic and written afresh after a termination.
  */
-class ExportService(private val db: Database) {
+class ExportService(private val db: Database, private val anchor: AccessLogAnchor? = null) {
 
     sealed interface Termination {
         /** [accessLogTail]: the lines after the last export, oldest first, which the ZIP lacks (C37, see [TerminationReceipt]). */
@@ -99,17 +100,25 @@ class ExportService(private val db: Database) {
             "recetas.json" to json.encodeToString(exportedPrescriptions(id)),
             "consentimientos.json" to json.encodeToString(exportedConsents(id)),
             "consentimientos-adjuntos.json" to json.encodeToString(exportedConsentAttachments(id)),
-            "bitacora.json" to json.encodeToString(accessLogOf(db, id)),
+            "bitacora.json" to json.encodeToString(accessLogOf(db, id, anchor)), // every line: no limit (F6)
+            "bitacora-cadena.json" to json.encodeToString(accessChainOf(id)), // R-33, R-22 (A03): verifiable on its own
+            // F6: the clinic's signed checkpoints. Its key isn't in the ZIP: with it, whoever holds the ZIP could redo
+            // the chain while the clinic is active; the operator hands it to an expert or to the terminated clinic.
+            "bitacora-anclas.json" to json.encodeToString(anchor?.all(id).orEmpty()),
         )
     }
 
     /**
      * Erases [clinic] and everything in it, physically: the only purge of clinical records there is, asked for by the
      * clinic itself after receiving its data (R-33). Needs [typedName] to be its name and an export at or after its
-     * last change. Its access-log lines go too (C20, R-22 vs R-33: they are in the export), relinking the chain for the
-     * other clinics (see [eraseAccessLogOf]); the DELETE line logged last is all that stays of it, and marks the relink.
+     * last change. Its access-log chain goes too (C20, R-22 vs R-33: it is in the export), without touching the other
+     * clinics' chains (A03, see [eraseAccessLogOf]); the DELETE line logged last is all that stays of it. Its chain
+     * then starts again at that line, so a fresh checkpoint verified from the start is written (F6).
      */
-    fun terminate(clinic: Clinic, typedName: String, by: String): Termination = transaction(db) {
+    fun terminate(clinic: Clinic, typedName: String, by: String): Termination = terminateInDb(clinic, typedName, by)
+        .also { if (it is Termination.Done) anchor?.write(db, clinic.id, fromStart = true) }
+
+    private fun terminateInDb(clinic: Clinic, typedName: String, by: String): Termination = transaction(db) {
         val id = clinic.id
         if (typedName.trim() != clinic.name) return@transaction Termination.NameMismatch
         val exportedAt = Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.exportedAt]
@@ -287,13 +296,27 @@ class ExportService(private val db: Database) {
                                       si la cadena de verificación estaba íntegra al exportar. En los cambios del
                                       equipo, member es la persona y change lo que se le dio: rol (role), sucursal
                                       (branch) y tipo de personal (staffType), con el valor anterior en old… al editar.
+            bitacora-cadena.json      La misma bitácora, de la más antigua a la más reciente, con su cadena para
+                                      comprobarla sin el sistema: cada línea (entry) lleva prevHash, el hash de la
+                                      anterior (vacío en la primera), y hash, el SHA-256 en hexadecimal de prevHash,
+                                      at, email, clinicId, document y action (y member y los campos de change, si los
+                                      hay) unidos con el carácter U+0000. En las líneas version 2 el hash es el
+                                      SHA-256 de ese texto y se puede recalcular. En las version 3 es un HMAC-SHA256
+                                      del mismo texto con una clave del servidor propia de esta clínica: sin ella se
+                                      comprueba que cada prevHash sea el hash de la anterior (desde vacío), no el
+                                      contenido; el contenido lo verificó el servidor al exportar ("intact" de
+                                      bitacora.json). La clave de la clínica la puede pedir un perito, o la clínica una
+                                      vez terminada, al operador del servicio.
+            bitacora-anclas.json      Puntos de control de esa cadena guardados fuera de la base de datos: la última
+                                      línea (lastId, hash) en cada momento (at), si la cadena estaba íntegra (intact) y
+                                      su firma (mac, HMAC-SHA256 con la misma clave de la clínica).
         """.trimIndent() + "\n"
     }
 }
 
 /**
  * R-33: physically erases clinic [id] and every copy the server keeps of it: its records, team, branches, the export
- * kept by the account purge and its access-log lines (relinking the chain, see [eraseAccessLogOf]). Runs in the
+ * kept by the account purge and its access-log chain (see [eraseAccessLogOf]). Runs in the
  * caller's transaction, which logs the termination right after. [ExportService.terminate] calls it, and so does a
  * restore of a backup older than the termination (C28), so the backup doesn't bring the clinic back.
  */
@@ -332,45 +355,40 @@ internal fun eraseClinic(id: Long) {
 /**
  * `GET /clinics/{id}/export` and `POST /clinics/{id}/terminate`, for the clinic's administrator only (R-33); anyone
  * else gets 404, as for the access log. Terminating answers 400 for a wrong name and 409 without a fresh export.
- * Also `GET /clinics/{id}/patients/{document}/export`, one patient's data (R-41).
+ * Mounted inside [clinicScope].
  */
-fun Route.exportRoutes(service: ExportService, clinics: ClinicService) {
-    authenticate(AUTH_BEARER) {
-        route("/clinics/{id}") {
-            val adminClinic = { call: ApplicationCall ->
-                call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }?.takeIf { it.isAdmin }
-            }
-            get("/export") {
-                val clinic = adminClinic(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-                val zip = service.export(clinic, call.owner)
-                call.response.header(
-                    HttpHeaders.ContentDisposition,
-                    ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, exportFileName(today())).toString(),
-                )
-                call.respondBytes(zip, ContentType.Application.Zip)
-            }
-            // R-41: one patient's data as JSON, for the health chain only (R-21: it carries clinical data), any role.
-            // A patient of another sharing clinic is exported too, as the record itself is visible here.
-            get("/patients/{document}/export") {
-                val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
-                    ?: return@get call.respond(HttpStatusCode.NotFound)
-                if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                val record = service.exportPatient(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), call.owner)
-                    ?: return@get call.respond(HttpStatusCode.NotFound)
-                call.response.header(
-                    HttpHeaders.ContentDisposition,
-                    ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, confidentialFileName("paciente", "json")).toString(),
-                )
-                call.respond(record)
-            }
-            post("/terminate") {
-                val clinic = adminClinic(call) ?: return@post call.respond(HttpStatusCode.NotFound)
-                when (val result = service.terminate(clinic, call.receive<TerminateRequest>().clinicName, call.owner)) {
-                    is ExportService.Termination.Done -> call.respond(TerminationReceipt(clinic.answered(), result.accessLogTail))
-                    ExportService.Termination.NameMismatch -> call.respond(HttpStatusCode.BadRequest, listOf("NAME_MISMATCH"))
-                    ExportService.Termination.NotExported -> call.respond(HttpStatusCode.Conflict, listOf("NOT_EXPORTED"))
-                }
-            }
+fun Route.exportRoutes(service: ExportService) {
+    get("/export") {
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
+        val zip = service.export(clinic, call.owner)
+        call.response.header(
+            HttpHeaders.ContentDisposition,
+            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, exportFileName(today())).toString(),
+        )
+        call.respondBytes(zip, ContentType.Application.Zip)
+    }
+    post("/terminate") {
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@post call.respond(HttpStatusCode.NotFound)
+        when (val result = service.terminate(clinic, call.receive<TerminateRequest>().clinicName, call.owner)) {
+            is ExportService.Termination.Done -> call.respond(TerminationReceipt(clinic.answered(), result.accessLogTail))
+            ExportService.Termination.NameMismatch -> call.respond(HttpStatusCode.BadRequest, listOf("NAME_MISMATCH"))
+            ExportService.Termination.NotExported -> call.respond(HttpStatusCode.Conflict, listOf("NOT_EXPORTED"))
         }
+    }
+}
+
+/**
+ * `GET …/patients/{document}/export`: one patient's data as JSON (R-41), mounted inside [clinical] (R-21: it carries
+ * clinical data), any role. A patient of another sharing clinic is exported too, as the record itself is visible here.
+ */
+fun Route.patientExportRoute(service: ExportService) {
+    get("/export") {
+        val record = service.exportPatient(call.visibleClinics, call.parameters["document"].orEmpty(), call.owner)
+            ?: return@get call.respond(HttpStatusCode.NotFound)
+        call.response.header(
+            HttpHeaders.ContentDisposition,
+            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, confidentialFileName("paciente", "json")).toString(),
+        )
+        call.respond(record)
     }
 }

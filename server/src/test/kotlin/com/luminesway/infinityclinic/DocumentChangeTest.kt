@@ -72,7 +72,8 @@ class DocumentChangeTest {
         val log = doc.get("/clinics/${clinic.id}/access-log").body<AccessLog>()
         assertTrue(log.intact)
         assertTrue(log.entries.any { it.action == AccessAction.UPDATE && it.document == cedula })
-        assertTrue(log.entries.any { it.action == AccessAction.DOCUMENT_CHANGED && it.document == temporary })
+        assertTrue(log.entries.any { it.action == AccessAction.DOCUMENT_CHANGED && it.document == temporary && it.currentDocument == cedula })
+        assertTrue(log.entries.filter { it.document == cedula }.all { it.currentDocument == null })
 
         // R-41, R-40: the export and the history PDF carry the earlier number too.
         val record = Json { ignoreUnknownKeys = true }.decodeFromString<ExportedPatientRecord>(doc.get("$patients/$cedula/export").bodyAsText())

@@ -63,6 +63,18 @@ fun centralDb(env: Map<String, String>, development: Boolean): CentralDb? {
     return CentralDb(url, env["CLINIC_DB_USER"], env["CLINIC_DB_PASSWORD"], pool)
 }
 
+/**
+ * R-22 (F6): the key that signs the access log, from ACCESS_LOG_KEY in [env] (64 hex characters: `openssl rand -hex
+ * 32`). Without it: null in [development] (lines stay unkeyed), a [ConfigError] otherwise. It can't be rotated without
+ * a new chain version, and losing it leaves the keyed lines unverifiable (R-25).
+ */
+fun accessLogKey(env: Map<String, String>, development: Boolean): ByteArray? {
+    val hex = env["ACCESS_LOG_KEY"]?.trim()?.takeIf { it.isNotEmpty() }
+        ?: if (development) return null else throw ConfigError("ACCESS_LOG_KEY is required: 64 hex characters (openssl rand -hex 32) that sign the access log (R-22)")
+    if (!hex.matches(Regex("[0-9a-fA-F]{64}"))) throw ConfigError("ACCESS_LOG_KEY must be 64 hex characters")
+    return hex.lowercase().hexToByteArray()
+}
+
 /** A pool of [CentralDb.poolSize] connections (5 by default: 1–5 clinics, one instance). */
 fun centralDataSource(c: CentralDb): HikariDataSource = HikariDataSource(HikariConfig().apply {
     jdbcUrl = c.url

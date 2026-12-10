@@ -13,6 +13,8 @@ import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.audit.MemberChange
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.sync.displayTime
+import com.luminesway.infinityclinic.ui.LoadingButton
+import kotlinx.coroutines.launch
 import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -35,6 +37,7 @@ private val AccessAction.label: StringResource
         AccessAction.SYNC_PULL -> Res.string.access_action_sync_pull
         AccessAction.LIST -> Res.string.access_action_list
         AccessAction.DOCUMENT_CHANGED -> Res.string.access_action_document_changed
+        AccessAction.NODE_LOG_BROKEN -> Res.string.access_action_node_log_broken
     }
 
 /** R-21: what a team change gave the member, e.g. "Rol: Trabajador → Jefe de sucursal · Tipo de personal: Enfermería". */
@@ -47,20 +50,32 @@ private fun MemberChange.describe(): String = listOfNotNull(
     },
 ).joinToString(" · ")
 
-/** How many lines are drawn. ponytail: the newest ones only; add paging if admins need to scroll further back. */
-private const val SHOWN_ENTRIES = 200
-
 /**
  * The clinic's access log (R-22) for its administrator, at the end of "Equipo": who opened or changed which
  * patient or team member, and when. Loaded only when asked for, and warns when the server found the log altered.
+ * F6: the server sends it in pages; "Load more" at the end adds the next, older one while there is one. The warning
+ * comes from the first page, which the server verifies for the whole clinic.
  */
 @Composable
 internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionExpired: () -> Unit) {
     val api = remember { ClinicApi() }
+    val scope = rememberCoroutineScope()
     var open by remember(clinic.id) { mutableStateOf(false) }
     var log by remember(clinic.id) { mutableStateOf<AccessLog?>(null) }
     var failed by remember(clinic.id) { mutableStateOf(false) }
+    var loadingMore by remember(clinic.id) { mutableStateOf(false) }
+    var moreFailed by remember(clinic.id) { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
+    fun loadMore(from: AccessLog, before: Long) = scope.launch {
+        loadingMore = true
+        moreFailed = false
+        when (val result = api.accessLog(session.token, clinic.id, before)) {
+            is ApiResult.Ok -> log = from.copy(entries = from.entries + result.value.entries, nextBefore = result.value.nextBefore)
+            ApiResult.SessionExpired -> onSessionExpired()
+            else -> moreFailed = true
+        }
+        loadingMore = false
+    }
     LaunchedEffect(clinic.id, open, reload) {
         if (!open) return@LaunchedEffect
         failed = false
@@ -95,11 +110,13 @@ internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionEx
                 } else {
                     Surface(shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, colors.outlineVariant), color = colors.surface) {
                         Column {
-                            current.entries.take(SHOWN_ENTRIES).forEachIndexed { i, entry ->
+                            current.entries.forEachIndexed { i, entry ->
                                 if (i > 0) HorizontalDivider(color = colors.outlineVariant)
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                                     Text(
-                                        "${stringResource(entry.action.label)} · ${entry.member ?: entry.document}",
+                                        "${stringResource(entry.action.label)} · ${entry.member
+                                            ?: entry.currentDocument?.let { stringResource(Res.string.access_log_document_was, it, entry.document) }
+                                            ?: entry.document}",
                                         style = MaterialTheme.typography.bodyLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -115,6 +132,14 @@ internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionEx
                                 }
                             }
                         }
+                    }
+                    current.nextBefore?.let { before ->
+                        Spacer(Modifier.height(12.dp))
+                        if (moreFailed) {
+                            Text(stringResource(Res.string.access_log_failed), style = MaterialTheme.typography.bodyMedium, color = colors.error)
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        LoadingButton(stringResource(Res.string.access_log_more), loadingMore, onClick = { loadMore(current, before) })
                     }
                 }
             }

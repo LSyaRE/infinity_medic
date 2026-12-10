@@ -7,11 +7,6 @@ import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.requireValidUids
 import com.luminesway.infinityclinic.retryingUidRace
 import org.jetbrains.exposed.v1.core.JoinType
-import com.luminesway.infinityclinic.auth.AUTH_BEARER
-import com.luminesway.infinityclinic.consultations.ConsultationService
-import com.luminesway.infinityclinic.consultations.consultationRoutes
-import com.luminesway.infinityclinic.patients.PatientService
-import com.luminesway.infinityclinic.patients.patientRoutes
 import io.ktor.http.*
 import kotlinx.datetime.LocalDate
 import io.ktor.server.application.*
@@ -245,65 +240,54 @@ internal fun logoHash(logo: String): String =
 
 internal val ApplicationCall.owner: String get() = principal<UserIdPrincipal>()!!.name
 
-/** Clinics of the signed-in account, and the patients of each one under /clinics/{id}/patients. */
-fun Route.clinicRoutes(clinics: ClinicService, patients: PatientService, members: MemberService, consultations: ConsultationService) {
-    authenticate(AUTH_BEARER) {
-        route("/clinics") {
-            get { call.respond(clinics.list(call.owner).map { it.answered() }) }
-            post {
-                val clinic = call.receive<Clinic>().cleaned()
-                requireValidUids(clinic.uid, *clinic.branches.map { it.uid }.toTypedArray())
-                val errors = clinic.validate()
-                if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-                when (val created = retryingUidRace { clinics.create(call.owner, clinic) }) {
-                    is ClinicService.Created.New -> call.respond(HttpStatusCode.Created, created.clinic.answered())
-                    is ClinicService.Created.Existing -> call.respond(created.clinic.answered())
-                    ClinicService.Created.Taken -> call.respond(HttpStatusCode.Conflict)
-                }
-            }
-            route("/{id}") {
-                put {
-                    val id = call.parameters["id"]?.toLongOrNull() ?: return@put call.respond(HttpStatusCode.NotFound)
-                    val clinic = call.receive<Clinic>().cleaned().copy(id = id)
-                    requireValidUids(*clinic.branches.map { it.uid }.toTypedArray())
-                    val errors = clinic.validate()
-                    if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-                    if (clinics.branchUidTaken(id, clinic)) return@put call.respond(HttpStatusCode.Conflict)
-                    val stored = clinics.update(call.owner, id, clinic) ?: return@put call.respond(HttpStatusCode.NotFound)
-                    call.respond(stored.answered())
-                }
-                delete {
-                    val id = call.parameters["id"]?.toLongOrNull() ?: return@delete call.respond(HttpStatusCode.NotFound)
-                    call.respond(clinics.delete(call.owner, id)?.answered() ?: return@delete call.respond(HttpStatusCode.NotFound))
-                }
-                post("/restore") {
-                    val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
-                    call.respond(clinics.restore(call.owner, id)?.answered() ?: return@post call.respond(HttpStatusCode.NotFound))
-                }
-                // A13: any member may read it; the ETag (its hash) lets the app skip it when unchanged.
-                get("/logo") {
-                    val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
-                    val logo = clinic?.logo ?: return@get call.respond(HttpStatusCode.NotFound)
-                    val etag = "\"${logoHash(logo)}\""
-                    if (call.request.headers[HttpHeaders.IfNoneMatch] == etag) return@get call.respond(HttpStatusCode.NotModified)
-                    val bytes = Base64.getDecoder().decode(logo)
-                    call.response.header(HttpHeaders.ETag, etag)
-                    // validate() only lets PNG or JPEG in.
-                    call.respondBytes(bytes, if (bytes.firstOrNull() == 0x89.toByte()) ContentType.Image.PNG else ContentType.Image.JPEG)
-                }
-                delete("/logo") {
-                    val id = call.parameters["id"]?.toLongOrNull() ?: return@delete call.respond(HttpStatusCode.NotFound)
-                    call.respond(clinics.removeLogo(call.owner, id)?.answered() ?: return@delete call.respond(HttpStatusCode.NotFound))
-                }
-                // A clinic the account isn't in answers 404, same as one that doesn't exist.
-                val scope = { call: ApplicationCall ->
-                    val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
-                    clinic?.let { it to clinics.visibleIds(it) }
-                }
-                patientRoutes(patients, scope)
-                consultationRoutes(consultations, scope)
-                memberRoutes(members, clinics) { call -> call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) } }
+/** `GET|POST /clinics` and `POST /clinics/{id}/restore`: outside [clinicScope], as a deleted clinic doesn't resolve. */
+fun Route.clinicRoutes(clinics: ClinicService) {
+    route("/clinics") {
+        get { call.respond(clinics.list(call.owner).map { it.answered() }) }
+        post {
+            val clinic = call.receive<Clinic>().cleaned()
+            requireValidUids(clinic.uid, *clinic.branches.map { it.uid }.toTypedArray())
+            val errors = clinic.validate()
+            if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
+            when (val created = retryingUidRace { clinics.create(call.owner, clinic) }) {
+                is ClinicService.Created.New -> call.respond(HttpStatusCode.Created, created.clinic.answered())
+                is ClinicService.Created.Existing -> call.respond(created.clinic.answered())
+                ClinicService.Created.Taken -> call.respond(HttpStatusCode.Conflict)
             }
         }
+        post("/{id}/restore") {
+            val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
+            call.respond(clinics.restore(call.owner, id)?.answered() ?: return@post call.respond(HttpStatusCode.NotFound))
+        }
+    }
+}
+
+/** `PUT|DELETE /clinics/{id}` and its logo, mounted inside [clinicScope]; the service still answers 404 to non-admins. */
+fun Route.clinicEditRoutes(clinics: ClinicService) {
+    put {
+        val id = call.clinic.id
+        val clinic = call.receive<Clinic>().cleaned().copy(id = id)
+        requireValidUids(*clinic.branches.map { it.uid }.toTypedArray())
+        val errors = clinic.validate()
+        if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
+        if (clinics.branchUidTaken(id, clinic)) return@put call.respond(HttpStatusCode.Conflict)
+        val stored = clinics.update(call.owner, id, clinic) ?: return@put call.respond(HttpStatusCode.NotFound)
+        call.respond(stored.answered())
+    }
+    delete {
+        call.respond(clinics.delete(call.owner, call.clinic.id)?.answered() ?: return@delete call.respond(HttpStatusCode.NotFound))
+    }
+    // A13: any member may read it; the ETag (its hash) lets the app skip it when unchanged.
+    get("/logo") {
+        val logo = call.clinic.logo ?: return@get call.respond(HttpStatusCode.NotFound)
+        val etag = "\"${logoHash(logo)}\""
+        if (call.request.headers[HttpHeaders.IfNoneMatch] == etag) return@get call.respond(HttpStatusCode.NotModified)
+        val bytes = Base64.getDecoder().decode(logo)
+        call.response.header(HttpHeaders.ETag, etag)
+        // validate() only lets PNG or JPEG in.
+        call.respondBytes(bytes, if (bytes.firstOrNull() == 0x89.toByte()) ContentType.Image.PNG else ContentType.Image.JPEG)
+    }
+    delete("/logo") {
+        call.respond(clinics.removeLogo(call.owner, call.clinic.id)?.answered() ?: return@delete call.respond(HttpStatusCode.NotFound))
     }
 }

@@ -26,17 +26,18 @@ comparten la serie `route="n/a"`. La bitácora de accesos (R-22) **no** es obser
 Métricas disponibles hoy:
 
 - `ktor_http_server_requests_seconds{route,method,status}` (latencia y número de respuestas);
-- `login_failures_total` (contraseña o cuenta incorrecta en `/auth/login`);
+- `login_failures_total` (contraseña o cuenta incorrecta en `/auth/login`) y `rate_limited_total` (intentos
+  bloqueados con 429, F1);
+- `access_log_verified{clinic}` (1 si la bitácora de la clínica verificó en la última pasada; la escribe cada hora
+  el job `verify-access-logs`), `backup_restore_test_ok` (1 si la última prueba de restauración pasó:
+  `verify-restore`, ver [despliegue.md](despliegue.md) sección 5) y `ops_check_age_seconds{check}` (tiempo desde
+  la última ejecución de cada comprobación). Se leen de la tabla `ops_checks` en cada lectura de `/metrics`;
+- `node_last_sync_age_seconds{clinic,node}` y `node_backup_age_seconds{clinic,node}`: lo que cada escritorio
+  informa al terminar su sync (`POST /clinics/{id}/telemetry`; el administrador lo ve en `GET /clinics/{id}/nodes`).
+  Un escritorio que nunca informó no aparece: compara con la lista de equipos de la clínica;
 - las de la JVM que añade Micrometer.
 
-Pendientes, cuando lleguen sus piezas:
-
-- `access_log_verified{clinic}`, `backup_restore_test_ok`, `ops_check_age_seconds{check}`: leen `ops_checks`
-  (A07) que escriben los jobs `verify-access-logs` (F6) y `verify-restore` (A07);
-- `node_last_sync_age_seconds{clinic,node}`, `node_backup_age_seconds{clinic,node}`: telemetría de los
-  escritorios (A12 bloque D);
-- `rate_limited_total` (cuando exista el límite de intentos de F1);
-- `sync_import_lines_total`, `sync_import_broken_total` (A04).
+Pendientes: `sync_import_lines_total`, `sync_import_broken_total` (A04).
 
 ## 2. SLO supuesto (A17)
 

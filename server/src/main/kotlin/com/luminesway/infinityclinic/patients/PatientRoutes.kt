@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.patients
 
+import com.luminesway.infinityclinic.clinics.clinic
+import com.luminesway.infinityclinic.clinics.visibleClinics
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.ErasureRequests
 import com.luminesway.infinityclinic.PatientClinical
@@ -15,8 +17,16 @@ import org.jetbrains.exposed.v1.core.max
 import org.jetbrains.exposed.v1.jdbc.select
 import com.luminesway.infinityclinic.requireValidUids
 import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.ACCESS_LOG_BATCH
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
+import com.luminesway.infinityclinic.audit.ACCESS_LOG_PAGE
+import com.luminesway.infinityclinic.audit.AccessLogImport
+import com.luminesway.infinityclinic.audit.AccessLogImported
+import com.luminesway.infinityclinic.audit.AccessLogLine
+import com.luminesway.infinityclinic.audit.accessLinesAfter
 import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.audit.importAccessLines
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.clinics.Clinic
@@ -97,7 +107,8 @@ internal fun reapplyErasures(db: Database, requests: List<ResultRow>) = transact
     }
 }
 
-class PatientService(private val db: Database) {
+/** [anchor]: the access log's checkpoints, so a clinic's log is verified from its latest one (F6, R-22). */
+class PatientService(private val db: Database, private val anchor: AccessLogAnchor? = null) {
 
     /**
      * Live patients of [clinicIds], newest first like the app's table; with [branchId], only that branch's. Logs, in the
@@ -366,8 +377,23 @@ class PatientService(private val db: Database) {
         find(clinicId, document, deleted = false)
     }
 
-    /** [clinicId]'s access log (R-22); who may read it is the route's call. */
-    fun accessLog(clinicId: Long): AccessLog = accessLogOf(db, clinicId)
+    /** A page of [clinicId]'s access log (R-22, F6: see [accessLogOf]); who may read it is the route's call. */
+    fun accessLog(clinicId: Long, before: Long? = null, limit: Int = ACCESS_LOG_PAGE): AccessLog {
+        val log = accessLogOf(db, clinicId, anchor, before, limit)
+        // A16 (R-02): a line about a document corrected since then also says which one the patient has now.
+        val now = transaction(db) {
+            log.entries.map { it.document }.filter { it.isNotEmpty() }.distinct()
+                .associateWith { d -> patientKey(listOf(clinicId), d, deleted = null)?.document }
+        }
+        return log.copy(entries = log.entries.map { e -> e.copy(currentDocument = now[e.document]?.takeIf { it != e.document }) })
+    }
+
+    /** R-22 (A04): see [accessLinesAfter]. */
+    fun accessLines(clinicId: Long, after: String?): List<AccessLogLine> = transaction(db) { accessLinesAfter(clinicId, after) }
+
+    /** R-22 (A04): see [importAccessLines]. */
+    fun importAccessLog(clinicId: Long, batch: AccessLogImport): String? =
+        transaction(db) { importAccessLines(clinicId, batch.nodeId, batch.lines) }
 
     /** Patients with their branch and, joined from [PatientClinical], their clinical data (R-14). Also used by the export (R-33). */
     internal val patientRows
@@ -505,7 +531,8 @@ internal fun storedVersion(data: String): PatientSummary {
 
 /**
  * R-21: the one gate for clinical data. Patient routes answer through [shown] and receive through [receivePatient],
- * so staff outside the health chain ([StaffType.seesClinical] false) neither get nor write clinical fields. Consultation routes check it too.
+ * so staff outside the health chain ([StaffType.seesClinical] false) neither get nor write clinical fields. Clinical
+ * routes sit inside [clinical], which checks it once (A11).
  */
 internal val Clinic.seesClinical: Boolean get() = myStaffType.seesClinical
 
@@ -540,14 +567,31 @@ private suspend fun ApplicationCall.receivePatient(clinic: Clinic): PatientSumma
 }
 
 /**
- * Mounted under /clinics/{id}, inside the authenticated routes. [scope] resolves the call to its clinic and the
- * clinic ids whose patients it may see (itself, or every sharing clinic of the account); null answers 404.
+ * Mounted inside [clinicScope]: [clinic] is the caller's clinic and [visibleClinics] the clinics whose patients it may
+ * see (itself, or every sharing clinic of the account).
  */
-fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pair<Clinic, List<Long>>?) {
-    // R-22: only the administrator reads who opened what.
+fun Route.patientRoutes(service: PatientService) {
+    // R-22: only the administrator reads who opened what. F6: in pages, `?before=<id>&limit=<1..500>` (200 by default,
+    // a limit out of range goes to the edge); a value that isn't a number is a 400.
     get("/access-log") {
-        val (clinic, _) = scope(call)?.takeIf { it.first.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
-        call.respond(service.accessLog(clinic.id))
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
+        val q = call.request.queryParameters
+        val before = q["before"]?.let { it.toLongOrNull() ?: return@get call.respond(HttpStatusCode.BadRequest) }
+        val limit = q["limit"]?.let { it.toIntOrNull() ?: return@get call.respond(HttpStatusCode.BadRequest) } ?: ACCESS_LOG_PAGE
+        call.respond(service.accessLog(clinic.id, before, limit.coerceIn(1, 500)))
+    }
+    // R-22 (A04): the desktop sync reads its own log oldest first (reading it logs nothing) and uploads it to the
+    // central server; administrator only, like the log itself.
+    get("/access-log/lines") {
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
+        call.respond(service.accessLines(clinic.id, call.request.queryParameters["after"]))
+    }
+    post("/access-log/import") {
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@post call.respond(HttpStatusCode.NotFound)
+        val sent = call.receive<AccessLogImport>()
+        if (runCatching { java.util.UUID.fromString(sent.nodeId) }.isFailure || sent.lines.size > ACCESS_LOG_BATCH)
+            return@post call.respond(HttpStatusCode.BadRequest)
+        call.respond(AccessLogImported(service.importAccessLog(clinic.id, sent)))
     }
     route("/patients") {
         // F1 T5: the list is a list view, without clinical data or catastrophic names (R-08, R-21), and each call leaves a
@@ -557,7 +601,8 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
         // A05: optional `offset`/`limit` pages either; each page is a call of its own for the log.
         // ponytail: the app still loads the whole list; page it in the app with server-side search when a clinic passes ~5k patients (A09)
         get {
-            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val (offset, limit) = parsePage(call.request.queryParameters) ?: return@get call.respond(HttpStatusCode.BadRequest)
             val patients = when {
                 call.request.queryParameters["full"] != "1" ->
@@ -569,12 +614,14 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             call.respond(patients)
         }
         get("/{document}") {
-            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val document = call.parameters["document"].orEmpty()
             call.respond(clinic.shown(service.get(visible, document, call.owner) ?: return@get call.respond(HttpStatusCode.NotFound)))
         }
         post {
-            val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val branchIds = clinic.branches.mapTo(HashSet()) { it.id }
             // Without branches there is none to record, whatever the app sent.
             val sent = call.receivePatient(clinic) ?: return@post
@@ -601,7 +648,8 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
         }
         // Any role may edit (it works with patients): the replaced version is kept (R-12) with who replaced it (R-11).
         put("/{document}") {
-            val (clinic, visible) = scope(call) ?: return@put call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val document = call.parameters["document"].orEmpty()
             val received = call.receivePatient(clinic) ?: return@put
             // A16 (R-02): a different document in the body corrects it; one any patient ever had is taken (R-03).
@@ -624,33 +672,35 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
         }
         // Any role may delete (it works with patients) and undo; only patients of this clinic, not shared ones.
         delete("/{document}") {
-            val (clinic, _) = scope(call) ?: return@delete call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             val document = call.parameters["document"].orEmpty()
             call.respond(clinic.shown(service.delete(clinic.id, document, call.owner) ?: return@delete call.respond(HttpStatusCode.NotFound)))
         }
         // R-08: anyone who sees the patient may see the name a list hides, but it is logged (R-22).
         post("/{document}/reveal-name") {
-            val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val revealed = service.revealName(visible, call.parameters["document"].orEmpty(), call.owner)
             call.respond(clinic.shown(revealed ?: return@post call.respond(HttpStatusCode.NotFound)))
         }
         // R-32: only the administrator, who answers for the clinic as data controller: whether the request applies
         // (LOPDP art. 18) is the clinic's call, and it can't be undone. Only patients of this clinic, not shared ones.
         post("/{document}/erase-contact") {
-            val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             if (!clinic.isAdmin) return@post call.respond(HttpStatusCode.Forbidden)
             val erased = service.eraseContact(clinic.id, call.parameters["document"].orEmpty(), call.owner)
             call.respond(clinic.shown(erased ?: return@post call.respond(HttpStatusCode.NotFound)))
         }
         // R-12: any role may see what changed and who changed it; the clinical versions only the health chain (R-21).
         get("/{document}/versions") {
-            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val versions = service.versions(visible, call.parameters["document"].orEmpty(), call.owner)
                 ?: return@get call.respond(HttpStatusCode.NotFound)
             call.respond(versions.filter { clinic.seesClinical || !it.clinical }.map { it.copy(data = clinic.shown(it.data)) })
         }
         post("/{document}/restore") {
-            val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             val document = call.parameters["document"].orEmpty()
             call.respond(clinic.shown(service.restore(clinic.id, document, call.owner) ?: return@post call.respond(HttpStatusCode.NotFound)))
         }
