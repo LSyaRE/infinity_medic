@@ -7,6 +7,12 @@ import com.luminesway.infinityclinic.PatientClinicalVersions
 import com.luminesway.infinityclinic.PatientVersions
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.newUid
+import com.luminesway.infinityclinic.consultations.SyncedEdit
+import com.luminesway.infinityclinic.consultations.syncedEdit
+import io.ktor.server.plugins.BadRequestException
+import org.jetbrains.exposed.v1.core.Column
+import org.jetbrains.exposed.v1.core.max
+import org.jetbrains.exposed.v1.jdbc.select
 import com.luminesway.infinityclinic.requireValidUids
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
@@ -145,7 +151,10 @@ class PatientService(private val db: Database) {
             .mapNotNull { r ->
                 // ponytail: a row not even storedVersion can read is left out rather than failing the whole history.
                 val data = runCatching { storedVersion(r[PatientVersions.data]) }.getOrNull() ?: return@mapNotNull null
-                PatientVersion(r[PatientVersions.version], data, r[PatientVersions.replacedBy], r[PatientVersions.replacedAt])
+                PatientVersion(
+                    r[PatientVersions.version], data, r[PatientVersions.replacedBy], r[PatientVersions.replacedAt],
+                    viaSync = r[PatientVersions.viaSync], receivedAt = r[PatientVersions.receivedAt],
+                )
             }
         val clinical = PatientClinicalVersions.selectAll()
             .where { (PatientClinicalVersions.clinicId eq patient.clinicId) and (PatientClinicalVersions.document inList key.documents) }
@@ -155,7 +164,10 @@ class PatientService(private val db: Database) {
                     conditions = r[PatientClinicalVersions.conditions], medications = r[PatientClinicalVersions.medications],
                     catastrophic = r[PatientClinicalVersions.catastrophic],
                 )
-                PatientVersion(r[PatientClinicalVersions.version], data, r[PatientClinicalVersions.replacedBy], r[PatientClinicalVersions.replacedAt], clinical = true)
+                PatientVersion(
+                    r[PatientClinicalVersions.version], data, r[PatientClinicalVersions.replacedBy], r[PatientClinicalVersions.replacedAt],
+                    clinical = true, viaSync = r[PatientClinicalVersions.viaSync], receivedAt = r[PatientClinicalVersions.receivedAt],
+                )
             }
         logAccess(by, patient.clinicId, patient.document, AccessAction.READ)
         (identification + clinical).sortedWith(compareByDescending<PatientVersion> { it.replacedAt }.thenByDescending { it.version })
@@ -214,6 +226,8 @@ class PatientService(private val db: Database) {
             it.setRepresentative(p)
             it[branchId] = p.branchId
             it[createdAt] = now
+            it[updatedBy] = by
+            it[updatedAt] = now
         }.insertedCount == 1
         if (created) {
             reserveDocument(clinicId, p.document, p.documentType, uid, by, now)
@@ -242,16 +256,34 @@ class PatientService(private val db: Database) {
      * keeps the old one, the live rows ([Patients], [PatientClinical]) move to the new one, and the log gets an UPDATE
      * with the new one plus a DOCUMENT_CHANGED with the old (R-22). Clinical records keep the document they were
      * written with and are still found through the patient's documents.
+     *
+     * A10 (R-11): with [edit] (a sync's declared edit, see syncedEdit) the versions it stores carry its author and time,
+     * marked as synced with the time they arrived; a time before the patient's newest stored version would reorder the
+     * history and is a [BadRequestException]. The UPDATE line keeps [by] and the server's clock (R-22).
+     * ponytail: only the last edit between two syncs travels; earlier ones stay in the other server's history.
      */
-    fun update(clinicId: Long, document: String, p: PatientSummary, by: String, keepClinical: Boolean = false): PatientSummary? = transaction(db) {
+    fun update(
+        clinicId: Long, document: String, p: PatientSummary, by: String, keepClinical: Boolean = false, edit: SyncedEdit? = null,
+    ): PatientSummary? = transaction(db) {
         val current = find(clinicId, document, deleted = false) ?: return@transaction null
         val old = current.document
+        if (edit != null) {
+            val documents = documentsOf(clinicId, old)
+            val newest = listOfNotNull(
+                PatientVersions.select(PatientVersions.replacedAt.max())
+                    .where { (PatientVersions.clinicId eq clinicId) and (PatientVersions.document inList documents) }.single()[PatientVersions.replacedAt.max()],
+                PatientClinicalVersions.select(PatientClinicalVersions.replacedAt.max())
+                    .where { (PatientClinicalVersions.clinicId eq clinicId) and (PatientClinicalVersions.document inList documents) }.single()[PatientClinicalVersions.replacedAt.max()],
+            ).maxOrNull()
+            if (newest != null && edit.at < newest) throw BadRequestException("$SYNC_EDITED_AT_HEADER before the stored history")
+        }
         val where = { (Patients.clinicId eq clinicId) and (Patients.document eq old) }
         val version = Patients.selectAll().where(where).single()[Patients.version]
         // What the Patients row will hold, compared without the clinical fields (R-14: those are versioned in setClinical).
         val next = p.copy(
             branchId = current.branchId, branchName = current.branchName, uid = current.uid,
             clinicId = current.clinicId, contactErasedAt = current.contactErasedAt, catastrophic = current.catastrophic,
+            updatedBy = current.updatedBy, updatedAt = current.updatedAt,
         )
         val personalChanged = next.withoutClinical() != current.withoutClinical()
         val now = System.currentTimeMillis()
@@ -261,8 +293,7 @@ class PatientService(private val db: Database) {
                 it[PatientVersions.document] = old
                 it[PatientVersions.version] = version
                 it[data] = Json.encodeToString(current.withoutClinical()) // R-14: clinical history is kept apart, below
-                it[replacedBy] = by
-                it[replacedAt] = now
+                it.replaced(by, now, edit, PatientVersions.replacedBy, PatientVersions.replacedAt, PatientVersions.viaSync, PatientVersions.receivedAt)
             }
             if (p.document != old) {
                 reserveDocument(clinicId, p.document, p.documentType, current.uid!!, by, now)
@@ -285,8 +316,14 @@ class PatientService(private val db: Database) {
             }
         }
         val document = next.document
-        val clinicalChanged = !keepClinical && setClinical(clinicId, document, p, by)
-        if (personalChanged || clinicalChanged) logAccess(by, clinicId, document, AccessAction.UPDATE) // R-22
+        val clinicalChanged = !keepClinical && setClinical(clinicId, document, p, by, now, edit)
+        if (personalChanged || clinicalChanged) {
+            Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) {
+                it[updatedBy] = edit?.by ?: by
+                it[updatedAt] = edit?.at ?: now
+            }
+            logAccess(by, clinicId, document, AccessAction.UPDATE) // R-22
+        }
         if (document != old) logAccess(by, clinicId, old, AccessAction.DOCUMENT_CHANGED)
         find(clinicId, document, deleted = false)
     }
@@ -345,7 +382,7 @@ class PatientService(private val db: Database) {
      * without a row (created before [create] always wrote one) counts as having had empty clinical data, so its
      * first change is kept as a version too and shows in the history. Returns whether anything changed.
      */
-    private fun setClinical(clinicId: Long, document: String, p: PatientSummary, by: String): Boolean {
+    private fun setClinical(clinicId: Long, document: String, p: PatientSummary, by: String, now: Long, edit: SyncedEdit?): Boolean {
         val where = { (PatientClinical.clinicId eq clinicId) and (PatientClinical.document eq document) }
         if (PatientClinical.selectAll().where(where).empty()) {
             PatientClinical.insert {
@@ -366,14 +403,24 @@ class PatientService(private val db: Database) {
             it[conditions] = old[PatientClinical.conditions]
             it[medications] = old[PatientClinical.medications]
             it[catastrophic] = old[PatientClinical.catastrophic]
-            it[replacedBy] = by
-            it[replacedAt] = System.currentTimeMillis()
+            it.replaced(by, now, edit, replacedBy, replacedAt, viaSync, receivedAt)
         }
         PatientClinical.update(where) {
             it.setClinicalValues(p)
             it[version] = old[PatientClinical.version] + 1
         }
         return true
+    }
+
+    /** Who replaced a version and when (R-11): [by] now, or the [edit] a sync declared, marked with when it arrived (A10). */
+    private fun UpdateBuilder<*>.replaced(
+        by: String, now: Long, edit: SyncedEdit?,
+        byColumn: Column<String>, atColumn: Column<Long>, viaSyncColumn: Column<Boolean>, receivedAtColumn: Column<Long?>,
+    ) {
+        this[byColumn] = edit?.by ?: by
+        this[atColumn] = edit?.at ?: now
+        this[viaSyncColumn] = edit != null
+        this[receivedAtColumn] = now.takeIf { edit != null }
     }
 
     private fun UpdateBuilder<*>.setClinicalValues(p: PatientSummary) {
@@ -436,6 +483,8 @@ class PatientService(private val db: Database) {
         clinicId = r[Patients.clinicId],
         contactErasedAt = r[Patients.contactErasedAt],
         uid = r[Patients.uid],
+        updatedBy = r[Patients.updatedBy],
+        updatedAt = r[Patients.updatedAt],
     )
 }
 
@@ -548,7 +597,7 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             received.uid?.let { service.byUid(visible, it) }?.let { return@post call.respond(clinic.shown(it)) }
             val uid = service.create(clinic.id, patient, call.owner, sharedWith = visible)
                 ?: return@post call.respond(HttpStatusCode.Conflict, listOf(PatientError.DOCUMENT_TAKEN.name))
-            call.respond(HttpStatusCode.Created, clinic.shown(patient.copy(clinicId = clinic.id, uid = uid)))
+            call.respond(HttpStatusCode.Created, clinic.shown(service.byUid(visible, uid) ?: patient.copy(clinicId = clinic.id, uid = uid)))
         }
         // Any role may edit (it works with patients): the replaced version is kept (R-12) with who replaced it (R-11).
         put("/{document}") {
@@ -569,7 +618,8 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             val required = service.lacksRepresentative(clinic.id, document) != true
             val errors = sent.validate(existingDocuments = emptySet(), today = today(), representativeRequired = required)
             if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-            val stored = service.update(clinic.id, document, sent, call.owner, keepClinical = !clinic.seesClinical)
+            val edit = call.syncedEdit() // A10 (R-11): a sync's declared author and time; 400 if not the caller's own
+            val stored = service.update(clinic.id, document, sent, call.owner, keepClinical = !clinic.seesClinical, edit = edit)
             call.respond(clinic.shown(stored ?: return@put call.respond(HttpStatusCode.NotFound)))
         }
         // Any role may delete (it works with patients) and undo; only patients of this clinic, not shared ones.

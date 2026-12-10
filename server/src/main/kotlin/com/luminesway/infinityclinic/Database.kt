@@ -149,6 +149,9 @@ object Patients : Table("patients") {
     val version = integer("version").default(1)
     /** R-32: the latest [ErasureRequests] row's time, so lists carry it without a join. */
     val contactErasedAt = long("contact_erased_at").nullable()
+    /** A10 (R-11): who last changed it and when; for an edit a sync brought, who made it and when (see PatientSummary). */
+    val updatedBy = varchar("updated_by", 320).nullable()
+    val updatedAt = long("updated_at").nullable()
     override val primaryKey = PrimaryKey(clinicId, document)
 }
 
@@ -194,6 +197,9 @@ object PatientVersions : Table("patient_versions") {
     val data = text("data")
     val replacedBy = varchar("replaced_by", 320)
     val replacedAt = long("replaced_at")
+    /** A10 (R-11): a sync brought this edit; [replacedBy]/[replacedAt] are then what it declared, [receivedAt] when it came. */
+    val viaSync = bool("via_sync").default(false)
+    val receivedAt = long("received_at").nullable()
     override val primaryKey = PrimaryKey(clinicId, document, version)
 }
 
@@ -225,6 +231,9 @@ object PatientClinicalVersions : Table("patient_clinical_versions") {
     val catastrophic = bool("catastrophic").default(false) // R-08
     val replacedBy = varchar("replaced_by", 320)
     val replacedAt = long("replaced_at")
+    /** A10 (R-11): a sync brought this edit; [replacedBy]/[replacedAt] are then what it declared, [receivedAt] when it came. */
+    val viaSync = bool("via_sync").default(false)
+    val receivedAt = long("received_at").nullable()
     override val primaryKey = PrimaryKey(clinicId, document, version)
 }
 
