@@ -111,6 +111,7 @@ internal fun RestCertificateDialog(
 
     // R-12: the form, then a review of what will be issued; Esc and Cancelar close it, a click outside doesn't.
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
         onDismissRequest = onDismiss,
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(if (replacing == null) Res.string.rest_certificate_new else Res.string.rest_certificate_replace)) },

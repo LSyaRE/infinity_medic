@@ -351,6 +351,7 @@ private fun ChangePasswordDialog(session: AuthResponse, onDismiss: () -> Unit, o
     fun field(value: String, onChange: (String) -> Unit, label: StringResource, error: String?, modifier: Modifier = Modifier) =
         PasswordField(value, onChange, stringResource(label), modifier, supportingText = error.orEmpty(), isError = error != null)
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
         onDismissRequest = { if (!sending) onDismiss() },
         title = { Text(stringResource(Res.string.password_change)) },
         text = {

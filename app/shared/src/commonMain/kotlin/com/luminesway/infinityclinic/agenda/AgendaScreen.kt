@@ -22,6 +22,7 @@ import com.luminesway.infinityclinic.ui.EmptyState
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.hhmm
+import com.luminesway.infinityclinic.ui.timeColumnWidth
 import com.luminesway.infinityclinic.ui.label
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
@@ -257,7 +258,8 @@ fun AgendaScreen(
             .sortedBy { it.second.start }
     }
 
-    Column(modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Bottom room so the last appointment scrolls above the FAB, as on every other page.
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             SingleChoiceSegmentedButtonRow {
                 listOf(false to Res.string.agenda_day, true to Res.string.agenda_week).forEachIndexed { i, (isWeek, label) ->
@@ -316,7 +318,7 @@ fun AgendaScreen(
                     free.forEach { (branchId, slot) ->
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${slot.start.hhmm()}–${slot.end.hhmm()}", style = MaterialTheme.typography.labelLarge)
+                            Text("${slot.start.hhmm()}–${slot.end.hhmm()}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.widthIn(min = timeColumnWidth()))
                             Spacer(Modifier.width(16.dp))
                             Text(stringResource(Res.string.agenda_free), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             TextButton(onClick = { booking = BookingDraft(professional = professional, branchId = branchId, date = day, slot = slot) }) {

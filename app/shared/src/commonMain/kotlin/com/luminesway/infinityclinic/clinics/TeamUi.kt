@@ -360,6 +360,7 @@ private fun EditMemberDialog(
     var branchId by remember { mutableStateOf(member.branchId) }
     var staffType by remember { mutableStateOf(member.staffType) }
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.team_edit_title, member.name ?: member.email)) },
         text = {
@@ -428,11 +429,13 @@ private fun BranchTeam(
                         Column(Modifier.weight(1f)) {
                             // Their name once they have filled in their profile; the e-mail stays visible below it.
                             Text(member.name ?: member.email, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val staffLabel = stringResource(member.staffType.label)
+                            // Rol · tipo de personal once; the job title only when it says more than the staff type.
                             val details = listOfNotNull(
                                 member.email.takeIf { member.name != null },
-                                member.title,
+                                member.title?.takeUnless { it.trim().equals(staffLabel, ignoreCase = true) },
                                 stringResource(member.role.label),
-                                stringResource(member.staffType.label),
+                                staffLabel,
                                 stringResource(Res.string.team_you).takeIf { member.email == me },
                                 stringResource(Res.string.team_pending).takeIf { !member.registered },
                             )

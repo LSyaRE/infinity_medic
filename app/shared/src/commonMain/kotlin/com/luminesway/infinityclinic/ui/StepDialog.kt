@@ -2,14 +2,21 @@ package com.luminesway.infinityclinic.ui
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -71,15 +78,15 @@ class StepFlow<S>(first: S) {
 }
 
 /**
- * A modal form split in short steps: title, the list of steps as chips, «Paso n de m · …» with a one-line hint, the
+ * A modal form split in short steps: title, a stepper of numbered circles, «Paso n de m · …» with a one-line hint, the
  * step's fields, then Cancelar on the left and Volver / Siguiente on the right.
  *
  * Use it for long forms (new patient, consultation, prescription, consent) so they never show a wall of fields; a
  * short form is a plain dialog. [flow] holds the current step; [invalid] says which steps have errors right now.
  *
  * The dialog keeps one height on every step (the window's, up to 720dp), so the buttons never jump: only the fields
- * scroll, and the buttons stay at the bottom, in two rows on narrow windows. The chips jump to any step before the
- * first invalid one (a correction, valid from the start, can go anywhere). Volver is hidden on the first step; on the
+ * scroll, and the buttons stay at the bottom, in two rows on narrow windows. The circles jump to any step before
+ * the first invalid one (a correction, valid from the start, can go anywhere). Volver is hidden on the first step; on the
  * last one Siguiente becomes a [LoadingButton] with [saveLabel], which saves only when every step is valid and
  * otherwise opens the first one with errors. With [review] the last step is a [ReviewStep] and the button before it
  * reads «Revisar». A click outside doesn't close it, so typed data isn't lost; Esc and Cancelar call [onCancel].
@@ -129,7 +136,7 @@ fun <S : DialogStep> StepDialog(
             Column(Modifier.padding(24.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(12.dp))
-                StepChips(steps, index, reachable, flow, invalid)
+                Stepper(steps, index, reachable, flow, invalid)
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(Res.string.wizard_step, index + 1, steps.size, stringResource(step.title)), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
@@ -160,25 +167,66 @@ fun <S : DialogStep> StepDialog(
     }
 }
 
-/** The step list: one chip per step, the current one selected; a ✓ on left valid steps, ⚠ on ones with errors shown. */
+/**
+ * The step list as a compact stepper that always fits (six steps in 320dp): one numbered circle per step joined by
+ * short lines; the current one filled, a ✓ on left valid steps, ⚠ in the error color on ones with errors shown. Each
+ * circle is a 48dp target, names its step to screen readers and in a tooltip, and jumps to it while [reachable].
+ */
 @Composable
-private fun <S : DialogStep> StepChips(steps: List<S>, index: Int, reachable: Int, flow: StepFlow<S>, invalid: Set<S>) {
-    val list = rememberLazyListState()
-    LaunchedEffect(index) { if (index >= 0) list.animateScrollToItem(index) }
-    LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(steps) { i, s ->
-            val icon = when {
-                i == index || !flow.showsErrors(s) -> null
-                s in invalid -> Res.drawable.ic_warning
-                else -> Res.drawable.ic_check
-            }
-            FilterChip(
-                selected = i == index,
-                onClick = { if (i != index) flow.jump(s) },
-                enabled = i <= reachable,
-                label = { Text("${i + 1}. ${stringResource(s.title)}") },
-                leadingIcon = icon?.let { { Icon(painterResource(it), null, Modifier.size(FilterChipDefaults.IconSize)) } },
+private fun <S : DialogStep> Stepper(steps: List<S>, index: Int, reachable: Int, flow: StepFlow<S>, invalid: Set<S>) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        steps.forEachIndexed { i, s ->
+            if (i > 0) Box(Modifier.weight(1f).height(1.dp).background(colors.outlineVariant))
+            val current = i == index
+            val errors = !current && flow.showsErrors(s) && s in invalid
+            val done = !current && flow.showsErrors(s) && s !in invalid
+            val enabled = i <= reachable
+            val title = stringResource(s.title)
+            val label = stringResource(Res.string.step_indicator, i + 1, title)
+            val state = stringResource(
+                when {
+                    current -> Res.string.step_state_current
+                    errors -> Res.string.step_state_errors
+                    done -> Res.string.step_state_done
+                    else -> Res.string.step_state_pending
+                },
             )
+            val tint = when {
+                errors -> colors.error
+                done -> colors.primary
+                else -> colors.onSurfaceVariant
+            }.let { if (enabled) it else it.copy(alpha = 0.38f) }
+            WithTooltip(title) {
+                Box(
+                    Modifier.size(48.dp).focusRing()
+                        .clickable(enabled = enabled && !current, role = Role.Button) { flow.jump(s) }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = label
+                            stateDescription = state
+                            selected = current
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape)
+                            .then(
+                                if (current) Modifier.background(colors.primary)
+                                else Modifier.border(1.dp, if (errors) colors.error else tint, CircleShape),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            errors -> Icon(painterResource(Res.drawable.ic_warning), null, Modifier.size(16.dp), tint = tint)
+                            done -> Icon(painterResource(Res.drawable.ic_check), null, Modifier.size(16.dp), tint = tint)
+                            else -> Text(
+                                "${i + 1}", style = MaterialTheme.typography.labelMedium,
+                                color = if (current) colors.onPrimary else tint,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -157,6 +157,7 @@ internal fun ScheduleDialog(
         }
     }
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.agenda_schedules)) },
         text = {

@@ -279,6 +279,7 @@ private fun ExamOrderDialog(
 
     // R-12: the form, then a review of what will be ordered; Esc and Cancelar close it, a click outside doesn't.
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
         onDismissRequest = onDismiss,
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(Res.string.exam_new)) },

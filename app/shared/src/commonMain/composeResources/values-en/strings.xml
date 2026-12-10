@@ -1001,6 +1001,11 @@
         <item quantity="other">%1$d consents</item>
     </plurals>
     <string name="step_optional">Optional · %1$s</string>
+    <string name="step_indicator">Step %1$d: %2$s</string>
+    <string name="step_state_current">current</string>
+    <string name="step_state_done">completed</string>
+    <string name="step_state_errors">has errors</string>
+    <string name="step_state_pending">pending</string>
     <string name="review_step">Review</string>
     <string name="review_step_hint">Check what will be stored.</string>
     <string name="review_action">Review</string>

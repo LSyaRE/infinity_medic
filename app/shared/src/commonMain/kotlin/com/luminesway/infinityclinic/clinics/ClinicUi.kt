@@ -890,7 +890,7 @@ fun ClinicEditor(
                 footer()
             }
         }
-        // A hairline under the title once the form scrolls beneath it, instead of a hard cut.
-        if (scroll.value > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        // A hairline under the title once the form scrolls beneath it, instead of a hard cut; as wide as the form.
+        if (scroll.value > 0) HorizontalDivider(Modifier.widthIn(max = 720.dp), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }

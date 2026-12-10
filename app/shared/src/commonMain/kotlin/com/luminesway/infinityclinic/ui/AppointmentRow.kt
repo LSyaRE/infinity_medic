@@ -8,6 +8,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDecoration
@@ -45,6 +50,17 @@ private val AppointmentStatus.icon: DrawableResource get() = when (this) {
 internal fun LocalDateTime.hhmm(): String = time.toString().take(5)
 
 /**
+ * The width of the widest "HH:mm–HH:mm" in [style] at the current font scale, so names after a time column line up
+ * whatever the hours. Used as a minimum: a longer text (with its date) still grows instead of being cut.
+ */
+@Composable
+internal fun timeColumnWidth(style: TextStyle = MaterialTheme.typography.labelLarge): Dp {
+    val measurer = rememberTextMeasurer()
+    val width = remember(style, measurer) { measurer.measure("00:00–00:00", style).size.width }
+    return with(LocalDensity.current) { width.toDp() }
+}
+
+/**
  * One appointment in a list: its time, the patient, who sees them and the status as an icon and a word.
  *
  * Use it wherever appointments are listed: the agenda, a patient's appointments section and the dashboard (F10). The
@@ -74,6 +90,7 @@ fun AppointmentRow(
             (if (showDate) "${appointment.start.date.display()} · " else "") + "${appointment.start.hhmm()}–${appointment.end.hhmm()}",
             style = MaterialTheme.typography.labelLarge,
             color = if (gone) muted else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.widthIn(min = timeColumnWidth()),
         )
     }
     val who: @Composable () -> Unit = {

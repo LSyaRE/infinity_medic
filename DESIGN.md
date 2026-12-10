@@ -298,7 +298,7 @@ screen follows:
   `DateField` (dd/mm/yyyy typed as digits, slashes added on their own, or picked from the calendar button; only real days in `min`..`max` reach the caller, a wrong one says why in the supporting line and leaving the field brings back the last good day; every date the user enters),
   `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive),
   `CheckboxRow` (checkbox and its label as one toggle target; every yes/no option of a form),
-  `StepDialog` + `StepFlow` (long form in steps: one height on every step (the window's, up to 720dp) so the buttons never jump, only the fields scroll; step chips that jump to any step before the first invalid one (✓ / ⚠ once left), "Paso n de m · …" and hint («Opcional · …» on optional steps); Cancelar left, Volver / Siguiente / save right, in two rows below 480dp; a step's errors show when leaving it; new patient, consultation, prescription, consent),
+  `StepDialog` + `StepFlow` (long form in steps: one height on every step (the window's, up to 720dp) so the buttons never jump, only the fields scroll; a stepper of numbered circles joined by short lines that always fits (six in 320dp; current filled primary, ✓ / ⚠ in the error color once left; 48dp targets with «Paso n: título, estado» and a tooltip) that jumps to any step before the first invalid one, "Paso n de m · …" and hint («Opcional · …» on optional steps); Cancelar left, Volver / Siguiente / save right, in two rows below 480dp; a step's errors show when leaving it; new patient, consultation, prescription, consent),
   `ReviewStep` (last step before storing a clinical record, R-12: an icon note that it can't be edited once saved and how it is corrected (for a correction, that the original is kept), then the non-blank values as `LabeledValue`s; its button names the consequence, the one before it reads «Revisar»),
   `LabeledValue` (muted `labelMedium` label above its `bodyMedium` value; every read-only field, drops out when blank),
   `SectionHeader` (back arrow, `headlineSmall` title named like its overview tile, secondary controls at the end; every screen that replaces the patient overview),
@@ -309,7 +309,7 @@ screen follows:
   `WithTooltip` / `KeyHint` / `ShortcutsDialog` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard),
   `logoPainter` (`ui/Logo.kt`: the mark for the window and the header),
   `ChoiceField` (read-only outlined field opening a menu of a few fixed options: branch, province, professional, day),
-  `AppointmentRow` (time, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; narrower than 600dp in two lines: time · chip · ⋮, then patient and professional · note; agenda, a patient's «Citas», dashboard),
+  `AppointmentRow` (time in a column as wide as the widest «HH:mm–HH:mm» at the current font scale, so patients line up, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; narrower than 600dp in two lines: time · chip · ⋮, then patient and professional · note; agenda, a patient's «Citas», dashboard),
   `StatTile` (one headline figure: `labelLarge` label, `headlineMedium` value, optional one-line hint, outlined card; «—» for no data, never 0; the dashboard's counts). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of
@@ -349,7 +349,7 @@ screen follows:
   consultation in Exámenes). What was issued from it sits collapsed behind one summary line ("› 1 receta ·
   1 certificado · 1 consentimiento", none when nothing was issued); expanded, each document has its own ⋮. The
   card's ⋮ → "Corregir" opens the same form (motivo → signos vitales, two columns from a 600dp window → examen →
-  diagnósticos with `DiagnosisPicker` → plan → revisar) on its data, every step reachable from the chips, and saves a
+  diagnósticos with `DiagnosisPicker` → plan → revisar) on its data, every step reachable from the stepper, and saves a
   new version (R-12). Every clinical record ends on a `ReviewStep` before "Guardar consulta" / "Emitir receta" /
   "Registrar consentimiento" (step dialogs) or "Emitir certificado" / "Pedir exámenes" (a short dialog whose
   "Revisar" swaps the form for the review, "Volver" back). The prescription is a `StepDialog` (Medicamentos: one
@@ -366,7 +366,7 @@ screen follows:
   and live age, biological sex* as chips), 2 Contacto (phone, email, address), 3 Contacto de emergencia (name,
   relationship, phone), 4 Salud (blood type chips, tap again to clear; allergies, chronic conditions, current
   medication). Only step 1 is required: "Guardar paciente" is on every step, enabled once step 1 is valid, beside an
-  outlined "Siguiente"; steps 2–4 say «Opcional · …» and are reached with "Siguiente" or the step chips. A step's
+  outlined "Siguiente"; steps 2–4 say «Opcional · …» and are reached with "Siguiente" or the stepper. A step's
   errors appear when the user tries to leave it, then update live; space for the message is always reserved so fields don't jump.
   Vitals (weight, height, pressure) are not asked here: they belong to each consultation. Clicking outside doesn't close it (no lost typing); Esc
   and "Cancelar" do. On save the patient goes first in the list and their overview opens.

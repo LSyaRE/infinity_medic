@@ -93,6 +93,7 @@ fun BookingDialog(
 
     val noteError = AppointmentError.NOTE_TOO_LONG in draft.errors()
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (rescheduling == null) Res.string.booking_title else Res.string.booking_reschedule_title)) },
         text = {
