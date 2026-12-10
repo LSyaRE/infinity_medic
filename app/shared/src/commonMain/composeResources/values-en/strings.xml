@@ -292,6 +292,7 @@
     <string name="access_log_show">View log</string>
     <string name="access_log_empty">Nobody has opened a record yet.</string>
     <string name="access_log_failed">Couldn’t load the access log.</string>
+    <string name="access_log_more">Load more</string>
     <string name="access_log_altered">The log was altered: a line was changed or deleted outside the app.</string>
     <string name="access_action_read">Opened the record</string>
     <string name="access_action_create">Registered</string>

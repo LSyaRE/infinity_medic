@@ -99,7 +99,7 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
             "recetas.json" to json.encodeToString(exportedPrescriptions(id)),
             "consentimientos.json" to json.encodeToString(exportedConsents(id)),
             "consentimientos-adjuntos.json" to json.encodeToString(exportedConsentAttachments(id)),
-            "bitacora.json" to json.encodeToString(accessLogOf(db, id)),
+            "bitacora.json" to json.encodeToString(accessLogOf(db, id, anchor)), // every line: no limit (F6)
             "bitacora-cadena.json" to json.encodeToString(accessChainOf(id)), // R-33, R-22 (A03): verifiable on its own
         )
     }

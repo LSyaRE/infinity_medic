@@ -85,6 +85,13 @@ data class AccessLogImported(val lastHash: String?)
 /** Most lines one [AccessLogImport] may carry. */
 const val ACCESS_LOG_BATCH = 1000
 
-/** A clinic's access log, newest first. [intact] is false when any stored line was altered or removed (R-22). */
+/** Lines of one [AccessLog] page when the caller doesn't ask for a number (F6). */
+const val ACCESS_LOG_PAGE = 200
+
+/**
+ * A page of a clinic's access log, newest first. [intact] is false when any stored line was altered or removed (R-22).
+ * [nextBefore] is what to ask for as `before` to get the next, older page; null when there is none (F6). Entries carry
+ * no id on purpose: restores and sync compare them by content (C28, A04).
+ */
 @Serializable
-data class AccessLog(val intact: Boolean, val entries: List<AccessEntry>)
+data class AccessLog(val intact: Boolean, val entries: List<AccessEntry>, val nextBefore: Long? = null)

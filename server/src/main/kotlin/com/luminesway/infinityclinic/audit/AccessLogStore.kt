@@ -321,14 +321,20 @@ private fun versionRuleHolds(): Boolean {
 }
 
 /**
- * [clinicId]'s log, newest first, with whether its chain is intact.
- * ponytail: verifies and returns every row of the clinic on each call; page it past ~100k rows (F6 Task 3).
+ * A page of [clinicId]'s log: up to [limit] lines with an id below [before], newest first ([limit] null: all of them,
+ * for the export), with [AccessLog.nextBefore] set when there are older ones. Whether it is intact is verified from
+ * the clinic's latest checkpoint in [anchor] (F6, R-22): the lines before it were verified when it was written.
  */
-fun accessLogOf(db: Database, clinicId: Long): AccessLog = transaction(db) {
-    val entries = AccessLogTable.selectAll().where { AccessLogTable.clinicId eq clinicId }
-        .orderBy(AccessLogTable.id, SortOrder.DESC).map(::toEntry)
-    AccessLog(verifyAccessLog(db, clinicId), entries)
-}
+fun accessLogOf(db: Database, clinicId: Long, anchor: AccessLogAnchor? = null, before: Long? = null, limit: Int? = null): AccessLog =
+    transaction(db) {
+        val rows = AccessLogTable.selectAll()
+            .where { (AccessLogTable.clinicId eq clinicId) and (AccessLogTable.id less (before ?: Long.MAX_VALUE)) }
+            .orderBy(AccessLogTable.id, SortOrder.DESC)
+            .let { q -> limit?.let { q.limit(it + 1) } ?: q }.toList()
+        val page = limit?.let { rows.take(it) } ?: rows
+        val more = limit != null && rows.size > limit
+        AccessLog(verifyAccessLog(db, clinicId, anchor?.latest(clinicId)), page.map(::toEntry), page.lastOrNull()?.get(AccessLogTable.id)?.takeIf { more })
+    }
 
 /** R-33 (A03): [clinicId]'s chain, oldest first, with its hashes, for the export. Runs in the caller's transaction. */
 fun accessChainOf(clinicId: Long): List<AccessLogLine> =

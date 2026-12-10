@@ -293,6 +293,7 @@
     <string name="access_log_show">Ver bitácora</string>
     <string name="access_log_empty">Todavía nadie ha abierto una ficha.</string>
     <string name="access_log_failed">No se pudo cargar la bitácora.</string>
+    <string name="access_log_more">Cargar más</string>
     <string name="access_log_altered">La bitácora fue alterada: alguna línea se cambió o se borró fuera de la app.</string>
     <string name="access_action_read">Abrió la ficha</string>
     <string name="access_action_create">Registró</string>

@@ -10,6 +10,7 @@ import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.audit.verifyAccessLog
 import com.luminesway.infinityclinic.audit.AccessEntry
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
 import com.luminesway.infinityclinic.audit.hashOf
 import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.clinics.Branch
@@ -262,6 +263,45 @@ class AccessLogTest {
         assertEquals(setOf("doc@clinica.com", "ana@clinica.com"), entries.filter { it.action == AccessAction.SYNC_PULL }.map { it.email }.toSet())
         assertEquals(2, entries.count { it.action == AccessAction.SYNC_PULL })
         assertEquals(2, entries.count { it.action == AccessAction.READ })
+    }
+
+    /** R-22 (F6): the log is served newest first in pages, with a cursor to the next one. */
+    @Test
+    fun pagesComeNewestFirstWithACursor() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val id = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>().id
+        val docs = (1..5).map { "170000000$it" }
+        for (d in docs) doc.post("/clinics/$id/patients") {
+            contentType(ContentType.Application.Json)
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = d, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE))
+        }
+        for (d in docs) doc.get("/clinics/$id/patients/$d")
+        val first = doc.get("/clinics/$id/access-log?limit=2").body<AccessLog>()
+        assertEquals(listOf("1700000005", "1700000004"), first.entries.map { it.document })
+        assertTrue(first.intact)
+        val second = doc.get("/clinics/$id/access-log?limit=2&before=${first.nextBefore}").body<AccessLog>()
+        assertEquals(listOf("1700000003", "1700000002"), second.entries.map { it.document })
+        assertEquals(HttpStatusCode.BadRequest, doc.get("/clinics/$id/access-log?before=abc").status)
+        assertEquals(HttpStatusCode.BadRequest, doc.get("/clinics/$id/access-log?limit=x").status)
+        val all = doc.get("/clinics/$id/access-log?limit=5000").body<AccessLog>() // clamped to 500
+        assertNull(all.nextBefore)
+        assertEquals(10, all.entries.size)
+        assertEquals(1, doc.get("/clinics/$id/access-log?limit=0").body<AccessLog>().entries.size) // clamped to 1
+    }
+
+    /** R-22 (F6): a broken checkpoint keeps its clinic not intact even if the lines after it verify; others stay intact. */
+    @Test
+    fun aBrokenCheckpointKeepsTheClinicMarkedNotIntact() {
+        val db = testDatabase(); setAccessLogKey(db, key)
+        val anchor = AccessLogAnchor(kotlin.io.path.createTempDirectory("anchor").toFile(), key)
+        transaction(db) { logAccess("a@x.com", 1, "1700000001", AccessAction.READ); logAccess("a@x.com", 2, "1700000002", AccessAction.READ) }
+        anchor.writeAsIs(db, 1, intact = false)
+        anchor.write(db, 2)
+        transaction(db) { logAccess("a@x.com", 1, "1700000001", AccessAction.READ) }
+        assertFalse(accessLogOf(db, 1, anchor).intact)
+        assertTrue(accessLogOf(db, 1).intact) // the chain alone verifies
+        assertTrue(accessLogOf(db, 2, anchor).intact)
     }
 
     private val key = ByteArray(32) { 7 }
