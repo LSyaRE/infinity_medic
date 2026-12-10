@@ -31,8 +31,6 @@ import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.plugins.cors.routing.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.days
 
@@ -89,13 +87,8 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
     // Development only (IntelliJ runs with -Dio.ktor.development=true): a known account to try the app.
     // register() ignores an existing email, so restarts don't fail or reset its password.
     if (developmentMode) authService.register(DEMO_EMAIL, DEMO_PASSWORD)
-    // Closed accounts are erased a year after closing: checked at start-up and then once a day.
-    launch {
-        while (true) {
-            purgeClosedAccounts(db)
-            delay(1.days)
-        }
-    }
+    // Closed accounts are erased a year after closing: checked at start-up and then once a day, on one instance (A07).
+    scheduleJob(db, "purge-closed-accounts", 1.days) { purgeClosedAccounts(db) }
     installObservability()
     install(ContentNegotiation) { json(WireJson) }
     // Needed by the web app, served from a different origin. Auth uses bearer tokens, not cookies.
