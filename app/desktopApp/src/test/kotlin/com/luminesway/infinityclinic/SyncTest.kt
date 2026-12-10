@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.auth.AuthApi
 import com.luminesway.infinityclinic.auth.AuthResult
 import com.luminesway.infinityclinic.auth.Profile
@@ -369,5 +370,35 @@ class SyncTest {
         assertEquals(ApiResult.Rejected, rApi.create(remoteToken, rClinic.id, doc, Consultation(reason = "X", authorEmail = "otra@clinica.com"), now - 1000))
         assertEquals(ApiResult.Rejected, rApi.create(remoteToken, rClinic.id, doc, Consultation(reason = "X", authorEmail = email), now + 3_600_000))
         assertEquals(both, records(there, remoteToken, rClinic.id))
+    }
+
+    /** R-22 (A02): the sync's listings leave one SYNC_PULL per patient and day on each server, no READ, and a second pass nothing. */
+    @Test
+    fun syncListingsLeaveOneSyncPullADay() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val email = "doc@clinica.com"
+        val token = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val branch = clinic.branches.single().id
+        PatientApi(server = { here }).create(
+            token, clinic.id,
+            PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branch),
+        ).value()
+        ConsultationApi(server = { here }).create(token, clinic.id, "1700000001", Consultation(reason = "Tos", branchId = branch)).value()
+
+        val remoteToken = connectRemote(there, email, "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        val state = sync(SyncState())
+        suspend fun log(url: String, t: String, id: Long) = ClinicApi(server = { url }).accessLog(t, id).value().entries
+        val rid = ClinicApi(server = { there }).list(remoteToken).value().single().id
+        val localBefore = log(here, token, clinic.id)
+        val remoteBefore = log(there, remoteToken, rid)
+        sync(state)
+        assertEquals(localBefore, log(here, token, clinic.id)) // second pass, same day: no new line
+        assertEquals(remoteBefore, log(there, remoteToken, rid))
+        assertTrue(localBefore.none { it.action == AccessAction.READ })
+        assertEquals(1, localBefore.count { it.action == AccessAction.SYNC_PULL && it.document == "1700000001" })
+        assertEquals(1, remoteBefore.count { it.action == AccessAction.SYNC_PULL && it.document == "1700000001" })
     }
 }

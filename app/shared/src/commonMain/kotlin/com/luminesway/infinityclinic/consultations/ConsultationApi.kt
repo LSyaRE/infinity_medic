@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.apiCall
 import com.luminesway.infinityclinic.currentServerUrl
 import com.luminesway.infinityclinic.defaultHttpClient
+import com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.http.*
@@ -20,9 +21,12 @@ class ConsultationApi(
     private fun url(clinicId: Long, document: String) =
         "${server()}/clinics/$clinicId/patients/${document.encodeURLPathPart()}/consultations"
 
-    /** Every version, corrected ones included, in the order the patient was seen. The server logs a READ (R-22). */
-    suspend fun list(token: String, clinicId: Long, document: String): ApiResult<List<Consultation>> = apiCall {
-        client.get(url(clinicId, document)) { bearerAuth(token) }
+    /** Every version, corrected ones included, in the order the patient was seen. The server logs a READ (R-22). With [syncPull], a sync listing (A02, R-22). */
+    suspend fun list(token: String, clinicId: Long, document: String, syncPull: Boolean = false): ApiResult<List<Consultation>> = apiCall {
+        client.get(url(clinicId, document)) {
+            bearerAuth(token)
+            if (syncPull) header(SYNC_PULL_HEADER, "1")
+        }
     }
 
     /**

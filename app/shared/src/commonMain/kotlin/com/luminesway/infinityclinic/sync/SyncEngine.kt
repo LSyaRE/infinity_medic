@@ -380,6 +380,7 @@ class SyncEngine(
      * `SYNC_CREATED_AT_HEADER`); a colleague's wait until they sync from here with their own account. Staff who don't
      * see clinical data (403, R-21) skip it all. A record the other server refuses (say, already corrected there) stays
      * on this side and is tried again next time.
+     * Its listings are logged as one SYNC_PULL per patient and day (A02, R-22).
      * ponytail: lists every patient's records on every run; a per-clinic "changed since" listing past a few thousand.
      */
     private suspend fun syncClinical(lid: Long, rid: Long, document: String) {
@@ -396,7 +397,7 @@ class SyncEngine(
 
     /** The scan of [consent] on [from] added to consent [toId] on [to], with the time the account added it (R-11). */
     private suspend fun copyScan(document: String, from: Side, fromClinic: Long, consent: Consent, to: Side, toClinic: Long, toId: Long) {
-        val bytes = from.consents.attachment(from.token, fromClinic, document, consent.id).ok(from.remote)
+        val bytes = from.consents.attachment(from.token, fromClinic, document, consent.id, syncPull = true).ok(from.remote)
         to.consents.attach(to.token, toClinic, document, toId, bytes, consent.attachedAt, email).createdOrNull(to.remote)
     }
 
@@ -520,19 +521,19 @@ class SyncEngine(
 
     private companion object {
         val CONSULTATIONS = Inserts<Consultation>(
-            { s, c, d -> s.consultations.list(s.token, c, d) }, { s, c, d, r, at -> s.consultations.create(s.token, c, d, r, at) },
+            { s, c, d -> s.consultations.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.consultations.create(s.token, c, d, r, at) },
             { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { null },
         ) { r, replaces, _, branch -> r.copy(replacesId = replaces, branchId = r.branchId?.let(branch)) }
         val PRESCRIPTIONS = Inserts<Prescription>(
-            { s, c, d -> s.prescriptions.list(s.token, c, d) }, { s, c, d, r, at -> s.prescriptions.create(s.token, c, d, r, at) },
+            { s, c, d -> s.prescriptions.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.prescriptions.create(s.token, c, d, r, at) },
             { it.id }, { it.authorEmail }, { it.issuedAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
         val CERTIFICATES = Inserts<RestCertificate>(
-            { s, c, d -> s.certificates.list(s.token, c, d) }, { s, c, d, r, at -> s.certificates.issue(s.token, c, d, r, at) },
+            { s, c, d -> s.certificates.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.certificates.issue(s.token, c, d, r, at) },
             { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
         val CONSENTS = Inserts<Consent>(
-            { s, c, d -> s.consents.list(s.token, c, d) }, { s, c, d, r, at -> s.consents.create(s.token, c, d, r, at) },
+            { s, c, d -> s.consents.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.consents.create(s.token, c, d, r, at) },
             { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
     }
