@@ -159,6 +159,8 @@ suspend fun connectRemote(remoteUrl: String, email: String, password: String): S
  * Records changed on both sides become [SyncConflict]s instead of being overwritten. The patients' clinical records
  * are never changed (R-12), so they are only added where missing, without merging ([syncClinical]).
  * ponytail: one pass over everything per run; send only what changed since [SyncState.lastSync] past a few thousand patients.
+ * ponytail: appointments and schedules are not synced (F8): the agenda lives on the server the app points at. Sync them
+ * only with a booking-conflict rule (refuse overlaps, notify the receptionist).
  */
 class SyncEngine(
     private val remoteUrl: String,

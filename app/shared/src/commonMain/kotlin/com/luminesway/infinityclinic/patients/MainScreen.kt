@@ -34,6 +34,9 @@ import com.luminesway.infinityclinic.ui.WithTooltip
 import com.luminesway.infinityclinic.Destination
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.confidentialFileName
+import com.luminesway.infinityclinic.agenda.AgendaScreen
+import com.luminesway.infinityclinic.agenda.Appointment
+import com.luminesway.infinityclinic.agenda.PatientAppointments
 import com.luminesway.infinityclinic.rememberFileSaver
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.auth.AuthResponse
@@ -125,6 +128,14 @@ fun MainScreen(
     var selectedPatient by remember { mutableStateOf<PatientSummary?>(null) }
     // The selected patient's consultations replace their overview; another patient starts on the overview.
     var consultationsOpen by remember(selectedPatient?.document) { mutableStateOf(false) }
+    // F8: the selected patient's «Citas» section; and a consultation to open once that patient's record is selected.
+    var appointmentsOpen by remember(selectedPatient?.document) { mutableStateOf(false) }
+    var pendingConsultation by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedPatient?.document) {
+        if (pendingConsultation != null && pendingConsultation == selectedPatient?.document) consultationsOpen = true
+        pendingConsultation = null
+    }
+    var bookRequests by remember { mutableStateOf(0) }
     val rootFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val createPatient: (String?) -> Unit = { name ->
@@ -156,9 +167,16 @@ fun MainScreen(
             else -> profileFailed = true
         }
     }
-    val primaryAction: () -> Unit =
-        if (destination == Destination.CLINICS) ({ openClinicEditor(Clinic(name = "")) }) else ({ createPatient(null) })
-    val primaryLabel = if (destination == Destination.CLINICS) Res.string.clinic_new else Res.string.patients_create
+    val primaryAction: () -> Unit = when (destination) {
+        Destination.CLINICS -> ({ openClinicEditor(Clinic(name = "")) })
+        Destination.AGENDA -> ({ bookRequests++ })
+        else -> ({ createPatient(null) })
+    }
+    val primaryLabel = when (destination) {
+        Destination.CLINICS -> Res.string.clinic_new
+        Destination.AGENDA -> Res.string.agenda_new
+        else -> Res.string.patients_create
+    }
     suspend fun notify(text: String) {
         // Replace whatever is showing (e.g. the persistent "disconnected" notice) so this is seen now.
         snackbar.currentSnackbarData?.dismiss()
@@ -196,6 +214,20 @@ fun MainScreen(
             )
             if (result == SnackbarResult.ActionPerformed) onClinicSelected(previous)
         }
+    }
+
+    // F8: the professional started an appointment: open that patient's consultations (R-21: the health chain only).
+    fun openConsultation(a: Appointment) {
+        if (!clinic.myStaffType.seesClinical) return
+        val current = selectedPatient
+        if (current?.document == a.document) {
+            appointmentsOpen = false
+            consultationsOpen = true
+            return
+        }
+        val row = patients.firstOrNull { it.document == a.document } ?: return run { scope.launch { notify(getString(Res.string.patient_open_failed)) } }
+        pendingConsultation = a.document
+        selectedPatient = row
     }
 
     fun goTo(picked: Destination) = guarded {
@@ -499,6 +531,11 @@ fun MainScreen(
                     } else {
                         ClinicsList(clinics, activeId = clinic.id, onUse = ::switchTo, onEdit = openClinicEditor, onDelete = { clinicToDelete = it })
                     }
+                } else if (patient == null && destination == Destination.AGENDA) {
+                    AgendaScreen(
+                        session.token, clinic, session.email, patients, snackbar, bookRequests,
+                        onSessionExpired = ::sessionExpired, onOpenConsultation = ::openConsultation,
+                    )
                 } else if (patient == null && destination == Destination.PATIENTS) {
                     when {
                         loading -> CenteredState { CircularProgressIndicator() }
@@ -525,12 +562,18 @@ fun MainScreen(
                         missingRepresentative = patient.missingRepresentative(today()),
                         documentType = patient.documentType,
                     )
+                } else if (appointmentsOpen) {
+                    PatientAppointments(
+                        session.token, clinic, patient, session.email, snackbar,
+                        onBack = { appointmentsOpen = false }, onOpenConsultation = ::openConsultation, onSessionExpired = ::sessionExpired,
+                    )
                 } else {
                     PatientOverview(
                         patient,
                         onSectionClick = { section ->
-                            // R-10: the clinical history opens the consultations; the other sections don't exist yet.
+                            // R-10: the clinical history opens the consultations, F8 the appointments; the rest don't exist yet.
                             if (section == PatientSection.HISTORY) consultationsOpen = true
+                            else if (section == PatientSection.APPOINTMENTS) appointmentsOpen = true
                             else scope.launch {
                                 snackbar.currentSnackbarData?.dismiss()
                                 snackbar.showSnackbar(

@@ -31,12 +31,12 @@ Centralize the day-to-day operation of a general medicine clinic:
 - Baseline medical data: blood type, allergies, chronic conditions, regular medication.
 - Search by name or ID document.
 
-### 2. Doctors and schedules
+### 2. Doctors and schedules ✅ (F8)
 - Doctor registry with specialty (general medicine, pediatrics, gynecology, etc.).
 - Working hours per day and consultation length.
 - Schedule blocking (vacations, absences).
 
-### 3. Appointments
+### 3. Appointments ✅ (F8)
 - Booking based on the doctor's actual availability.
 - States: `SCHEDULED` → `CONFIRMED` → `IN_PROGRESS` → `COMPLETED` (or `CANCELLED` / `NO_SHOW`).
 - Rescheduling and cancellation with a reason.
@@ -85,7 +85,7 @@ Clients (Android · iOS · Web · Desktop)  ──HTTP/JSON──▶  Ktor serve
 
 | Module                                          | Responsibility                                                                  |
 |-------------------------------------------------|---------------------------------------------------------------------------------|
-| [`core`](./core/src/commonMain/kotlin)          | Domain models (Patient, Doctor, Appointment, Consultation) and rules shared between clients and server. |
+| [`core`](./core/src/commonMain/kotlin)          | Domain models (PatientSummary, Clinic and Member, Consultation, Prescription, Appointment, ProfessionalSchedule) and rules shared between clients and server. |
 | [`app/shared`](./app/shared/src)                | Compose Multiplatform UI and presentation logic shared by all apps.             |
 | [`app/androidApp`](./app/androidApp)            | Android entry point.                                                            |
 | [`app/iosApp`](./app/iosApp/iosApp)             | iOS entry point (Xcode / SwiftUI).                                              |
@@ -198,6 +198,24 @@ at rest is the hosting disk's (R-23); only the desktop's local database is encry
   without branches ignore `branchId`. Patients from before branches keep `branchId` null.
 - Patients from before clinics existed are kept, untouched, in the `patients_before_clinics` table.
 - **Limitations:** no migrations yet (tables are only created if missing); no paging, no delete endpoints.
+
+## Agenda (F8)
+
+- **Who has an agenda:** the clinic's administrator and team members whose staff type sees patients themselves
+  (`StaffType.attendsPatients`: medicine, dentistry, psychology, obstetrics, nursing, social work). Specialties are
+  a per-clinic catalog the administrator keeps (`/clinics/{id}/specialties`).
+- **Schedules:** weekly ranges per day and branch, cut into slots (20 min by default), plus time off. Times are the
+  branch's local time; "now" is computed in the branch's zone (Galápagos is UTC-6). Edited from the agenda's
+  «Horarios»: the administrator anyone's, a branch head their branch's, a professional their own.
+- **Appointments:** booked only on an exact free slot (`freeSlots` in `core/agenda`); a slot taken in the meantime
+  answers 409. States `SCHEDULED → CONFIRMED → IN_PROGRESS → COMPLETED`, or `CANCELLED` (with a reason) / `NO_SHOW`
+  (only after the start). Reschedule from `SCHEDULED`/`CONFIRMED`, back to `SCHEDULED`. Never deleted; every change is
+  a row of `appointment_events` with who and when. The note is for reception and never clinical (R-21); the patient
+  shows by `displayLabel` (R-08). Booking or moving one logs `SCHEDULE`, a patient's appointments `READ` (R-22).
+  Reception and administration see and book their branch; health staff only their own agenda; only the
+  appointment's professional starts and completes it.
+- **Not synced** between the desktop and the central server: the agenda lives on the server the app points at.
+- Exported in `citas.json` and `horarios.json` and erased with the clinic (R-33). No reminders to patients yet (R-46).
 
 ## Localization
 

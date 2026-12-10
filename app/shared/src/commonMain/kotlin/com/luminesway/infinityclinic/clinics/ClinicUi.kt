@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.clinics
 
+import com.luminesway.infinityclinic.ui.ChoiceField
 import com.luminesway.infinityclinic.ui.focusRing
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.LoadingButton
@@ -651,35 +652,6 @@ internal val Typology.label: StringResource
 
 @Composable
 private fun typologyText(typology: Typology): String = "${stringResource(typology.label)} (${typology.code})"
-
-/** A read-only [ClinicField] that opens a menu of [options], each shown as [text] gives it. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> ChoiceField(
-    value: T?,
-    options: List<T>,
-    text: @Composable (T) -> String,
-    onValueChange: (T) -> Unit,
-    label: StringResource,
-    modifier: Modifier = Modifier,
-    error: String? = null,
-) {
-    var open by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = modifier) {
-        ClinicField(
-            value?.let { text(it) }.orEmpty(), {}, label,
-            Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-            error = error,
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
-            readOnly = true,
-        )
-        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(text = { Text(text(option)) }, onClick = { onValueChange(option); open = false })
-            }
-        }
-    }
-}
 
 /** R-50: "El permiso ACESS vence/venció el …" when [Branch.permitNeedsRenewal], otherwise null. */
 @Composable
