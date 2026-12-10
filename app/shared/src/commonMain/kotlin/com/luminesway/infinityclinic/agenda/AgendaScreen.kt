@@ -1,0 +1,333 @@
+package com.luminesway.infinityclinic.agenda
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.Role
+import com.luminesway.infinityclinic.patients.PatientSummary
+import com.luminesway.infinityclinic.patients.display
+import com.luminesway.infinityclinic.resources.*
+import com.luminesway.infinityclinic.sync.displayTime
+import com.luminesway.infinityclinic.ui.AppointmentRow
+import com.luminesway.infinityclinic.ui.ChoiceField
+import com.luminesway.infinityclinic.ui.EmptyState
+import com.luminesway.infinityclinic.ui.LoadingButton
+import com.luminesway.infinityclinic.ui.MenuAction
+import com.luminesway.infinityclinic.ui.hhmm
+import com.luminesway.infinityclinic.ui.label
+import kotlinx.coroutines.launch
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Clock
+
+/** Local time now in branch [branchId] (R-44: Galápagos is an hour behind), as the server's "already started". */
+internal fun Clinic.nowIn(branchId: Long?): LocalDateTime =
+    Clock.System.now().toLocalDateTime(branchTimeZone(branches.firstOrNull { it.id == (branchId ?: myBranchId) }?.province))
+
+/** The name a professional reads by: their profile name, else their e-mail. */
+internal val ProfessionalSchedule.displayName: String get() = name?.takeIf { it.isNotBlank() } ?: email
+
+internal val DayOfWeek.label: StringResource get() = when (this) {
+    DayOfWeek.MONDAY -> Res.string.day_monday
+    DayOfWeek.TUESDAY -> Res.string.day_tuesday
+    DayOfWeek.WEDNESDAY -> Res.string.day_wednesday
+    DayOfWeek.THURSDAY -> Res.string.day_thursday
+    DayOfWeek.FRIDAY -> Res.string.day_friday
+    DayOfWeek.SATURDAY -> Res.string.day_saturday
+    DayOfWeek.SUNDAY -> Res.string.day_sunday
+}
+
+/** "Lunes 04/01/2027": a day as the agenda reads it. */
+@Composable
+private fun dayTitle(date: LocalDate): String = "${stringResource(date.dayOfWeek.label)} ${date.display()}"
+
+private val AppointmentStatus.actionLabel: StringResource get() = when (this) {
+    AppointmentStatus.CONFIRMED -> Res.string.appointment_action_confirm
+    AppointmentStatus.IN_PROGRESS -> Res.string.appointment_action_start
+    AppointmentStatus.COMPLETED -> Res.string.appointment_action_complete
+    AppointmentStatus.CANCELLED -> Res.string.appointment_action_cancel
+    AppointmentStatus.NO_SHOW -> Res.string.appointment_action_no_show
+    AppointmentStatus.SCHEDULED -> Res.string.appointment_action_reschedule
+}
+
+/**
+ * Appointments as rows, each with what [me] may do to it now ([actionsFor], R-21) in its ⋮ menu: confirm, start,
+ * complete, cancel (asks the reason), missed, reschedule and its history. Shared by the agenda and a patient's
+ * appointments. Starting one calls [onOpenConsultation], as the professional sees the patient right then.
+ *
+ * @param onChanged runs after any change went through or was refused because it was stale, to reload the list.
+ * @param onReschedule opens the booking dialog to move the appointment to another slot.
+ */
+@Composable
+internal fun AppointmentItems(
+    appointments: List<Appointment>,
+    token: String,
+    clinic: Clinic,
+    me: String,
+    snackbar: SnackbarHostState,
+    onChanged: () -> Unit,
+    onOpenConsultation: (Appointment) -> Unit,
+    onReschedule: (Appointment) -> Unit,
+    onSessionExpired: () -> Unit,
+    showProfessional: Boolean = true,
+) {
+    val api = remember { AgendaApi() }
+    val scope = rememberCoroutineScope()
+    var cancelling by remember { mutableStateOf<Appointment?>(null) }
+    var history by remember { mutableStateOf<Pair<Appointment, List<AppointmentEvent>>?>(null) }
+    suspend fun notify(text: StringResource) {
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar(getString(text), withDismissAction = true)
+    }
+    fun move(a: Appointment, change: StatusChange) = scope.launch {
+        when (api.change(token, clinic.id, a.id, change)) {
+            is ApiResult.Ok -> {
+                cancelling = null
+                onChanged()
+                if (change.status == AppointmentStatus.IN_PROGRESS) onOpenConsultation(a)
+            }
+            ApiResult.SessionExpired -> onSessionExpired()
+            ApiResult.Rejected, ApiResult.Conflict -> { onChanged(); notify(Res.string.appointment_change_refused) }
+            ApiResult.Failed -> notify(Res.string.appointment_change_failed)
+        }
+    }
+    fun showHistory(a: Appointment) = scope.launch {
+        when (val result = api.events(token, clinic.id, a.id)) {
+            is ApiResult.Ok -> history = a to result.value
+            ApiResult.SessionExpired -> onSessionExpired()
+            else -> notify(Res.string.appointment_change_failed)
+        }
+    }
+    Column {
+        appointments.forEachIndexed { i, a ->
+            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            val now = clinic.nowIn(a.branchId)
+            val actions = a.actionsFor(clinic, me, now).map { to ->
+                MenuAction(to.actionLabel, destructive = to == AppointmentStatus.CANCELLED) {
+                    if (to == AppointmentStatus.CANCELLED) cancelling = a else move(a, StatusChange(to))
+                }
+            } + listOfNotNull(
+                // Rescheduling goes back to SCHEDULED: the same rule as any move, from the two statuses that allow it.
+                MenuAction(Res.string.appointment_action_reschedule) { onReschedule(a) }
+                    .takeIf { (a.status == AppointmentStatus.SCHEDULED || a.status == AppointmentStatus.CONFIRMED) && clinic.mayMove(a, AppointmentStatus.SCHEDULED, me) },
+                MenuAction(Res.string.appointment_action_history) { showHistory(a) },
+            )
+            AppointmentRow(a, showProfessional = showProfessional, actions = actions)
+        }
+    }
+    cancelling?.let { a -> CancelDialog(a, onConfirm = { move(a, StatusChange(AppointmentStatus.CANCELLED, it)) }, onDismiss = { cancelling = null }) }
+    history?.let { (a, events) -> HistoryDialog(a, events, onDismiss = { history = null }) }
+}
+
+/** Asks why an appointment is cancelled: required, administrative (R-21), at most [MAX_CANCEL_REASON]. */
+@Composable
+private fun CancelDialog(a: Appointment, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var reason by remember { mutableStateOf("") }
+    val valid = reason.isNotBlank() && reason.trim().length <= MAX_CANCEL_REASON
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.appointment_cancel_title, a.patientLabel ?: a.document, a.start.hhmm())) },
+        text = {
+            OutlinedTextField(
+                reason, { reason = it.take(MAX_CANCEL_REASON) },
+                label = { Text(stringResource(Res.string.appointment_cancel_reason)) },
+                supportingText = { Text(stringResource(Res.string.appointment_cancel_hint)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(reason.trim()) }, enabled = valid,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text(stringResource(Res.string.appointment_action_cancel)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.appointment_keep)) } },
+    )
+}
+
+/** The appointment's trail (F8): every status or time change, with who and when. */
+@Composable
+private fun HistoryDialog(a: Appointment, events: List<AppointmentEvent>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.appointment_history_title, a.patientLabel ?: a.document)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                events.forEach { e ->
+                    Column {
+                        val what = e.oldStart?.let { stringResource(Res.string.appointment_history_moved, it.date.display(), it.hhmm()) }
+                            ?: stringResource(e.to.label)
+                        Text(what, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            listOfNotNull("${displayTime(e.at)} · ${e.by}", e.reason).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_close)) } },
+    )
+}
+
+/**
+ * The agenda (F8): the day's or the week's appointments of the clinic as the account may see them (R-21: health staff
+ * only their own), filtered by professional. With one professional and the day view, their free slots show too, each
+ * one bookable. [bookRequests] going up opens the booking dialog (the page's main action, «Nueva cita»).
+ * R-46: nothing here notifies the patient.
+ *
+ * @param patients the clinic's patient list, to pick whom to book.
+ * @param onOpenConsultation runs when the signed-in professional starts an appointment.
+ */
+@Composable
+fun AgendaScreen(
+    token: String,
+    clinic: Clinic,
+    me: String,
+    patients: List<PatientSummary>,
+    snackbar: SnackbarHostState,
+    bookRequests: Int,
+    onSessionExpired: () -> Unit,
+    onOpenConsultation: (Appointment) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val api = remember { AgendaApi() }
+    var day by remember(clinic.id) { mutableStateOf(clinic.nowIn(null).date) }
+    var week by remember { mutableStateOf(false) }
+    var professional by remember(clinic.id) { mutableStateOf<String?>(null) }
+    var schedules by remember(clinic.id) { mutableStateOf(emptyList<ProfessionalSchedule>()) }
+    var appointments by remember { mutableStateOf<List<Appointment>?>(null) }
+    var free by remember { mutableStateOf(emptyList<Pair<Long, Slot>>()) }
+    var failed by remember { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
+    var booking by remember { mutableStateOf<BookingDraft?>(null) }
+    var rescheduling by remember { mutableStateOf<Appointment?>(null) }
+    var editingSchedules by remember { mutableStateOf(false) }
+    val days = if (week) weekOf(day) else listOf(day)
+    // Health staff see only their own agenda (R-21): the filter would offer nothing.
+    val ownOnly = !clinic.isAdmin && clinic.role == Role.WORKER && clinic.myStaffType.seesClinical
+
+    LaunchedEffect(bookRequests) { if (bookRequests > 0) booking = BookingDraft(professional = professional, date = day) }
+    LaunchedEffect(clinic.id, reload) {
+        when (val result = api.schedules(token, clinic.id)) {
+            is ApiResult.Ok -> schedules = result.value
+            ApiResult.SessionExpired -> onSessionExpired()
+            else -> Unit // the agenda still works; only the filter and free slots are missing
+        }
+    }
+    LaunchedEffect(clinic.id, day, week, professional, reload, schedules) {
+        failed = false
+        when (val result = api.appointments(token, clinic.id, days.first(), days.last(), professional)) {
+            is ApiResult.Ok -> appointments = result.value
+            ApiResult.SessionExpired -> onSessionExpired()
+            else -> failed = true
+        }
+        val pro = schedules.firstOrNull { it.email == professional }
+        free = if (week || pro == null) emptyList() else pro.hours.filter { it.day == day.dayOfWeek }.map { it.branchId }.distinct()
+            .filter { b -> clinic.mayBook(pro.email, b, me) }
+            .flatMap { b -> (api.availability(token, clinic.id, pro.email, b, day) as? ApiResult.Ok)?.value.orEmpty().map { b to it } }
+            .sortedBy { it.second.start }
+    }
+
+    Column(modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            SingleChoiceSegmentedButtonRow {
+                listOf(false to Res.string.agenda_day, true to Res.string.agenda_week).forEachIndexed { i, (isWeek, label) ->
+                    SegmentedButton(selected = week == isWeek, onClick = { week = isWeek }, shape = SegmentedButtonDefaults.itemShape(i, 2)) {
+                        Text(stringResource(label))
+                    }
+                }
+            }
+            val step = if (week) 7 else 1
+            IconButton(onClick = { day = day.minus(DatePeriod(days = step)) }) {
+                Icon(painterResource(Res.drawable.ic_chevron_left), stringResource(Res.string.agenda_previous))
+            }
+            Text(
+                if (week) "${days.first().display()} – ${days.last().display()}" else dayTitle(day),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            IconButton(onClick = { day = day.plus(DatePeriod(days = step)) }) {
+                Icon(painterResource(Res.drawable.ic_chevron_right), stringResource(Res.string.agenda_next))
+            }
+            TextButton(onClick = { day = clinic.nowIn(null).date }) { Text(stringResource(Res.string.agenda_today)) }
+            if (schedules.any { clinic.mayEditSchedule(it.email, it.branchId, me) } || clinic.isAdmin) {
+                OutlinedButton(onClick = { editingSchedules = true }) { Text(stringResource(Res.string.agenda_schedules)) }
+            }
+        }
+        if (!ownOnly && schedules.isNotEmpty()) {
+            ChoiceField(
+                schedules.firstOrNull { it.email == professional }, listOf<ProfessionalSchedule?>(null) + schedules,
+                { it?.displayName ?: stringResource(Res.string.agenda_all_professionals) },
+                { professional = it?.email }, Res.string.agenda_professional, Modifier.widthIn(max = 360.dp),
+            )
+        }
+        val list = appointments
+        when {
+            failed -> Column(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyState(Res.drawable.ic_cloud_off, Res.string.agenda_error_title, Res.string.agenda_error_body)
+                Spacer(Modifier.height(20.dp))
+                Button(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+            }
+            list == null -> Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            list.isEmpty() && free.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) {
+                EmptyState(Res.drawable.ic_event, Res.string.agenda_empty_title, Res.string.agenda_empty_body)
+            }
+            else -> byDay(list, days).filter { (d, items) -> !week || items.isNotEmpty() || d == day }.forEach { (d, items) ->
+                if (week) Text(dayTitle(d), style = MaterialTheme.typography.titleSmall)
+                OutlinedCard(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    if (items.isEmpty() && free.isEmpty()) {
+                        Text(stringResource(Res.string.agenda_day_empty), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    AppointmentItems(
+                        items, token, clinic, me, snackbar, onChanged = { reload++ }, onOpenConsultation = onOpenConsultation,
+                        onReschedule = { rescheduling = it }, onSessionExpired = onSessionExpired, showProfessional = professional == null,
+                    )
+                    free.forEach { (branchId, slot) ->
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${slot.start.hhmm()}–${slot.end.hhmm()}", style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.width(16.dp))
+                            Text(stringResource(Res.string.agenda_free), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = { booking = BookingDraft(professional = professional, branchId = branchId, date = day, slot = slot) }) {
+                                Text(stringResource(Res.string.agenda_book))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    booking?.let { draft ->
+        BookingDialog(
+            token, clinic, me, draft, patients, onDismiss = { booking = null },
+            onBooked = { booking = null; reload++ }, onSessionExpired = onSessionExpired,
+        )
+    }
+    rescheduling?.let { a ->
+        BookingDialog(
+            token, clinic, me, BookingDraft(a.document, a.professionalEmail, a.branchId, a.start.date), patients,
+            onDismiss = { rescheduling = null }, onBooked = { rescheduling = null; reload++ }, onSessionExpired = onSessionExpired,
+            rescheduling = a,
+        )
+    }
+    if (editingSchedules) {
+        ScheduleDialog(token, clinic, me, schedules, onDismiss = { editingSchedules = false }, onSaved = { reload++ }, onSessionExpired = onSessionExpired)
+    }
+}

@@ -2,6 +2,8 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.consultations.IssuerColumns
 import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
+import com.luminesway.infinityclinic.auth.AuthEvents
+import com.luminesway.infinityclinic.auth.MfaRecoveryCodes
 import com.luminesway.infinityclinic.auth.Sessions
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.ExportService
@@ -47,6 +49,12 @@ object Users : Table("users") {
     val cedula = varchar("cedula", 10).nullable()
     val profession = varchar("profession", 16).nullable() // Profession name
     val specialty = varchar("specialty", 80).nullable()
+    // F4, R-24: the TOTP second factor (see auth/MfaService.kt). Account data, never synced: each server enrolls its own.
+    val mfaSecret = varchar("mfa_secret", 64).nullable()
+    val mfaPendingSecret = varchar("mfa_pending_secret", 64).nullable()
+    val mfaEnabledAt = long("mfa_enabled_at").nullable()
+    /** The last TOTP step accepted: a code is never accepted twice. */
+    val mfaLastStep = long("mfa_last_step").nullable()
     override val primaryKey = PrimaryKey(email)
 }
 
@@ -517,6 +525,87 @@ object AccessLogHeads : Table("access_log_head") {
     override val primaryKey = PrimaryKey(clinicId)
 }
 
+/** F8: a clinic's specialty catalog. Removing one is soft ([deletedAt]): hours and appointments may still point at it. */
+object Specialties : Table("specialties") {
+    val id = long("id").autoIncrement()
+    val clinicId = long("clinic_id").references(Clinics.id).index()
+    val name = varchar("name", 80)
+    val deletedAt = long("deleted_at").nullable()
+    override val primaryKey = PrimaryKey(id)
+}
+
+/**
+ * F8: a professional's weekly ranges (core WorkingHours), by e-mail like [Members]; no foreign key to users (R-31).
+ * [day] is the DayOfWeek name; [start] and [end] are `HH:mm`, the branch's local time.
+ */
+object WorkingHoursTable : Table("working_hours") {
+    val clinicId = long("clinic_id").references(Clinics.id)
+    val email = varchar("email", 320)
+    val branchId = long("branch_id").references(Branches.id)
+    val day = varchar("day_of_week", 9)
+    val start = varchar("start_time", 5)
+    val end = varchar("end_time", 5)
+    val slotMinutes = integer("slot_minutes")
+    val specialtyId = long("specialty_id").nullable()
+    override val primaryKey = PrimaryKey(clinicId, email, branchId, day, start)
+}
+
+/** F8: a professional's time off; [from] and [to] are ISO local date-times to the minute, which sort as text. */
+object ScheduleBlocks : Table("schedule_blocks") {
+    val id = long("id").autoIncrement()
+    val clinicId = long("clinic_id").references(Clinics.id)
+    val email = varchar("email", 320)
+    val from = varchar("from_time", 16)
+    val to = varchar("to_time", 16)
+    val reason = varchar("reason", 80).nullable()
+    override val primaryKey = PrimaryKey(id)
+
+    init {
+        index(false, clinicId, email)
+    }
+}
+
+/**
+ * F8: appointments (core Appointment). Administrative, not clinical: [status] and the times change in place, and every
+ * change leaves a row in [AppointmentEvents] (insert-only). Never deleted, only cancelled; erased with the clinic (R-33).
+ * [start] and [end] are ISO local date-times to the minute in the branch's time (R-44). No foreign key to users (R-31).
+ */
+object Appointments : Table("appointments") {
+    val id = long("id").autoIncrement()
+    val clinicId = long("clinic_id").references(Clinics.id)
+    val branchId = long("branch_id").references(Branches.id)
+    val document = varchar("document", 32)
+    val professionalEmail = varchar("professional_email", 320)
+    val specialtyId = long("specialty_id").nullable()
+    val start = varchar("start_time", 16)
+    val end = varchar("end_time", 16)
+    val status = varchar("status", 12)
+    val note = varchar("note", 120).nullable() // R-21: not clinical
+    val cancelReason = varchar("cancel_reason", 200).nullable()
+    val createdBy = varchar("created_by", 320)
+    val createdAt = long("created_at")
+    override val primaryKey = PrimaryKey(id)
+
+    init {
+        index(false, clinicId, professionalEmail, start)
+        index(false, clinicId, document)
+    }
+}
+
+/** F8: the trail of each appointment (core AppointmentEvent): who moved it, when, from what. Insert-only. */
+object AppointmentEvents : Table("appointment_events") {
+    val id = long("id").autoIncrement()
+    val appointmentId = long("appointment_id").references(Appointments.id).index()
+    val at = long("event_at")
+    val by = varchar("by_email", 320)
+    val fromStatus = varchar("from_status", 12).nullable()
+    val toStatus = varchar("to_status", 12)
+    val oldStart = varchar("old_start", 16).nullable()
+    val oldEnd = varchar("old_end", 16).nullable()
+    val reason = varchar("reason", 200).nullable()
+    override val primaryKey = PrimaryKey(id)
+}
+
 /** Settings of this database itself, one row per [key]. A09: holds [databaseEpoch]. */
 object ServerMeta : Table("server_meta") {
     val key = varchar("key", 40)
@@ -582,7 +671,8 @@ fun opsCheck(path: String, key: String?, name: String): Boolean? =
 internal val ALL_TABLES: Array<Table> = arrayOf(
     Users, Clinics, Branches, Patients, PatientDocuments, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
     IncidentAcks, AccessLogTable, AccessLogHeads, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
-    ConsentAttachments, ExamOrders, ExamResults, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus,
+    ConsentAttachments, ExamOrders, ExamResults, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus, MfaRecoveryCodes, AuthEvents,
+    Specialties, WorkingHoursTable, ScheduleBlocks, Appointments, AppointmentEvents,
 )
 
 private const val EPOCH = "epoch"
@@ -724,6 +814,8 @@ fun purgeClosedAccounts(db: Database, now: Long = System.currentTimeMillis()): I
         }
     }
     Members.deleteWhere { Members.email inList emails } // its places in other clinics; its own clinics' teams stay
+    MfaRecoveryCodes.deleteWhere { MfaRecoveryCodes.email inList emails } // F4: account data, not clinical (R-31)
+    AuthEvents.deleteWhere { AuthEvents.email inList emails }
     Users.deleteWhere { Users.email inList emails }
 }
 

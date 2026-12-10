@@ -35,6 +35,9 @@ import com.luminesway.infinityclinic.ui.WithTooltip
 import com.luminesway.infinityclinic.Destination
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.confidentialFileName
+import com.luminesway.infinityclinic.agenda.AgendaScreen
+import com.luminesway.infinityclinic.agenda.Appointment
+import com.luminesway.infinityclinic.agenda.PatientAppointments
 import com.luminesway.infinityclinic.rememberFileSaver
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.auth.AuthResponse
@@ -72,8 +75,6 @@ import org.jetbrains.compose.resources.stringResource
 private val ContentMaxWidth = 960.dp
 private val WideLayout = 600.dp
 private val RailLayout = 1200.dp
-// Sections with a screen of their own; the rest are still «coming soon» (APPOINTMENTS waits for F8).
-private val OpenableSections = setOf(PatientSection.HISTORY, PatientSection.PERSONAL, PatientSection.ALLERGIES, PatientSection.PRESCRIPTIONS, PatientSection.EXAMS)
 private val ClinicKeys =listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
@@ -132,6 +133,13 @@ fun MainScreen(
     var selectedPatient by remember { mutableStateOf<PatientSummary?>(null) }
     // The open section replaces the patient's overview; another patient starts on the overview.
     var openSection by remember(selectedPatient?.document) { mutableStateOf<PatientSection?>(null) }
+    // F8: a consultation to open once that patient's record is selected (from the agenda).
+    var pendingConsultation by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedPatient?.document) {
+        if (pendingConsultation != null && pendingConsultation == selectedPatient?.document) openSection = PatientSection.HISTORY
+        pendingConsultation = null
+    }
+    var bookRequests by remember { mutableStateOf(0) }
     val rootFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val createPatient: (String?) -> Unit = { name ->
@@ -163,9 +171,16 @@ fun MainScreen(
             else -> profileFailed = true
         }
     }
-    val primaryAction: () -> Unit =
-        if (destination == Destination.CLINICS) ({ openClinicEditor(Clinic(name = "", uid = newUid())) }) else ({ createPatient(null) })
-    val primaryLabel = if (destination == Destination.CLINICS) Res.string.clinic_new else Res.string.patients_create
+    val primaryAction: () -> Unit = when (destination) {
+        Destination.CLINICS -> ({ openClinicEditor(Clinic(name = "", uid = newUid())) })
+        Destination.AGENDA -> ({ bookRequests++ })
+        else -> ({ createPatient(null) })
+    }
+    val primaryLabel = when (destination) {
+        Destination.CLINICS -> Res.string.clinic_new
+        Destination.AGENDA -> Res.string.agenda_new
+        else -> Res.string.patients_create
+    }
     suspend fun notify(text: String) {
         // Replace whatever is showing (e.g. the persistent "disconnected" notice) so this is seen now.
         snackbar.currentSnackbarData?.dismiss()
@@ -203,6 +218,19 @@ fun MainScreen(
             )
             if (result == SnackbarResult.ActionPerformed) onClinicSelected(previous)
         }
+    }
+
+    // F8: the professional started an appointment: open that patient's consultations (R-21: the health chain only).
+    fun openConsultation(a: Appointment) {
+        if (!clinic.myStaffType.seesClinical) return
+        val current = selectedPatient
+        if (current?.document == a.document) {
+            openSection = PatientSection.HISTORY
+            return
+        }
+        val row = patients.firstOrNull { it.document == a.document } ?: return run { scope.launch { notify(getString(Res.string.patient_open_failed)) } }
+        pendingConsultation = a.document
+        selectedPatient = row
     }
 
     fun goTo(picked: Destination) = guarded {
@@ -508,6 +536,11 @@ fun MainScreen(
                     } else {
                         ClinicsList(clinics, activeId = clinic.id, onUse = ::switchTo, onEdit = openClinicEditor, onDelete = { clinicToDelete = it })
                     }
+                } else if (patient == null && destination == Destination.AGENDA) {
+                    AgendaScreen(
+                        session.token, clinic, session.email, patients, snackbar, bookRequests,
+                        onSessionExpired = ::sessionExpired, onOpenConsultation = ::openConsultation,
+                    )
                 } else if (patient == null && destination == Destination.PATIENTS) {
                     when {
                         loading -> CenteredState { CircularProgressIndicator() }
@@ -552,19 +585,17 @@ fun MainScreen(
                         onEdit = if (recordLoaded && patient.clinicId == clinic.id) ({ editPatient(patient, NewPatientStep.HEALTH) }) else null,
                     )
                     versionsShown?.let { PatientVersionsDialog(it, patient, nameShownFor == patient.document, onDismiss = { versionsShown = null }) }
+                } else if (openSection == PatientSection.APPOINTMENTS) {
+                    PatientAppointments(
+                        session.token, clinic, patient, session.email, snackbar,
+                        onBack = { openSection = null }, onOpenConsultation = ::openConsultation, onSessionExpired = ::sessionExpired,
+                    )
                 } else {
                     PatientOverview(
                         patient,
                         onSectionClick = { section ->
-                            // R-21: a clinical section stays closed (falls back here) without seesClinical.
-                            if (section in OpenableSections) openSection = section
-                            else scope.launch {
-                                snackbar.currentSnackbarData?.dismiss()
-                                snackbar.showSnackbar(
-                                    getString(Res.string.option_soon, getString(section.title)),
-                                    withDismissAction = true,
-                                )
-                            }
+                            // R-21: a clinical section without seesClinical falls back to this overview.
+                            openSection = section
                         },
                         onClose = { selectedPatient = null },
                         onDelete = if (patient.clinicId == clinic.id) ({ patientToDelete = patient }) else null,

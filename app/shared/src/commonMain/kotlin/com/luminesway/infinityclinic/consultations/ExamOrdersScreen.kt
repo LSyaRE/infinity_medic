@@ -17,6 +17,7 @@ import com.luminesway.infinityclinic.rememberFileSaver
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.resources.*
 import com.luminesway.infinityclinic.sync.displayTime
+import com.luminesway.infinityclinic.ui.ChoiceField
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.EmptyState
 import com.luminesway.infinityclinic.ui.LabeledValue
@@ -274,13 +275,13 @@ private fun ExamOrderDialog(
                         ) { Text(stringResource(kind.label)) }
                     }
                 }
-                Picker(
+                ChoiceField(
                     consultation, consultations, { "${it.reason} · ${displayTime(it.attendedAt ?: it.createdAt)}" },
                     { d = d.copy(consultationId = it.id, diagnosisCode = null) }, Res.string.exam_consultation,
                 )
                 val diagnoses = consultation?.diagnoses.orEmpty()
                 if (diagnoses.size > 1) {
-                    Picker(
+                    ChoiceField(
                         diagnoses.firstOrNull { it.code == d.diagnosisCode } ?: diagnoses.first(), diagnoses, { "${it.code} ${it.description}" },
                         { d = d.copy(diagnosisCode = it.code) }, Res.string.exam_diagnosis,
                     )
@@ -305,24 +306,4 @@ private fun ExamOrderDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
     )
-}
-
-/** A read-only field that opens a menu of [options], each shown as [text] gives it. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> Picker(value: T?, options: List<T>, text: (T) -> String, onPick: (T) -> Unit, label: StringResource) {
-    var open by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = Modifier.padding(bottom = 8.dp)) {
-        OutlinedTextField(
-            value?.let(text).orEmpty(), {}, readOnly = true, singleLine = true,
-            label = { Text(stringResource(label)) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-        )
-        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(text = { Text(text(option)) }, onClick = { onPick(option); open = false })
-            }
-        }
-    }
 }

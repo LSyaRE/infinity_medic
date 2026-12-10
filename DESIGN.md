@@ -56,7 +56,13 @@ state title → `bodyMedium` supporting text.
   `CheckboxRow` (checkbox and its label as one toggle target; every yes/no option of a form),
   `StepDialog` (long form in steps: progress bar, "Paso n de m · …" and hint, Cancelar / Volver / Siguiente; new patient, consultation),
   `LabeledValue` (muted `labelMedium` label above its `bodyMedium` value; every read-only field, drops out when blank),
-  `SectionHeader` (back arrow, `headlineSmall` title and the main action at the end; every screen that replaces the patient overview). Use these instead of
+  `SectionHeader` (back arrow, `headlineSmall` title and the main action at the end; every screen that replaces the patient overview),
+  `MfaCodeField` (second-factor code: number keyboard and sent on the sixth digit, or any keyboard when recovery codes are accepted; sign-in, enrolling, sync),
+  `OverflowMenu` (⋮ with a row's secondary and destructive actions; draws nothing without actions),
+  `WithTooltip` / `KeyHint` / `ShortcutsDialog` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard),
+  `logoPainter` (`ui/Logo.kt`: the mark for the window and the header),
+  `ChoiceField` (read-only outlined field opening a menu of a few fixed options: branch, province, professional, day),
+  `AppointmentRow` (time, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; agenda, a patient's «Citas», dashboard). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of
   guidance. No dead sentences. Inicio shows "Aún no has seleccionado un paciente" until a patient is picked;
@@ -71,7 +77,7 @@ state title → `bodyMedium` supporting text.
   avatar, name, document · age, then one button per record section (personal details, medical history,
   appointments, prescriptions, tests, allergies) in a 3/2/1-column grid by width. Search ignores accents and case.
 - **Side menu:** a ☰ button left of the brand opens a modal navigation drawer (`AppDrawer.kt`): Inicio,
-  Pacientes, Clínicas, a divider, then Configuración; the current destination is highlighted. Esc or a backdrop
+  Pacientes, Agenda, Clínicas, a divider, then Configuración; the current destination is highlighted. Esc or a backdrop
   click closes it. `MainScreen` is the shell (header, search, menu); only the body changes per destination.
 - **Patients table:** outlined container, header row in `labelMedium`, rows with initials avatar, divider between
   rows, whole row clickable (opens the patient overview; ✕ returns to the table). ≥560dp: Nombre | Documento | Edad;

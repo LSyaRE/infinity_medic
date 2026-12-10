@@ -1,6 +1,14 @@
 package com.luminesway.infinityclinic.clinics
 
 import com.luminesway.infinityclinic.AccessLogTable
+import com.luminesway.infinityclinic.AppointmentEvents
+import com.luminesway.infinityclinic.Appointments
+import com.luminesway.infinityclinic.ScheduleBlocks
+import com.luminesway.infinityclinic.Specialties
+import com.luminesway.infinityclinic.WorkingHoursTable
+import com.luminesway.infinityclinic.agenda.AppointmentService
+import com.luminesway.infinityclinic.agenda.exportedAgenda
+import com.luminesway.infinityclinic.agenda.ScheduleService
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.ClinicExports
 import com.luminesway.infinityclinic.Clinics
@@ -48,6 +56,7 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -71,6 +80,11 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
         data object NameMismatch : Termination
         /** No export yet, or something changed after the last one: the clinic would lose data. */
         data object NotExported : Termination
+        /**
+         * A clinic that shares patients wrote records with this clinic's branches; they are its records (R-12) and
+         * aren't rewritten, so this clinic can't be erased on its own.
+         */
+        data object SharedRecords : Termination
     }
 
     private val patients = PatientService(db)
@@ -106,6 +120,8 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
             "consentimientos-adjuntos.json" to json.encodeToString(exportedConsentAttachments(id)),
             "examenes.json" to json.encodeToString(exportedExamOrders(id)),
             "examenes-resultados.json" to json.encodeToString(exportedExamResults(id)),
+            "citas.json" to json.encodeToString(AppointmentService(db).exported(id)), // F8, R-33
+            "horarios.json" to json.encodeToString(exportedAgenda(id, ScheduleService(db))),
             "bitacora.json" to json.encodeToString(accessLogOf(db, id, anchor)), // every line: no limit (F6)
             "bitacora-cadena.json" to json.encodeToString(accessChainOf(id)), // R-33, R-22 (A03): verifiable on its own
             // F6: the clinic's signed checkpoints. Its key isn't in the ZIP: with it, whoever holds the ZIP could redo
@@ -129,6 +145,10 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
         if (typedName.trim() != clinic.name) return@transaction Termination.NameMismatch
         val exportedAt = Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.exportedAt]
         if (exportedAt == null || exportedAt < lastChange(id)) return@transaction Termination.NotExported
+        val branchIds = Branches.selectAll().where { Branches.clinicId eq id }.map { it[Branches.id] }
+        if (!Consultations.selectAll().where { (Consultations.branchId inList branchIds) and (Consultations.clinicId neq id) }.empty()) {
+            return@transaction Termination.SharedRecords
+        }
         // C37, C20: what the ZIP lacks is what came after its clinic-wide EXPORT line (written in the export's own
         // transaction, so the ZIP's log ends there); by line, not by time, so a read in the same millisecond isn't lost.
         val tail = accessLogOf(db, id).entries.takeWhile { !(it.action == AccessAction.EXPORT && it.document.isEmpty()) }.reversed()
@@ -318,6 +338,12 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
                                       con replacesId; la original sigue aquí y su replacedById apunta a la anulación.
             examenes-resultados.json  Resultado escaneado de cada orden (orderId): PNG, JPEG o PDF en Base64
                                       (result.data), con quién lo subió (uploadedBy) y cuándo (uploadedAt).
+            citas.json                Citas (dato administrativo, no clínico): paciente (document), profesional
+                                      (professionalEmail), sucursal, inicio y fin en hora local de la sucursal
+                                      (AAAA-MM-DDTHH:MM), estado, nota para recepción y motivo de cancelación; en
+                                      "events", cada cambio de estado u hora con quién (by) y cuándo (at).
+            horarios.json             Especialidades de la clínica (las eliminadas con deletedAt) y el horario
+                                      semanal y los bloqueos de cada profesional.
             bitacora.json             Bitácora de accesos: quién abrió o cambió qué historia y cuándo. "intact" indica
                                       si la cadena de verificación estaba íntegra al exportar. En los cambios del
                                       equipo, member es la persona y change lo que se le dio: rol (role), sucursal
@@ -372,10 +398,16 @@ internal fun eraseClinic(id: Long) {
     Patients.deleteWhere { Patients.clinicId eq id }
     PatientDocuments.deleteWhere { PatientDocuments.clinicId eq id } // A16
     Members.deleteWhere { Members.clinicId eq id }
-    // ponytail: if a sharing clinic stored a consultation with one of these branches, the foreign key fails here
-    // and the whole transaction rolls back (nothing lost, a 500; on restore, the restore fails and the database stays).
-    // That record is another clinic's (R-12) and isn't rewritten; answer a clear conflict if clinics that share
-    // patients ever need to terminate one by one.
+    // F8: the agenda points at branches; the trail first, as it points at the appointments.
+    val appointmentIds = Appointments.selectAll().where { Appointments.clinicId eq id }.map { it[Appointments.id] }
+    AppointmentEvents.deleteWhere { AppointmentEvents.appointmentId inList appointmentIds }
+    Appointments.deleteWhere { Appointments.clinicId eq id }
+    ScheduleBlocks.deleteWhere { ScheduleBlocks.clinicId eq id }
+    WorkingHoursTable.deleteWhere { WorkingHoursTable.clinicId eq id }
+    Specialties.deleteWhere { Specialties.clinicId eq id }
+    // A sharing clinic's consultation with one of these branches would fail the foreign key here: terminate checks
+    // first and answers SharedRecords. ponytail: a restore (C28) doesn't check, so the whole transaction rolls back
+    // and the database stays as it was; give it the same check if that ever happens with real clinics.
     Branches.deleteWhere { Branches.clinicId eq id }
     Clinics.deleteWhere { Clinics.id eq id }
     ClinicExports.deleteWhere { ClinicExports.clinicId eq id } // R-33: the copy kept by the account purge, if any
@@ -384,7 +416,8 @@ internal fun eraseClinic(id: Long) {
 
 /**
  * `GET /clinics/{id}/export` and `POST /clinics/{id}/terminate`, for the clinic's administrator only (R-33); anyone
- * else gets 404, as for the access log. Terminating answers 400 for a wrong name and 409 without a fresh export.
+ * else gets 404, as for the access log. Terminating answers 400 for a wrong name, 409 `NOT_EXPORTED` without a fresh export
+ * and 409 `SHARED_RECORDS` when a clinic that shares patients wrote records with its branches.
  * Mounted inside [clinicScope].
  */
 fun Route.exportRoutes(service: ExportService) {
@@ -403,6 +436,7 @@ fun Route.exportRoutes(service: ExportService) {
             is ExportService.Termination.Done -> call.respond(TerminationReceipt(clinic.answered(), result.accessLogTail))
             ExportService.Termination.NameMismatch -> call.respond(HttpStatusCode.BadRequest, listOf("NAME_MISMATCH"))
             ExportService.Termination.NotExported -> call.respond(HttpStatusCode.Conflict, listOf("NOT_EXPORTED"))
+            ExportService.Termination.SharedRecords -> call.respond(HttpStatusCode.Conflict, listOf("SHARED_RECORDS"))
         }
     }
 }

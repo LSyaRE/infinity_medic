@@ -1,5 +1,8 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.agenda.Appointment
+import com.luminesway.infinityclinic.agenda.ProfessionalSchedule
+import com.luminesway.infinityclinic.agenda.WorkingHours
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.audit.AccessLogLine
@@ -47,6 +50,9 @@ import kotlin.io.encoding.Base64
 import io.ktor.http.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.atTime
+import kotlinx.datetime.plus
+import org.jetbrains.exposed.v1.core.eq
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -117,7 +123,7 @@ class ExportTest {
         assertTrue(Regex("""infinity-clinic-export-\d{4}-\d{2}-\d{2}\.zip""").containsMatchIn(disposition), disposition)
         val files = unzip(response.body<ByteArray>())
         assertEquals(
-            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "documentos-pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "examenes.json", "examenes-resultados.json", "bitacora.json", "bitacora-cadena.json", "bitacora-anclas.json"),
+            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "documentos-pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "examenes.json", "examenes-resultados.json", "citas.json", "horarios.json", "bitacora.json", "bitacora-cadena.json", "bitacora-anclas.json"),
             files.keys,
         )
         val json = Json { ignoreUnknownKeys = true }
@@ -193,6 +199,34 @@ class ExportTest {
         admin.get("/clinics/${clinic.id}/export")
         admin.put("/clinics/${clinic.id}") { contentType(ContentType.Application.Json); setBody(clinic.copy(name = "Sur")) }
         assertEquals(HttpStatusCode.Conflict, admin.terminate(clinic.id, "Sur").status)
+    }
+
+    /**
+     * R-33, R-12: a consultation written from Sur on a patient of Norte (shared patients) keeps Sur's branch, and that
+     * record is Norte's. Terminating Sur alone would have to rewrite it: 409, and nothing is erased.
+     */
+    @Test
+    fun terminateRefusesWhenAnotherClinicReferencesItsBranches() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        suspend fun newClinic(c: Clinic) = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(c) }.body<Clinic>()
+        val norte = newClinic(Clinic(name = "Norte", sharePatients = true, branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        val sur = newClinic(Clinic(name = "Sur", sharePatients = true, branches = listOf(Branch(name = "Matriz", address = "Av. 2"))))
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = norte.branches.single().id)
+        admin.post("/clinics/${norte.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+        val made = admin.post("/clinics/${sur.id}/patients/1700000001/consultations") {
+            contentType(ContentType.Application.Json)
+            setBody(Consultation(reason = "Tos", branchId = sur.branches.single().id))
+        }
+        assertEquals(HttpStatusCode.Created, made.status, made.bodyAsText())
+        assertEquals(sur.branches.single().id, made.body<Consultation>().branchId)
+
+        admin.get("/clinics/${sur.id}/export")
+        val response = admin.terminate(sur.id, "Sur")
+        assertEquals(HttpStatusCode.Conflict, response.status)
+        assertEquals(listOf("SHARED_RECORDS"), response.body<List<String>>())
+        assertEquals(listOf("Norte", "Sur"), admin.get("/clinics").body<List<Clinic>>().map { it.name })
+        assertEquals(HttpStatusCode.OK, admin.get("/clinics/${norte.id}/patients/1700000001/consultations").status)
     }
 
     /** A13: the logo is left out of `/clinics` answers, not out of the export (R-33); removing it needs another export. */
@@ -382,5 +416,31 @@ class ExportTest {
                 assertEquals(0, count, table)
             }
         }
+    }
+
+    /** F8, R-33: the agenda travels in the export and goes with the clinic, without tripping on its foreign keys. */
+    @Test
+    fun terminateErasesAppointmentsAndExportCarriesThem() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        val branch = clinic.branches.single().id
+        val day = com.luminesway.infinityclinic.patients.today().plus(kotlinx.datetime.DatePeriod(days = 7))
+        val hours = listOf(WorkingHours(branch, day.dayOfWeek, kotlinx.datetime.LocalTime(8, 0), kotlinx.datetime.LocalTime(9, 0)))
+        admin.putJson("/clinics/${clinic.id}/schedules/admin@clinica.com", ProfessionalSchedule("admin@clinica.com", hours))
+        admin.postJson("/clinics/${clinic.id}/patients", PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branch))
+        val booked = admin.postJson("/clinics/${clinic.id}/appointments", Appointment(branch, "1700000001", "admin@clinica.com", day.atTime(8, 0), day.atTime(8, 20)))
+        assertEquals(HttpStatusCode.Created, booked.status, booked.bodyAsText())
+        val id = booked.body<Appointment>().id
+        val files = unzip(admin.get("/clinics/${clinic.id}/export").readRawBytes())
+        assertTrue("\"id\": $id" in files.getValue("citas.json"), files.getValue("citas.json"))
+        assertTrue("08:00" in files.getValue("horarios.json"))
+        assertTrue(files.getValue("LEEME.txt").contains("citas.json"))
+        assertEquals(HttpStatusCode.OK, admin.terminate(clinic.id, "Norte").status)
+        transaction(db) { assertTrue(Appointments.selectAll().where { Appointments.clinicId eq clinic.id }.empty()) }
     }
 }

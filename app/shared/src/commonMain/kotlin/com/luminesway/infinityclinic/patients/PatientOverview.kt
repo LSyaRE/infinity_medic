@@ -20,7 +20,7 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Sections of a patient's record; each one opens its own screen ([APPOINTMENTS] once F8 lands).
+ * Sections of a patient's record; each one opens its own screen.
  * [clinical] ones are only for the health chain (R-21).
  */
 enum class PatientSection(val title: StringResource, val description: StringResource, val icon: DrawableResource, val clinical: Boolean) {

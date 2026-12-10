@@ -70,9 +70,12 @@ class SyncController(
         )))
     }
 
-    /** Signs in to the server; false (with [error] set) if it failed. */
-    suspend fun connect(password: String): Boolean = try {
-        remoteToken = connectRemote(remoteUrl, email, password)
+    /**
+     * Signs in to the server; false (with [error] set) if it failed. [code]: the second factor's, once the server
+     * asked for it ([SyncError.MFA_CODE_NEEDED], F4).
+     */
+    suspend fun connect(password: String, code: String? = null): Boolean = try {
+        remoteToken = connectRemote(remoteUrl, email, password, code)
         error = null
         true
     } catch (e: SyncFailure) {

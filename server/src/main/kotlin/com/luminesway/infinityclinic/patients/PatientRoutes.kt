@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.patients
 
+import com.luminesway.infinityclinic.agenda.moveAppointments
 import com.luminesway.infinityclinic.clinics.clinic
 import com.luminesway.infinityclinic.clinics.visibleClinics
 import com.luminesway.infinityclinic.Branches
@@ -309,6 +310,7 @@ class PatientService(private val db: Database, private val anchor: AccessLogAnch
             if (p.document != old) {
                 reserveDocument(clinicId, p.document, p.documentType, current.uid!!, by, now)
                 PatientClinical.update({ (PatientClinical.clinicId eq clinicId) and (PatientClinical.document eq old) }) { it[PatientClinical.document] = p.document }
+                moveAppointments(clinicId, old, p.document) // F8: administrative, they follow the live document
             }
             Patients.update(where) {
                 it[Patients.document] = p.document

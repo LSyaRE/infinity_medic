@@ -56,6 +56,94 @@ class SyncTest {
 
     private fun tempDb() = File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path
 
+    /** A remote that asks for the second factor, like the central server (F4, D4). */
+    private fun startMfaServer(): String {
+        val port = ServerSocket(0).use { it.localPort }
+        assertTrue(startLocalServer(tempDb(), port, dbKey, requireMfa = true))
+        return "http://127.0.0.1:$port"
+    }
+
+    /** The TOTP of Base32 [secret] now, [offset] steps away (RFC 6238; the server's own is internal to it). */
+    private fun totp(secret: String, offset: Int = 0): String {
+        val key = java.io.ByteArrayOutputStream()
+        var buffer = 0
+        var bits = 0
+        for (c in secret) {
+            buffer = (buffer shl 5) or "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c)
+            bits += 5
+            if (bits >= 8) { key.write((buffer shr (bits - 8)) and 0xff); bits -= 8 }
+        }
+        val mac = javax.crypto.Mac.getInstance("HmacSHA1").apply { init(javax.crypto.spec.SecretKeySpec(key.toByteArray(), "HmacSHA1")) }
+        val h = mac.doFinal(java.nio.ByteBuffer.allocate(8).putLong(System.currentTimeMillis() / 30_000 + offset).array())
+        val o = h.last().toInt() and 15
+        val n = ((h[o].toInt() and 0x7f) shl 24) or ((h[o + 1].toInt() and 0xff) shl 16) or ((h[o + 2].toInt() and 0xff) shl 8) or (h[o + 3].toInt() and 0xff)
+        return (n % 1_000_000).toString().padStart(6, '0')
+    }
+
+    /** Registers [email] on [server] and enrolls its second factor with the current code: the secret. */
+    private suspend fun enrollRemote(server: String, email: String): String {
+        val api = AuthApi(server = { server })
+        val token = (api.register(email, "secreto123") as AuthResult.Success).session.token
+        val secret = api.setupMfa(token).value().secret
+        api.enableMfa(token, totp(secret)).value()
+        return secret
+    }
+
+    /** F4, R-24: a remote account with a second factor asks for its code; the password alone gets no session. */
+    @Test
+    fun remoteWithSecondFactorAsksForTheCode() = runBlocking {
+        val there = startMfaServer()
+        val secret = enrollRemote(there, "ana@clinica.com")
+        assertEquals(SyncError.MFA_CODE_NEEDED, assertFailsWith<SyncFailure> { connectRemote(there, "ana@clinica.com", "secreto123") }.error)
+        assertEquals(SyncError.WRONG_MFA_CODE, assertFailsWith<SyncFailure> { connectRemote(there, "ana@clinica.com", "secreto123", "000000") }.error)
+        // The enrollment spent the current step: the next one signs in.
+        assertTrue(connectRemote(there, "ana@clinica.com", "secreto123", code = totp(secret, 1)).isNotEmpty())
+    }
+
+    /** D4 per clinic: a health-chain member without MFA stops before writing; a reception member keeps syncing. */
+    @Test
+    fun aMemberWhoNeedsTheSecondFactorStopsBeforeWritingAnything() = runBlocking {
+        val here = startServer()
+        val there = startMfaServer()
+        val files = mutableMapOf<String, String>()
+        val storage = object : SyncStorage {
+            override fun read(name: String) = files[name]
+            override fun write(name: String, text: String) { files[name] = text }
+        }
+        suspend fun account(email: String) = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
+        val clinics = ClinicApi(server = { here })
+        val owner = account("doc@clinica.com")
+        val norte = clinics.save(owner, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val matriz = norte.branches.single().id
+        clinics.addMember(owner, norte.id, Member("enfermera@clinica.com", Role.WORKER, matriz, staffType = StaffType.ENFERMERIA)).value()
+        clinics.addMember(owner, norte.id, Member("recepcion@clinica.com", Role.WORKER, matriz, staffType = StaffType.RECEPCION)).value()
+        // The owner (enrolled on the remote) syncs Norte and its team up first.
+        val secret = enrollRemote(there, "doc@clinica.com")
+        val ownerSync = SyncController(storage, there, "doc@clinica.com", owner, localUrl = { here })
+        assertTrue(ownerSync.connect("secreto123", totp(secret, 1)))
+        ownerSync.sync()
+        assertNull(ownerSync.error)
+        val ownerRemote = ownerSync.remoteToken!!
+
+        val patients = PatientApi(server = { here })
+        for ((email, document) in listOf("enfermera@clinica.com" to "1700000003", "recepcion@clinica.com" to "1700000004")) {
+            val token = account(email)
+            patients.create(token, norte.id, PatientSummary(firstSurname = "Torres", firstName = "Ana", document = document, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = matriz)).value()
+        }
+        suspend fun syncAs(email: String) = SyncController(storage, there, email, (AuthApi(server = { here }).login(email, "secreto123") as AuthResult.Success).session.token, localUrl = { here }).apply {
+            assertTrue(connect("secreto123"))
+            sync()
+        }
+        suspend fun remotePatientsOfNorte() = ClinicApi(server = { there }).list(ownerRemote).value().single().let { rNorte ->
+            PatientApi(server = { there }).list(ownerRemote, rNorte.id).value()
+        }
+
+        assertEquals(SyncError.MFA_SETUP_NEEDED, syncAs("enfermera@clinica.com").error)
+        assertTrue(remotePatientsOfNorte().none { it.document == "1700000003" }) // nothing went up
+        assertNull(syncAs("recepcion@clinica.com").error)
+        assertTrue(remotePatientsOfNorte().any { it.document == "1700000004" })
+    }
+
     @Test
     fun anOutdatedDesktopStopsBeforeWritingAnything() = runBlocking {
         val here = startServer()
