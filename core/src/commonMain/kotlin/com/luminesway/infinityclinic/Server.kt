@@ -9,4 +9,8 @@ const val SERVER_PORT = 9090
 const val SERVICE_NAME = "infinity-clinic"
 
 @Serializable
-data class HealthResponse(val service: String)
+data class HealthResponse(
+    val service: String,
+    /** A09: the database's epoch, renewed by a restore; a sync that sees it change forgets its merge base. Empty from older servers. */
+    val epoch: String = "",
+)
