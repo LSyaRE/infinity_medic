@@ -85,12 +85,15 @@ internal fun ResultRow.issuer(columns: IssuerColumns, authorEmail: String): Issu
         this[columns.cedula], this[columns.acessRegistration], this[columns.phone],
     ).takeIf { it != Issuer(null, null, null, null, null, null) } ?: issuerOf(authorEmail)
 
-/** R-42: the «Profesional» block of a document's PDF, from the copy taken when it was issued. */
-internal fun PdfWriter.issuerSection(i: Issuer, authorEmail: String) {
+/**
+ * R-42: the «Profesional» block of a document's PDF, from the copy taken when it was issued. [specialtyLabel]: the rest
+ * certificate says the specialty is self-declared (R-44, F3).
+ */
+internal fun PdfWriter.issuerSection(i: Issuer, authorEmail: String, specialtyLabel: String = "Especialidad") {
     heading("Profesional")
     field("Nombre", i.name ?: authorEmail)
     field("Profesión", i.profession?.let { professionLabel(Profession.valueOf(it)) })
-    field("Especialidad", i.specialty)
+    field(specialtyLabel, i.specialty)
     field("Cédula", i.cedula)
     field("Registro ACESS", i.acessRegistration)
     field("Teléfono", i.phone)

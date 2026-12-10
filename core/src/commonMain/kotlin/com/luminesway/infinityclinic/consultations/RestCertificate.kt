@@ -68,7 +68,11 @@ enum class RestCertificateError {
  * - Obstetrician (pregnancy control), general practitioner, rural, emergency: 3.
  * - Specialist in outpatient care of the 2nd or 3rd level: 7.
  * - [hospitalized] in a day hospital (surgery): 15. In a hospital: 30. Both renewable with a new certificate.
+ *
+ * F3 (decision D-F3-1, option A): the specialty stays self-declared; the certificate's PDF prints it as «declarada por
+ * el profesional».
  */
+// ponytail: specialty is self-declared; add an admin-confirmed flag on Members if the IESS rejects certificates.
 fun maxRestDays(staffType: StaffType, specialty: String?, typology: Typology?, hospitalized: Boolean = false): Int? = when {
     !staffType.prescribes -> null // the same professions that prescribe (LOS art. 168)
     staffType == StaffType.OBSTETRICIA -> 3

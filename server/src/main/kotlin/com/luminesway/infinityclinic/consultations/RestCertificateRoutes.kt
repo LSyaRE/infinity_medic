@@ -181,7 +181,8 @@ class RestCertificateService(private val db: Database) {
             field("Fecha de alta", cert.hospitalizedTo?.let(::day))
             field("Presenta síntomas", cert.symptomatic?.let { if (it) "Sí" else "No" })
 
-            issuerSection(issuer, cert.authorEmail) // R-42, as when issued (R-11)
+            // R-42, as when issued (R-11). R-44 (F3, D-F3-1 option A): the specialty behind 7 days is self-declared.
+            issuerSection(issuer, cert.authorEmail, specialtyLabel = "Especialidad (declarada por el profesional)")
             text("\n\n\nFirma y sello: ______________________________")
         }
     }

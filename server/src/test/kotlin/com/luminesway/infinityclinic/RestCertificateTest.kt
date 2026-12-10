@@ -176,6 +176,18 @@ class RestCertificateTest {
     }
 
     @Test
+    fun certificatePdfSaysTheSpecialtyIsSelfDeclared() = testApplication {
+        // R-44 (F3, decision D-F3-1 option A): the specialty that allows 7 days is the professional's own statement.
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        doc.completeProfile(specialty = "Pediatría")
+        val (url, oneDay) = setUp(doc)
+        val id = doc.issue(url, oneDay).body<RestCertificate>().id
+        val text = Loader.loadPDF(doc.get("$url/$id/pdf").body<ByteArray>()).use { PDFTextStripper().getText(it) }
+        assertContains(text, "Especialidad (declarada por el profesional): Pediatría")
+    }
+
+    @Test
     fun aGalapagosEveningIsAcceptedThoughTheMainlandIsAlreadyOnTheNextDay() {
         // R-44, R-11: seen at 23:30 and issued at 23:40 in Galápagos (UTC-6), already 00:30 the next day on the mainland.
         val seen = Instant.parse("2026-12-04T05:30:00Z").toEpochMilli()
