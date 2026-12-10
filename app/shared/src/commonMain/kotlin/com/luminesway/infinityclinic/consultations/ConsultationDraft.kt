@@ -1,7 +1,7 @@
 package com.luminesway.infinityclinic.consultations
 
 import com.luminesway.infinityclinic.cie10.Diagnosis as Cie10Entry
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.atTime

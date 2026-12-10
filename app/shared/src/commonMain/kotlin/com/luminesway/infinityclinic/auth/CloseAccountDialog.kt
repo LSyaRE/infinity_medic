@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.PasswordField
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 

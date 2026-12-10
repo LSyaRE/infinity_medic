@@ -3,7 +3,7 @@ package com.luminesway.infinityclinic.patients
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.luminesway.infinityclinic.ui.EmptyState
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 
 /** "No patients yet" empty state. Public so it can be placed on other screens. */
 @Composable

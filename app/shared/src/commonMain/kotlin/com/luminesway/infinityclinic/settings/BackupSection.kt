@@ -14,7 +14,7 @@ import com.luminesway.infinityclinic.backup.BackupStatus
 import com.luminesway.infinityclinic.backup.Backups
 import com.luminesway.infinityclinic.getPlatform
 import com.luminesway.infinityclinic.sync.displayTime
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

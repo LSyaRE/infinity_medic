@@ -19,9 +19,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.cie10.Cie10
 import com.luminesway.infinityclinic.cie10.Diagnosis
-import demo1.app.shared.generated.resources.Res
-import demo1.app.shared.generated.resources.diagnosis_no_results
-import demo1.app.shared.generated.resources.diagnosis_search_label
+import com.luminesway.infinityclinic.resources.Res
+import com.luminesway.infinityclinic.resources.diagnosis_no_results
+import com.luminesway.infinityclinic.resources.diagnosis_search_label
 import org.jetbrains.compose.resources.stringResource
 
 private const val MAX_RESULTS = 8

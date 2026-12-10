@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ui.focusRing
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 private val Presets = listOf(

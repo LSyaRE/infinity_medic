@@ -4,9 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import demo1.app.shared.generated.resources.Res
-import demo1.app.shared.generated.resources.action_more
-import demo1.app.shared.generated.resources.ic_more_vert
+import com.luminesway.infinityclinic.resources.Res
+import com.luminesway.infinityclinic.resources.action_more
+import com.luminesway.infinityclinic.resources.ic_more_vert
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource

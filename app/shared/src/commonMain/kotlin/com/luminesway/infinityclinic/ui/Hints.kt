@@ -19,7 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 /** True after Tab or an arrow key, false again on the next pointer press: the ring is for keyboard users only. */

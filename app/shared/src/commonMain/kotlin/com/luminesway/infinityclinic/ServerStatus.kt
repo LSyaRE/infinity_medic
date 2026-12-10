@@ -8,10 +8,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import demo1.app.shared.generated.resources.Res
-import demo1.app.shared.generated.resources.server_connected
-import demo1.app.shared.generated.resources.server_disconnected
-import demo1.app.shared.generated.resources.server_retry
+import com.luminesway.infinityclinic.resources.Res
+import com.luminesway.infinityclinic.resources.server_connected
+import com.luminesway.infinityclinic.resources.server_disconnected
+import com.luminesway.infinityclinic.resources.server_retry
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.plugins.*

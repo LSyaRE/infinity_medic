@@ -26,7 +26,7 @@ import com.luminesway.infinityclinic.auth.Profile
 import com.luminesway.infinityclinic.auth.ProfileAvatar
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString

@@ -9,6 +9,10 @@ plugins {
     alias(libs.plugins.kotlinSerialization) // the sync state (SyncState) is saved as JSON
 }
 
+compose.resources {
+    packageOfResClass = "com.luminesway.infinityclinic.resources"
+}
+
 kotlin {
     listOf(
         iosArm64(),

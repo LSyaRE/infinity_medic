@@ -22,7 +22,7 @@ import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.StepDialog
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.number
 import org.jetbrains.compose.resources.StringResource

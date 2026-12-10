@@ -1,4 +1,4 @@
-rootProject.name = "demo1"
+rootProject.name = "infinity-clinic"
 
 pluginManagement {
     repositories {

@@ -20,7 +20,7 @@ import com.luminesway.infinityclinic.patients.display
 import com.luminesway.infinityclinic.patients.label
 import com.luminesway.infinityclinic.settings.LocalAppSettings
 import com.luminesway.infinityclinic.ui.PasswordField
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone

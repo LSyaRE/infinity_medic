@@ -17,7 +17,7 @@ import com.luminesway.infinityclinic.sync.PATIENT_FIELDS
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.sync.displayValue
 import com.luminesway.infinityclinic.sync.fieldLabel
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement

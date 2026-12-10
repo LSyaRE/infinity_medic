@@ -12,8 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import demo1.app.shared.generated.resources.Res
-import demo1.app.shared.generated.resources.consultation_transcribed
+import com.luminesway.infinityclinic.resources.Res
+import com.luminesway.infinityclinic.resources.consultation_transcribed
 import org.jetbrains.compose.resources.stringResource
 
 /**

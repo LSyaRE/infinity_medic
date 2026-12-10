@@ -13,7 +13,7 @@ import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.audit.MemberChange
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.sync.displayTime
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 

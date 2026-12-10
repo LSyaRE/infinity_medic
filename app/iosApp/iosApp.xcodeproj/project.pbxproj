@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXFileReference section */
-		D5CEB7E03E7E384E6B8669C6 /* demo1.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = demo1.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D5CEB7E03E7E384E6B8669C6 /* InfinityClinic.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = InfinityClinic.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -59,7 +59,7 @@
 		95A30CE5A3F32C876E96504C /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				D5CEB7E03E7E384E6B8669C6 /* demo1.app */,
+				D5CEB7E03E7E384E6B8669C6 /* InfinityClinic.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -87,7 +87,7 @@
 			packageProductDependencies = (
 			);
 			productName = iosApp;
-			productReference = D5CEB7E03E7E384E6B8669C6 /* demo1.app */;
+			productReference = D5CEB7E03E7E384E6B8669C6 /* InfinityClinic.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */

@@ -14,7 +14,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.Font
 
 /*

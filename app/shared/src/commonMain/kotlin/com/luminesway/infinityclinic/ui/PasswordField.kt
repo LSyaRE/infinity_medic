@@ -15,11 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import demo1.app.shared.generated.resources.Res
-import demo1.app.shared.generated.resources.ic_visibility
-import demo1.app.shared.generated.resources.ic_visibility_off
-import demo1.app.shared.generated.resources.password_hide
-import demo1.app.shared.generated.resources.password_show
+import com.luminesway.infinityclinic.resources.Res
+import com.luminesway.infinityclinic.resources.ic_visibility
+import com.luminesway.infinityclinic.resources.ic_visibility_off
+import com.luminesway.infinityclinic.resources.password_hide
+import com.luminesway.infinityclinic.resources.password_show
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 

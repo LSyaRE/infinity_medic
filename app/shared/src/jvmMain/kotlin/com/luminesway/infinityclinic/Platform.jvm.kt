@@ -3,11 +3,11 @@ package com.luminesway.infinityclinic
 import com.luminesway.infinityclinic.backup.Backups
 import com.luminesway.infinityclinic.sync.SyncStorage
 import com.sun.jna.platform.win32.Crypt32Util
-import demo1.app.shared.generated.resources.Res
-import demo1.app.shared.generated.resources.backup_restore_failed_body
-import demo1.app.shared.generated.resources.backup_restore_failed_title
-import demo1.app.shared.generated.resources.local_key_error_body
-import demo1.app.shared.generated.resources.local_key_error_title
+import com.luminesway.infinityclinic.resources.Res
+import com.luminesway.infinityclinic.resources.backup_restore_failed_body
+import com.luminesway.infinityclinic.resources.backup_restore_failed_title
+import com.luminesway.infinityclinic.resources.local_key_error_body
+import com.luminesway.infinityclinic.resources.local_key_error_title
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.getString
 import java.io.File

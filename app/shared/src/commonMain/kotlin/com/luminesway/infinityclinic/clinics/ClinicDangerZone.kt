@@ -13,7 +13,7 @@ import com.luminesway.infinityclinic.patients.today
 import com.luminesway.infinityclinic.rememberFileSaver
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.SettingRow
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString

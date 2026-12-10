@@ -8,9 +8,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.incidents.Incident
-import demo1.app.shared.generated.resources.Res
-import demo1.app.shared.generated.resources.incident_ack
-import demo1.app.shared.generated.resources.incident_label
+import com.luminesway.infinityclinic.resources.Res
+import com.luminesway.infinityclinic.resources.incident_ack
+import com.luminesway.infinityclinic.resources.incident_label
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 

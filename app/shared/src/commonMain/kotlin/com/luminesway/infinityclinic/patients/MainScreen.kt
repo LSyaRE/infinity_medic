@@ -55,7 +55,7 @@ import com.luminesway.infinityclinic.clinics.IncidentNotice
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.RoleTag
 import androidx.compose.ui.text.style.TextOverflow
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import com.luminesway.infinityclinic.sync.LocalSync
 import org.jetbrains.compose.resources.StringResource
 import kotlinx.coroutines.launch

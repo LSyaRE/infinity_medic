@@ -6,8 +6,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import demo1.app.shared.generated.resources.Res
-import demo1.app.shared.generated.resources.action_cancel
+import com.luminesway.infinityclinic.resources.Res
+import com.luminesway.infinityclinic.resources.action_cancel
 import org.jetbrains.compose.resources.stringResource
 
 /**

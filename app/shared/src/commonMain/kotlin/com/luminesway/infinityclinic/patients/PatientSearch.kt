@@ -43,7 +43,7 @@ import com.luminesway.infinityclinic.foldForSearch
 import com.luminesway.infinityclinic.shortcutHint
 import com.luminesway.infinityclinic.ui.KeyHint
 import com.luminesway.infinityclinic.ui.WithTooltip
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 

@@ -10,9 +10,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import demo1.app.shared.generated.resources.Res
-import demo1.app.shared.generated.resources.account_delete
-import demo1.app.shared.generated.resources.profile_delete_hint
+import com.luminesway.infinityclinic.resources.Res
+import com.luminesway.infinityclinic.resources.account_delete
+import com.luminesway.infinityclinic.resources.profile_delete_hint
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 

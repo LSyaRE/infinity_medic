@@ -18,7 +18,7 @@ import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
 import com.luminesway.infinityclinic.ui.PaginationBar
 import com.luminesway.infinityclinic.ui.rememberPagination
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 private val DocumentColumn = 140.dp

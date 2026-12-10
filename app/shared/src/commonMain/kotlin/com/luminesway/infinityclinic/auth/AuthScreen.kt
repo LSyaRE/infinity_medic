@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.PasswordField
 import com.luminesway.infinityclinic.ui.logoPainter
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString

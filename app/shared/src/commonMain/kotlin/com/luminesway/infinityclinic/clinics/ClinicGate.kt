@@ -15,7 +15,7 @@ import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.patients.MainScreen
 import com.luminesway.infinityclinic.ui.logoPainter
-import demo1.app.shared.generated.resources.*
+import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource

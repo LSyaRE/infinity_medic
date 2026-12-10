@@ -15,10 +15,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.AuthScreen
 import com.luminesway.infinityclinic.clinics.SignedInApp
-import demo1.app.shared.generated.resources.Res
-import demo1.app.shared.generated.resources.session_expired
-import demo1.app.shared.generated.resources.account_deleted
-import demo1.app.shared.generated.resources.account_restored
+import com.luminesway.infinityclinic.resources.Res
+import com.luminesway.infinityclinic.resources.session_expired
+import com.luminesway.infinityclinic.resources.account_deleted
+import com.luminesway.infinityclinic.resources.account_restored
 import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
 import com.luminesway.infinityclinic.patients.display
 import kotlin.time.Clock
