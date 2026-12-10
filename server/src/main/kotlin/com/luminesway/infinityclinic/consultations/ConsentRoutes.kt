@@ -7,6 +7,11 @@ import com.luminesway.infinityclinic.Consents
 import com.luminesway.infinityclinic.Consultations
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.UidMatch
+import com.luminesway.infinityclinic.newUid
+import com.luminesway.infinityclinic.requireValidUids
+import com.luminesway.infinityclinic.retryingUidRace
+import com.luminesway.infinityclinic.uidMatch
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logRead
@@ -55,6 +60,10 @@ class ConsentService(private val db: Database) {
 
     sealed interface Outcome {
         data class Created(val consent: Consent) : Outcome
+        /** A08: [Consent.uid] was already stored for this patient by the same author: that record, unchanged. */
+        data class Existing(val consent: Consent) : Outcome
+        /** A08: [Consent.uid] is another patient's or another author's record. */
+        data object UidTaken : Outcome
         data object NoPatient : Outcome
         /** [Consent.consultationId] is not a consultation of this patient. */
         data object NoConsultation : Outcome
@@ -89,6 +98,12 @@ class ConsentService(private val db: Database) {
      */
     fun create(clinicIds: List<Long>, document: String, c: Consent, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
+        when (val m = uidMatch(c.uid, Consents.uid, Consents.id, Consents.clinicId, Consents.document, Consents.authorEmail, clinicId, document, by)) {
+            // A08: sent again (a retry, a double click, a second sync): the stored one, with no new log line (R-22).
+            is UidMatch.Same -> return@transaction Outcome.Existing(consentsOf(clinicId, document).single { it.id == m.id })
+            UidMatch.Taken -> return@transaction Outcome.UidTaken
+            UidMatch.None -> {}
+        }
         Consultations.selectAll()
             .where { (Consultations.id eq c.consultationId) and (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
             .singleOrNull() ?: return@transaction Outcome.NoConsultation
@@ -117,6 +132,7 @@ class ConsentService(private val db: Database) {
             else -> listOf(null, null, null, null)
         }
         val id = Consents.insert {
+            it[Consents.uid] = c.uid ?: newUid()
             it[consultationId] = c.consultationId
             it[Consents.clinicId] = clinicId
             it[Consents.document] = document
@@ -332,6 +348,7 @@ internal fun toConsents(rows: List<ResultRow>): List<Consent> {
             issuer = r.issuer(Consents.issuer, r[Consents.authorEmail]),
             attachedBy = attached[r[Consents.id]]?.get(ConsentAttachments.uploadedBy),
             attachedAt = attached[r[Consents.id]]?.get(ConsentAttachments.uploadedAt),
+            uid = r[Consents.uid],
         )
     }
 }
@@ -362,9 +379,12 @@ fun Route.consentRoutes(service: ConsentService, clinics: ClinicService) {
                 val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
                 if (!clinic.myStaffType.recordsConsents) return@post call.respond(HttpStatusCode.Forbidden)
                 val sent = call.receive<Consent>().cleaned()
+                requireValidUids(sent.uid)
                 val syncedAt = call.syncedCreatedAt(sent.authorEmail)
-                when (val outcome = service.create(visible, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt)) {
+                when (val outcome = retryingUidRace { service.create(visible, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt) }) {
                     is ConsentService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.consent)
+                    is ConsentService.Outcome.Existing -> call.respond(outcome.consent)
+                    ConsentService.Outcome.UidTaken -> call.respond(HttpStatusCode.Conflict, listOf("UID_TAKEN"))
                     ConsentService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
                     ConsentService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
                     is ConsentService.Outcome.Invalid -> call.respond(HttpStatusCode.BadRequest, outcome.errors.map { it.name })
