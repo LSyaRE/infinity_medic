@@ -8,6 +8,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.audit.AccessEntry
+import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.patients.today
 import com.luminesway.infinityclinic.rememberFileSaver
@@ -15,6 +17,7 @@ import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.SettingRow
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -37,6 +40,8 @@ internal fun ClinicDangerZone(
     var exporting by remember { mutableStateOf(false) }
     var terminating by remember { mutableStateOf(false) }
     val save = rememberFileSaver { saved -> if (saved) scope.launch { notify(getString(Res.string.clinic_exported)) } }
+    // C37: the page goes once the final log is saved (or the dialog cancelled), not before.
+    val saveTail = rememberFileSaver { onTerminated() }
     val export: () -> Unit = {
         exporting = true
         scope.launch {
@@ -65,23 +70,34 @@ internal fun ClinicDangerZone(
     if (terminating) {
         TerminateClinicDialog(
             session, clinic, onDismiss = { terminating = false },
-            onTerminated = {
+            onTerminated = { tail ->
                 terminating = false
-                scope.launch { notify(getString(Res.string.clinic_terminated, clinic.name)) }
-                onTerminated()
+                if (tail.isEmpty()) {
+                    scope.launch { notify(getString(Res.string.clinic_terminated, clinic.name)) }
+                    onTerminated()
+                } else {
+                    // C37, C20: the accesses after the export, which the ZIP lacks, in the shape of its bitacora.json.
+                    scope.launch {
+                        notify(getString(Res.string.clinic_terminated, clinic.name) + " " + getString(Res.string.clinic_terminated_log_tail))
+                    }
+                    saveTail(Json.encodeToString(AccessLog(intact = true, entries = tail)).encodeToByteArray(), finalAccessLogFileName(today()))
+                }
             },
             onSessionExpired = onSessionExpired,
         )
     }
 }
 
-/** Asks for the clinic's name before erasing it; a refusal (no fresh export, wrong name) stays here as the field's error. */
+/**
+ * Asks for the clinic's name before erasing it; a refusal (no fresh export, wrong name) stays here as the field's error.
+ * [onTerminated] gets the access-log lines written after the export (C37).
+ */
 @Composable
 private fun TerminateClinicDialog(
     session: AuthResponse,
     clinic: Clinic,
     onDismiss: () -> Unit,
-    onTerminated: () -> Unit,
+    onTerminated: (accessLogTail: List<AccessEntry>) -> Unit,
     onSessionExpired: () -> Unit,
 ) {
     val api = remember { ClinicApi() }
@@ -99,7 +115,7 @@ private fun TerminateClinicDialog(
                 val result = api.terminate(session.token, clinic.id, typed)
                 sending = false
                 when (result) {
-                    is ApiResult.Ok -> onTerminated()
+                    is ApiResult.Ok -> onTerminated(result.value.accessLogTail)
                     ApiResult.Conflict -> error = Res.string.clinic_terminate_not_exported
                     ApiResult.Rejected -> error = Res.string.clinic_terminate_wrong_name
                     ApiResult.SessionExpired -> onSessionExpired()

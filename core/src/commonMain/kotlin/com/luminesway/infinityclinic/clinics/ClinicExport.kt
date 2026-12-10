@@ -29,6 +29,9 @@ data class TerminationReceipt(val clinic: Clinic, val accessLogTail: List<Access
 /** R-33, like R-40: the export's file name carries only the date, nothing that identifies the clinic or its patients. */
 fun exportFileName(date: LocalDate): String = "infinity-clinic-export-$date.zip"
 
+/** C37: the file of [TerminationReceipt.accessLogTail], saved next to the export; like it, only the date. */
+fun finalAccessLogFileName(date: LocalDate): String = "infinity-clinic-bitacora-final-$date.json"
+
 /**
  * R-41 (LOPDP art. 17, portability): body of `GET /clinics/{id}/patients/{document}/export`, one patient's data in the
  * shapes of the clinic export (R-33): the record with its clinical data, every replaced version (R-12) and the

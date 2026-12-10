@@ -231,6 +231,7 @@
     <string name="clinic_terminate_wrong_name">The name doesn’t match.</string>
     <string name="clinic_terminate_failed">The clinic couldn’t be erased. Check the connection and try again.</string>
     <string name="clinic_terminated">“%1$s” and all its data were erased.</string>
+    <string name="clinic_terminated_log_tail">Also save the final access log: the accesses after the export.</string>
     <string name="account_delete">Delete account</string>
     <string name="account_delete_title">Delete your account?</string>
     <string name="account_delete_body">You’ll be signed out. Sign in with %1$s within a year and everything comes back; otherwise your account and profile are erased. Your clinics, branches and patients are not: the law requires keeping medical records.</string>
