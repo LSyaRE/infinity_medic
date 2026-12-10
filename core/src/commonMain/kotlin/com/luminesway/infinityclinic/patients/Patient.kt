@@ -180,6 +180,9 @@ fun cleanName(name: String): String = name.trim().split(Regex("\\s+")).filter { 
  */
 const val SYNC_COPY_HEADER = "X-Sync-Copy"
 
+/** R-22 (A02): the request is a desktop sync listing, logged as one SYNC_PULL per account, patient and day. */
+const val SYNC_PULL_HEADER = "X-Sync-Pull"
+
 enum class PatientError {
     FIRST_SURNAME_REQUIRED, FIRST_NAME_REQUIRED, NAME_TOO_LONG, DOCUMENT_REQUIRED, DOCUMENT_INVALID, DOCUMENT_TAKEN, BIRTH_DATE_REQUIRED, BIRTH_DATE_FUTURE,
     SEX_REQUIRED, EMAIL_INVALID, BLOOD_TYPE_INVALID, BRANCH_REQUIRED, REPRESENTATIVE_REQUIRED, REPRESENTATIVE_DOCUMENT_INVALID,

@@ -304,6 +304,7 @@
     <string name="access_action_member_update">Edited the team member</string>
     <string name="access_action_member_remove">Removed from the team</string>
     <string name="access_action_log_broken">The log was altered before the restore; copy kept</string>
+    <string name="access_action_sync_pull">Synced</string>
     <string name="action_more">More options</string>
     <string name="patient_export">Export patient data</string>
     <string name="patient_delete">Delete patient</string>

@@ -10,10 +10,12 @@ import kotlinx.serialization.Serializable
  * for access to records, but a role or staff type decides who sees them (R-21), so they go in the same chained log.
  * LOG_BROKEN: a restore found the log it replaced already altered; [AccessEntry.document] tells which copy of that
  * database was kept as evidence (`before-restore-<document>.db.enc` on desktop) (R-22).
+ * SYNC_PULL: the desktop sync listed this patient's records (at most one per account, clinic, patient and day, A02);
+ * with an empty document, the whole patient list (F1).
  */
 enum class AccessAction {
     READ, CREATE, UPDATE, DELETE, RESTORE, EXPORT, PRINT, REVEAL_NAME, ERASE_CONTACT, MEMBER_ADD, MEMBER_UPDATE, MEMBER_REMOVE,
-    LOG_BROKEN,
+    LOG_BROKEN, SYNC_PULL,
 }
 
 /**
