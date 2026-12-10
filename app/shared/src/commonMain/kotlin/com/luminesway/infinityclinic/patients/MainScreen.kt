@@ -25,6 +25,7 @@ import com.luminesway.infinityclinic.AppDrawerSheet
 import com.luminesway.infinityclinic.AppNavigationRail
 import com.luminesway.infinityclinic.getPlatform
 import com.luminesway.infinityclinic.serverUp
+import com.luminesway.infinityclinic.clientOutdated
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.EmptyState
 import com.luminesway.infinityclinic.ui.KeyHint
@@ -731,7 +732,11 @@ private fun SharedTransitionScope.ClinicTopBar(
                     Spacer(Modifier.weight(0.01f))
                     SearchIconTrigger(searchOpen, onSearchClick)
                 }
-                if (serverUp == false) {
+                // A06: an outdated app is not offline: the server is there, but refuses it until updated.
+                if (clientOutdated) {
+                    OfflineBadge(Res.string.client_outdated_badge, Res.string.client_outdated, showLabel = wide)
+                    Spacer(Modifier.width(8.dp))
+                } else if (serverUp == false) {
                     OfflineBadge(Res.string.server_offline_badge, Res.string.server_disconnected, showLabel = wide)
                     Spacer(Modifier.width(8.dp))
                 } else if (LocalSync.current?.offline == true) {

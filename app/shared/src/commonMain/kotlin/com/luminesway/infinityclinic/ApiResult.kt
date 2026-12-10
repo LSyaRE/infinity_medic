@@ -26,6 +26,11 @@ internal suspend inline fun <reified T> apiCall(request: () -> HttpResponse): Ap
             HttpStatusCode.Unauthorized -> ApiResult.SessionExpired
             HttpStatusCode.Conflict -> ApiResult.Conflict
             HttpStatusCode.BadRequest, HttpStatusCode.Forbidden -> ApiResult.Rejected
+            // A06: the server needs a newer app. Failed (nothing saved); the app reads [clientOutdated] to say why.
+            HttpStatusCode.UpgradeRequired -> {
+                clientOutdated = true
+                ApiResult.Failed
+            }
             else -> ApiResult.Failed
         }
     } catch (e: Throwable) {

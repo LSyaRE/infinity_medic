@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.sync
 
 import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.clientOutdated
 import com.luminesway.infinityclinic.currentServerUrl
 import com.luminesway.infinityclinic.auth.AuthApi
 import com.luminesway.infinityclinic.auth.AuthResult
@@ -68,6 +69,8 @@ enum class SyncError {
     NETWORK, LOCAL_SESSION, REMOTE_SESSION, WRONG_PASSWORD, REJECTED,
     /** R-23: the remote server is plain http:// outside this computer ([isAllowedServerUrl]); nothing is sent. */
     INSECURE,
+    /** A06, R-12: the server needs a newer app (426); nothing more is sent. */
+    CLIENT_OUTDATED,
 }
 
 /** R-23: stops before anything, password included, goes to a server that isn't [isAllowedServerUrl]. */
@@ -110,7 +113,7 @@ private fun <T> ApiResult<T>.ok(remote: Boolean): T = when (this) {
     is ApiResult.Ok -> value
     ApiResult.SessionExpired -> throw SyncFailure(if (remote) SyncError.REMOTE_SESSION else SyncError.LOCAL_SESSION)
     ApiResult.Rejected -> throw SyncFailure(SyncError.REJECTED)
-    ApiResult.Conflict, ApiResult.Failed -> throw SyncFailure(SyncError.NETWORK)
+    ApiResult.Conflict, ApiResult.Failed -> throw SyncFailure(if (clientOutdated) SyncError.CLIENT_OUTDATED else SyncError.NETWORK)
 }
 
 /** A listing; null if the server refused it (403: staff without clinical access, R-21). */
@@ -132,6 +135,7 @@ suspend fun connectRemote(remoteUrl: String, email: String, password: String): S
         is AuthResult.Success -> result.session.token
         AuthResult.InvalidCredentials, AuthResult.InvalidData, AuthResult.EmailTaken -> throw SyncFailure(SyncError.WRONG_PASSWORD)
         AuthResult.NetworkError -> throw SyncFailure(SyncError.NETWORK)
+        AuthResult.ClientOutdated -> throw SyncFailure(SyncError.CLIENT_OUTDATED)
     }
 }
 

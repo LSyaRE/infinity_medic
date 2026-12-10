@@ -23,7 +23,7 @@ class ApplicationTest {
         application {
             module(testDatabase())
         }
-        assertEquals("""{"service":"$SERVICE_NAME"}""", client.get("/health").bodyAsText())
+        assertEquals("""{"service":"$SERVICE_NAME","version":"$APP_VERSION"}""", client.get("/health").bodyAsText())
     }
 
     @Test

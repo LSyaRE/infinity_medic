@@ -240,6 +240,7 @@ private val SyncError.message: StringResource get() = when (this) {
     SyncError.WRONG_PASSWORD -> Res.string.sync_error_password
     SyncError.REJECTED -> Res.string.sync_error_rejected
     SyncError.INSECURE -> Res.string.sync_error_insecure
+    SyncError.CLIENT_OUTDATED -> Res.string.sync_error_outdated
 }
 
 private val SyncKind.label: StringResource get() = when (this) {

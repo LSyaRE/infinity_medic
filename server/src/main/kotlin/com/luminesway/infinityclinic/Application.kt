@@ -36,8 +36,10 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.days
 
 fun main() {
-    embeddedServer(Netty, port = serverPort(System.getenv("PORT")), host = "0.0.0.0", module = Application::module)
-        .start(wait = true)
+    embeddedServer(Netty, port = serverPort(System.getenv("PORT")), host = "0.0.0.0") {
+        module()
+        requireClientVersion()
+    }.start(wait = true)
 }
 
 /**
@@ -50,10 +52,19 @@ internal fun serverPort(env: String?): Int = env?.trim()?.toIntOrNull() ?: SERVE
  * Starts the server inside another program (the desktop app) on this computer only, with its SQLite file at
  * [dbPath], encrypted with [key] if given (R-23, see [connectDatabase]). Returns false if the port is already taken,
  * e.g. by another open window or `gradlew :server:run`. The database opens first, so a wrong key fails here, loudly.
+ * Apps older than [minClientVersion] get 426 (A06, R-12; tests raise it to play an outdated desktop).
  */
-fun startLocalServer(dbPath: String, port: Int = SERVER_PORT, key: String? = null): Boolean = try {
+fun startLocalServer(
+    dbPath: String,
+    port: Int = SERVER_PORT,
+    key: String? = null,
+    minClientVersion: String = MIN_CLIENT_VERSION,
+): Boolean = try {
     val db = connectDatabase(dbPath, key)
-    embeddedServer(Netty, port = port, host = "127.0.0.1") { module(db) }.start(wait = false)
+    embeddedServer(Netty, port = port, host = "127.0.0.1") {
+        module(db)
+        requireClientVersion(minClientVersion)
+    }.start(wait = false)
     true
 } catch (e: java.net.BindException) {
     false
@@ -72,7 +83,7 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
         }
     }
     installObservability()
-    install(ContentNegotiation) { json() }
+    install(ContentNegotiation) { json(WireJson) }
     // Needed by the web app, served from a different origin. Auth uses bearer tokens, not cookies.
     // ponytail: any origin allowed; restrict to the real web domain before going to production.
     install(CORS) {
@@ -82,6 +93,8 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
         allowMethod(HttpMethod.Delete)
         allowHeader(HttpHeaders.ContentType)
         allowHeader(HttpHeaders.Authorization)
+        // A06: every app call carries it; without this the browser's preflight blocks the whole web app.
+        allowHeader(CLIENT_VERSION_HEADER)
     }
     install(Authentication) { installBearer(authService) }
     routing {
@@ -89,7 +102,7 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
             call.respondText(sayHello("Ktor"))
         }
         get("/health") {
-            call.respond(HealthResponse(SERVICE_NAME))
+            call.respond(HealthResponse(SERVICE_NAME, APP_VERSION))
         }
         authRoutes(authService)
         clinicRoutes(ClinicService(db), PatientService(db), MemberService(db), ConsultationService(db))
