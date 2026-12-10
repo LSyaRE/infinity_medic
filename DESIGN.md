@@ -60,11 +60,16 @@ state title → `bodyMedium` supporting text.
   `WithTooltip` / `KeyHint` / `ShortcutsDialog` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard),
   `logoPainter` (`ui/Logo.kt`: the mark for the window and the header),
   `ChoiceField` (read-only outlined field opening a menu of a few fixed options: branch, province, professional, day),
-  `AppointmentRow` (time, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; agenda, a patient's «Citas», dashboard). Use these instead of
+  `AppointmentRow` (time, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; agenda, a patient's «Citas», dashboard),
+  `StatTile` (one headline figure: `labelLarge` label, `headlineMedium` value, optional one-line hint, outlined card; «—» for no data, never 0; the dashboard's counts). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of
-  guidance. No dead sentences. Inicio shows "Aún no has seleccionado un paciente" until a patient is picked;
+  guidance. No dead sentences. Inicio shows the dashboard (F10) until a patient is picked;
   the Patients screen shows `EmptyPatients` ("Aún no hay pacientes") when the list is empty.
+- **Charts (F10, `dashboard/DailyBars.kt`):** drawn with Compose `Canvas`, no chart library. Colors only from
+  `MaterialTheme.colorScheme`: `primary` completed, `secondary` pending, `error` only for no-shows, `outlineVariant`
+  for the grid. Stacked bars with a 2dp surface gap between segments and a 4dp rounded top; a legend above; one
+  `contentDescription` summing up the range; the same numbers in a table, always visible, below the chart.
 - **Search palette (documentation-style):** the header shows an input-like trigger ("Buscar paciente…" + the shortcut:
   `⌘K` on Apple keyboards, `Ctrl K` elsewhere, no hint on phones/tablets; an icon button below 600dp). It opens a full-window overlay: 50% black backdrop over everything, panel max 640dp
   near the top, options below. When nothing matches, the highlighted option is "Agregar nuevo paciente «…»".
