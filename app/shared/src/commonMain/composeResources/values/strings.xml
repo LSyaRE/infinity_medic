@@ -746,4 +746,18 @@
     <string name="consent_error_too_long">Algún texto es demasiado largo</string>
     <string name="consent_error_witness">Si el paciente se niega a firmar, firma un testigo: escribe su nombre y cédula</string>
     <string name="consent_error_representative">El paciente necesita un representante legal en su ficha (menor o incapaz) antes de firmar.</string>
+    <!-- F4, R-24: second factor -->
+    <string name="mfa_code">Código de 6 dígitos</string>
+    <string name="mfa_code_or_recovery">Código de la app o de recuperación</string>
+    <string name="auth_mfa_title">Verificación en dos pasos</string>
+    <string name="auth_mfa_body">Escribe el código de 6 dígitos que muestra tu app autenticadora.</string>
+    <string name="auth_mfa_body_recovery">Escribe uno de tus códigos de recuperación. Cada uno sirve una sola vez.</string>
+    <string name="auth_mfa_verify">Verificar</string>
+    <string name="auth_mfa_use_recovery">Usar un código de recuperación</string>
+    <string name="auth_mfa_use_app">Usar el código de la app</string>
+    <string name="auth_mfa_wrong">Ese código no es válido. Revisa que sea el actual e inténtalo otra vez.</string>
+    <string name="auth_mfa_expired">Pasó demasiado tiempo o hubo demasiados intentos. Vuelve a escribir tu contraseña.</string>
+    <string name="sync_error_mfa_code">Tu cuenta en el servidor tiene verificación en dos pasos: escribe el código de tu app autenticadora.</string>
+    <string name="sync_error_mfa_wrong">Ese código no es válido. Escribe el actual o un código de recuperación.</string>
+    <string name="sync_error_mfa_setup">Una de tus clínicas en el servidor pide verificación en dos pasos. Actívala desde la web o el móvil y vuelve a sincronizar; no se envió nada.</string>
 </resources>

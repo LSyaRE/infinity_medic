@@ -265,7 +265,8 @@ fun Route.mfaRoutes(mfa: MfaService, throttle: LoginThrottle) {
             post("/disable") {
                 val email = call.principal<UserIdPrincipal>()!!.name
                 val body = call.receive<MfaConfirmation>()
-                if (mfa.disable(email, body.password, body.code)) call.respond(HttpStatusCode.NoContent)
+                // The account, like /auth/password and /auth/delete-account (the app's apiCall reads a body, not 204).
+                if (mfa.disable(email, body.password, body.code)) call.respond(UserResponse(email, mfaEnabled = false))
                 else call.respond(HttpStatusCode.Forbidden)
             }
             post("/recovery-codes") {

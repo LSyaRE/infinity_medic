@@ -46,7 +46,7 @@ class MfaEnrollmentTest {
         application { module(testDatabase()) }
         val (ana, secret) = signUpWithMfa("ana@clinica.com")
         assertEquals(HttpStatusCode.Forbidden, ana.postJson("/auth/mfa/disable", MfaConfirmation("mala", currentCode(secret, 1))).status)
-        assertEquals(HttpStatusCode.NoContent, ana.postJson("/auth/mfa/disable", MfaConfirmation(TEST_PASSWORD, currentCode(secret, 1))).status)
+        assertEquals(HttpStatusCode.OK, ana.postJson("/auth/mfa/disable", MfaConfirmation(TEST_PASSWORD, currentCode(secret, 1))).status)
         assertFalse(ana.get("/auth/me").body<UserResponse>().mfaEnabled)
     }
 
