@@ -181,6 +181,9 @@
     <string name="clinic_branch_typology">Tipología</string>
     <string name="clinic_branch_rues">Unicódigo RUES</string>
     <string name="clinic_branch_permit">Vence el permiso ACESS</string>
+    <string name="branch_all">Todas las sucursales</string>
+    <string name="clinic_regulatory">Datos regulatorios</string>
+    <string name="clinic_regulatory_hint">Tipología, Unicódigo RUES y vigencia del permiso ACESS</string>
     <string name="clinic_branch_permit_expiring">El permiso ACESS vence el %1$s</string>
     <string name="clinic_branch_permit_expired">El permiso ACESS venció el %1$s</string>
     <string name="clinic_permit_notice">Renueva el permiso ACESS de %1$s: vence el %2$s.</string>

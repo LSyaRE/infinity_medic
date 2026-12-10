@@ -2,6 +2,8 @@ package com.luminesway.infinityclinic.clinics
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -14,6 +16,8 @@ import com.luminesway.infinityclinic.audit.MemberChange
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.LoadingButton
+import com.luminesway.infinityclinic.ui.SectionHeader
+import com.luminesway.infinityclinic.ui.SettingRow
 import kotlinx.coroutines.launch
 import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -52,16 +56,16 @@ private fun MemberChange.describe(): String = listOfNotNull(
 ).joinToString(" · ")
 
 /**
- * The clinic's access log (R-22) for its administrator, at the end of "Equipo": who opened or changed which
- * patient or team member, and when. Loaded only when asked for, and warns when the server found the log altered.
+ * The clinic's access log (R-22) for its administrator, a page of "Equipo" ([AccessLogEntry] opens it): who opened or
+ * changed which patient or team member, and when. Loaded when the page opens, and warns when the server found the
+ * log altered.
  * F6: the server sends it in pages; "Load more" at the end adds the next, older one while there is one. The warning
  * comes from the first page, which the server verifies for the whole clinic.
  */
 @Composable
-internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionExpired: () -> Unit) {
+internal fun AccessLogPage(session: AuthResponse, clinic: Clinic, onBack: () -> Unit, onSessionExpired: () -> Unit) {
     val api = remember { ClinicApi() }
     val scope = rememberCoroutineScope()
-    var open by remember(clinic.id) { mutableStateOf(false) }
     var log by remember(clinic.id) { mutableStateOf<AccessLog?>(null) }
     var failed by remember(clinic.id) { mutableStateOf(false) }
     var loadingMore by remember(clinic.id) { mutableStateOf(false) }
@@ -77,8 +81,7 @@ internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionEx
         }
         loadingMore = false
     }
-    LaunchedEffect(clinic.id, open, reload) {
-        if (!open) return@LaunchedEffect
+    LaunchedEffect(clinic.id, reload) {
         failed = false
         when (val result = api.accessLog(session.token, clinic.id)) {
             is ApiResult.Ok -> log = result.value
@@ -87,18 +90,16 @@ internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionEx
         }
     }
     val colors = MaterialTheme.colorScheme
-    Column {
-        Text(stringResource(Res.string.access_log_title), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 96.dp)) {
+        SectionHeader(stringResource(Res.string.access_log_title), onBack, Modifier.offset(x = (-12).dp))
         Text(stringResource(Res.string.access_log_intro), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
         val current = log
         when {
-            !open -> OutlinedButton(onClick = { open = true }) { Text(stringResource(Res.string.access_log_show)) }
             failed -> Column {
                 Text(stringResource(Res.string.access_log_failed), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
             }
             current == null -> CircularProgressIndicator()
             else -> Column {
@@ -145,5 +146,15 @@ internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionEx
                 }
             }
         }
+    }
+}
+
+/**
+ * R-22: the line in "Equipo" that opens the access log ([AccessLogPage]), for the clinic's administrator only.
+ */
+@Composable
+internal fun AccessLogEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    SettingRow(Res.string.access_log_title, Res.string.access_log_intro, modifier) {
+        OutlinedButton(onClick = onOpen) { Text(stringResource(Res.string.access_log_show)) }
     }
 }

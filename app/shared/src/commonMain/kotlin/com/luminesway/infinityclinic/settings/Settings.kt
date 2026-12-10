@@ -63,6 +63,10 @@ class AppSettings(private val store: SettingsStore) {
     fun updateCustomColor(color: Color) { customColor = color; store.set(CUSTOM_COLOR, color.toHex()) }
     fun updateCustomDark(dark: Boolean) { customDark = dark; store.set(CUSTOM_DARK, dark.toString()) }
 
+    /** The branch picked in the header for clinic [clinicId] on this device; null when none is («Todas las sucursales»). */
+    fun branchFor(clinicId: Long): Long? = store.get("$BRANCH$clinicId")?.toLongOrNull()
+    fun updateBranch(clinicId: Long, branchId: Long?) = store.set("$BRANCH$clinicId", branchId?.toString())
+
     companion object {
         val LANGUAGES = listOf("es", "en")
         private const val LANGUAGE = "language"
@@ -70,6 +74,7 @@ class AppSettings(private val store: SettingsStore) {
         private const val CUSTOM_COLOR = "customColor"
         private const val CUSTOM_DARK = "customDark"
         private const val SERVER_URL = "serverUrl"
+        private const val BRANCH = "branch."
     }
 }
 

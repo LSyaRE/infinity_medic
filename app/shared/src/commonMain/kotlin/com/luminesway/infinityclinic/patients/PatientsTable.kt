@@ -26,7 +26,7 @@ private val AgeColumn = 64.dp
 private val MenuColumn = 48.dp
 
 // ponytail: fixed page size; add a rows-per-page selector if users ask for one.
-const val PATIENTS_PAGE_SIZE = 5
+const val PATIENTS_PAGE_SIZE = 20
 
 
 /**

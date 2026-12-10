@@ -25,7 +25,7 @@ import org.jetbrains.compose.resources.stringResource
  * Books an appointment (F8), or with [rescheduling] moves that one to another slot of the same professional and
  * branch. Fields in order: patient → professional → branch → day → free slot → note for reception (R-21: never
  * clinical). Opened from the patient's file, the patient comes filled in; from a free slot of the agenda, everything
- * but the patient. Only professionals and branches the account may book are offered ([seesAppointment], R-21). If the
+ * but the patient; a branch in [initial] is kept for any professional who works there. Only professionals and branches the account may book are offered ([seesAppointment], R-21). If the
  * slot was just taken (409), the slots reload and it says so.
  *
  * @param patients whom to pick from; unused when [initial] already names the patient.
@@ -121,7 +121,12 @@ fun BookingDialog(
                 if (rescheduling == null) {
                     ChoiceField(
                         professionals.firstOrNull { it.email == draft.professional }, professionals, { it.displayName },
-                        { pro -> draft = draft.copy(professional = pro.email, branchId = branchesOf(pro).singleOrNull()?.id, slot = null) },
+                        { pro ->
+                            // Their only branch, else the one the agenda was opened on (the header's), else asked.
+                            val options = branchesOf(pro)
+                            val branch = options.singleOrNull()?.id ?: initial.branchId?.takeIf { id -> options.any { it.id == id } }
+                            draft = draft.copy(professional = pro.email, branchId = branch, slot = null)
+                        },
                         Res.string.agenda_professional,
                     )
                     val pro = professionals.firstOrNull { it.email == draft.professional }

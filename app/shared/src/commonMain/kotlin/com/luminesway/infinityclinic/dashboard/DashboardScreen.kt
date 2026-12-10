@@ -59,6 +59,8 @@ internal fun dashboardSections(clinic: Clinic, today: LocalDate): List<Dashboard
  *
  * @param me the signed-in account's e-mail: their own appointments make up «Mi día».
  * @param onOpenAppointment runs when an appointment of today is pressed; the caller opens the agenda.
+ * @param branchId the branch picked in the header: today's list shows only its appointments; null shows all. The
+ *   activity report stays clinic-wide (its server route has no branch filter) and the permits stay all (R-50).
  */
 @Composable
 fun DashboardScreen(
@@ -69,6 +71,7 @@ fun DashboardScreen(
     onSessionExpired: () -> Unit,
     onOpenAppointment: (Appointment) -> Unit,
     modifier: Modifier = Modifier,
+    branchId: Long? = null,
 ) {
     val today = clinic.nowIn(null).date
     var metricsRefused by remember(clinic.id) { mutableStateOf(false) }
@@ -79,7 +82,7 @@ fun DashboardScreen(
                 EmptyState(Res.drawable.ic_dashboard, Res.string.dashboard_nothing_title, Res.string.dashboard_nothing_body)
             }
         }
-        if (DashboardSection.MY_DAY in sections) MyDay(token, clinic, me, today, onSessionExpired, onOpenAppointment)
+        if (DashboardSection.MY_DAY in sections) MyDay(token, clinic, me, today, branchId, onSessionExpired, onOpenAppointment)
         if (DashboardSection.PERMITS in sections) Permits(clinic, today)
         if (DashboardSection.METRICS in sections) Metrics(token, clinic, today, snackbar, onSessionExpired, onRefused = { metricsRefused = true })
     }
@@ -93,7 +96,7 @@ private fun SectionCard(content: @Composable ColumnScope.() -> Unit) =
     OutlinedCard(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { Column(content = content) }
 
 @Composable
-private fun MyDay(token: String, clinic: Clinic, me: String, today: LocalDate, onSessionExpired: () -> Unit, onOpen: (Appointment) -> Unit) {
+private fun MyDay(token: String, clinic: Clinic, me: String, today: LocalDate, branchId: Long?, onSessionExpired: () -> Unit, onOpen: (Appointment) -> Unit) {
     val api = remember { AgendaApi() }
     var list by remember(clinic.id) { mutableStateOf<List<Appointment>?>(null) }
     var failed by remember(clinic.id) { mutableStateOf(false) }
@@ -109,7 +112,7 @@ private fun MyDay(token: String, clinic: Clinic, me: String, today: LocalDate, o
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle(if (own) Res.string.dashboard_my_day else Res.string.dashboard_branch_day)
         SectionCard {
-            val items = list
+            val items = list?.filter { branchId == null || it.branchId == branchId }
             when {
                 failed -> Text(stringResource(Res.string.dashboard_today_error), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 items == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }

@@ -180,6 +180,9 @@
     <string name="clinic_branch_typology">Typology</string>
     <string name="clinic_branch_rues">RUES Unicódigo</string>
     <string name="clinic_branch_permit">ACESS permit expires</string>
+    <string name="branch_all">All branches</string>
+    <string name="clinic_regulatory">Regulatory data</string>
+    <string name="clinic_regulatory_hint">Typology, RUES Unicódigo and ACESS permit validity</string>
     <string name="clinic_branch_permit_expiring">ACESS permit expires on %1$s</string>
     <string name="clinic_branch_permit_expired">ACESS permit expired on %1$s</string>
     <string name="clinic_permit_notice">Renew the ACESS permit of %1$s: it expires on %2$s.</string>

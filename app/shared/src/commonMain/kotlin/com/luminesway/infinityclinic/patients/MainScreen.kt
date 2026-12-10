@@ -54,7 +54,10 @@ import com.luminesway.infinityclinic.consultations.IssuerGap
 import com.luminesway.infinityclinic.consultations.issuerGaps
 import com.luminesway.infinityclinic.consultations.prescribes
 import com.luminesway.infinityclinic.destinationsFor
+import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.activeBranch
+import com.luminesway.infinityclinic.settings.LocalAppSettings
 import com.luminesway.infinityclinic.clinics.ClinicApi
 import com.luminesway.infinityclinic.clinics.ClinicDangerZone
 import com.luminesway.infinityclinic.clinics.ClinicEditor
@@ -124,8 +127,18 @@ fun MainScreen(
     var clinicDirty by remember { mutableStateOf(false) }
     var pendingLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
     var clinicSaveRequests by remember { mutableStateOf(0) }
-    // ponytail: remembered only while the app is open; persist in settings if users ask for a fixed branch per device.
+    // With «Todas las sucursales», the branch the last new patient was registered in, while the app is open.
     var lastBranchId by remember(clinic.id) { mutableStateOf<Long?>(null) }
+    // The branch the header names, remembered per clinic on this device; null = every branch (the administrator's).
+    val settings = LocalAppSettings.current
+    var storedBranch by remember(clinic.id) { mutableStateOf(settings.branchFor(clinic.id)) }
+    val activeBranch = clinic.activeBranch(storedBranch)
+    // A stored branch that no longer exists is dropped: the device goes back to «Todas».
+    LaunchedEffect(clinic.id, activeBranch, storedBranch) {
+        if (clinic.isAdmin && storedBranch != null && activeBranch == null) { storedBranch = null; settings.updateBranch(clinic.id, null) }
+    }
+    // Agenda and today's list follow the branch the administrator picked; heads and workers are already scoped by the server.
+    val branchFilter = activeBranch?.id?.takeIf { clinic.isAdmin }
     var patients by remember { mutableStateOf(emptyList<PatientSummary>()) }
     var loading by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -210,6 +223,24 @@ fun MainScreen(
                 withDismissAction = true,
             )
             if (result == SnackbarResult.ActionPerformed) onClinicSelected(previous)
+        }
+    }
+
+    // Like switching clinic, with a way back; Ctrl/⌘+1–9 stays for clinics.
+    fun switchBranch(picked: Branch?) {
+        val previous = storedBranch
+        if (picked?.id == previous) return
+        val clinicId = clinic.id
+        fun set(id: Long?) { storedBranch = id; settings.updateBranch(clinicId, id) }
+        set(picked?.id)
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
+                getString(Res.string.clinic_switched, picked?.name ?: getString(Res.string.branch_all)),
+                actionLabel = getString(Res.string.action_undo),
+                withDismissAction = true,
+            )
+            if (result == SnackbarResult.ActionPerformed) set(previous)
         }
     }
 
@@ -472,6 +503,10 @@ fun MainScreen(
                 Column {
                     ClinicTopBar(
                         wide, showMenu = !rail, searchOpen, session, profile ?: Profile(email = session.email), clinic, clinics,
+                        branch = activeBranch,
+                        branchLabel = activeBranch?.name ?: if (clinic.isAdmin && clinic.branches.size > 1) stringResource(Res.string.branch_all) else null,
+                        // Only the administrator works across branches; with one branch there is nothing to pick.
+                        onBranchSelected = if (clinic.isAdmin && clinic.branches.size > 1) ::switchBranch else null,
                         onClinicSelected = ::switchTo,
                         onNewClinic = { openClinicEditor(Clinic(name = "", uid = newUid())) },
                         onManageClinics = { goTo(Destination.CLINICS) },
@@ -609,11 +644,13 @@ fun MainScreen(
                     DashboardScreen(
                         session.token, clinic, session.email, snackbar, onSessionExpired = ::sessionExpired,
                         onOpenAppointment = { goTo(Destination.AGENDA) }, // the agenda opens on today, the day shown
+                        branchId = branchFilter,
                     )
                 } else if (patient == null && destination == Destination.AGENDA) {
                     AgendaScreen(
                         session.token, clinic, session.email, patients, snackbar, bookRequests,
                         onSessionExpired = ::sessionExpired, onOpenConsultation = ::openConsultation,
+                        branchId = branchFilter,
                     )
                 } else if (patient == null && destination == Destination.PATIENTS) {
                     when {
@@ -769,8 +806,8 @@ fun MainScreen(
             NewPatientDialog(
                 branches = branches,
                 showClinical = clinic.myStaffType.seesClinical,
-                // The branch used last in this clinic, or the only one: usually the desk the user sits at.
-                initialBranchId = lastBranchId?.takeIf { id -> branches.any { it.id == id } }
+                // The header's branch; with «Todas», the one used last in this clinic, or the only one.
+                initialBranchId = (activeBranch?.id ?: lastBranchId)?.takeIf { id -> branches.any { it.id == id } }
                     ?: branches.singleOrNull()?.id,
                 initialName = prefill,
                 existingDocuments = patients.mapTo(HashSet()) { it.document },
@@ -829,6 +866,9 @@ private fun SharedTransitionScope.ClinicTopBar(
     profile: Profile,
     clinic: Clinic,
     clinics: List<Clinic>,
+    branch: Branch?,
+    branchLabel: String?,
+    onBranchSelected: ((Branch?) -> Unit)?,
     onClinicSelected: (Clinic) -> Unit,
     onNewClinic: () -> Unit,
     onManageClinics: () -> Unit,
@@ -856,6 +896,7 @@ private fun SharedTransitionScope.ClinicTopBar(
                 ClinicSwitcher(
                     clinic, clinics, onClinicSelected, onNewClinic, onManageClinics,
                     Modifier.weight(1f, fill = false).offset(x = if (showMenu) (-16).dp else (-8).dp),
+                    branch = branch, branchLabel = branchLabel, onSelectBranch = onBranchSelected,
                     logoMaxWidth = if (wide) 112.dp else 96.dp,
                     compact = !wide,
                 )

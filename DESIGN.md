@@ -309,7 +309,7 @@ screen follows:
   `WithTooltip` / `KeyHint` / `ShortcutsDialog` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard),
   `logoPainter` (`ui/Logo.kt`: the mark for the window and the header),
   `ChoiceField` (read-only outlined field opening a menu of a few fixed options: branch, province, professional, day),
-  `AppointmentRow` (time, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; agenda, a patient's «Citas», dashboard),
+  `AppointmentRow` (time, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; narrower than 600dp in two lines: time · chip · ⋮, then patient and professional · note; agenda, a patient's «Citas», dashboard),
   `StatTile` (one headline figure: `labelLarge` label, `headlineMedium` value, optional one-line hint, outlined card; «—» for no data, never 0; the dashboard's counts). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of
@@ -339,8 +339,8 @@ screen follows:
   click closes it. `MainScreen` is the shell (header, search, menu); only the body changes per destination.
 - **Patients table:** outlined container, header row in `labelMedium`, rows with initials avatar, divider between
   rows, whole row clickable (opens the patient overview; ✕ returns to the table). ≥560dp: Nombre | Documento | Edad;
-  narrower, the document moves under the name. Footer: "Mostrando 1–5 de 12 registros" on the left, "Página [n] de 3"
-  plus previous/next icon buttons on the right (disabled at the ends); 5 rows per page. The page number is an
+  narrower, the document moves under the name. Footer: "Mostrando 1–20 de 45 registros" on the left, "Página [n] de 3"
+  plus previous/next icon buttons on the right (disabled at the ends); 20 rows per page. The page number is an
   editable field: Enter or leaving it jumps there; a page beyond the last goes to the last.
 - **Consultations (`consultations/ConsultationsScreen.kt`):** "Historia clínica" in the overview opens a screen of
   the same name (health chain only, R-21), newest consultation first. One card per current consultation (reason,
@@ -388,7 +388,9 @@ screen follows:
   **Identidad** (logo picker, name*; its hint is the legend "Los campos con * son obligatorios."), **Contacto** (RUC |
   Teléfono, then Correo; optional; the RUC takes 13 digits, phones only digits, spaces and + - ( ), filtered as typed),
   **Sucursales** (one outlined 16dp block per branch, no title row: name* | phone, address* (teal location icon
-  inside the field) | city; ✕ inside the name field, only on unsaved branches; "Agregar sucursal" is a full-width outlined button with 12dp corners,
+  inside the field), city | province*; then a «Datos regulatorios» row (chevron, label, one-line hint) folding
+  tipología, Unicódigo RUES | vigencia del permiso ACESS (R-50): it opens by itself when one of them has an error, and
+  an expiring permit puts its warning in `error` on the folded row; ✕ inside the name field, only on unsaved branches; "Agregar sucursal" is a full-width outlined button with 12dp corners,
   not a pill, and focuses the new name), **Pacientes** (the sharing switch; the whole row toggles it). Two columns from 560dp, stacked below.
   Supporting lines are always reserved so fields don't jump. Errors appear on the first save attempt (a branch with
   an error gets a red outline) and the form scrolls to the first one. New/edit clinic is a **page** of Clínicas
@@ -405,6 +407,8 @@ screen follows:
   that people without an account get access on sign-up; "Agregar"), then each branch's people under a teal location
   icon and its name, in one outlined list: initial, e-mail, "role · Tú / Aún no tiene cuenta", "Quitar" where the
   account may (confirm, then a snackbar with Deshacer). No branches → an empty state pointing to "Editar clínica".
+  For the administrator, a «Bitácora de accesos» line (`SettingRow` + outlined "Ver bitácora") at the end opens the
+  access log (R-22) as a sub-page of Equipo: `SectionHeader` with ‹ back, its intro, the entries and "Cargar más".
   In Clínicas, someone else's clinic shows "Trabajador en Centro" in `primary` under its name and its ⋮ has only "Usar esta clínica".
 - **Eliminar cuenta:** last row of Mi perfil → Cuenta, outlined in `error`. Its dialog says the data is kept a
   year and then erased, and asks for the password; the login screen then shows the date the data will be erased.
@@ -416,11 +420,16 @@ screen follows:
   clinics, the app opens on the first one. The header and the drawer title show the **active clinic's logo and
   name** instead of Infinity Clinic (no logo → its initials on a `primary` rounded square). Logos are bound by height:
   wide ones keep their proportions (header: 28dp tall, up to 112dp wide, 64dp on phones), square ones get a frame.
-  In the header, logo + name + chevron is the **clinic switcher**: a menu with every clinic (✓ on the active one),
-  "Nueva clínica" and "Administrar clínicas" — same menu with a single clinic. The name gives way before the search
-  and shows whole in a tooltip when cut. Below 600dp a wide logo stands alone (no name beside it; name in the tooltip). The window/tab title reads "<Clínica> — Infinity Clinic".
+  In the header, logo + "Clínica · Sucursal" (the branch muted) + chevron is the **clinic switcher**: a menu with every clinic (✓ on the active one),
+  "Nueva clínica" and "Administrar clínicas" — same menu with a single clinic. For the administrator of a clinic with
+  several branches, the active clinic lists "Todas las sucursales" and its branches under it (location icon, ✓ on the
+  active one); heads and workers see their branch in the label only. The active branch is remembered per clinic on
+  the device (the administrator starts on «Todas», a branch that no longer exists goes back to it): Agenda and the
+  dashboard's day list show only its appointments, and a new patient or booking starts in it (still changeable);
+  with «Todas» they ask. The text gives way before the search, the branch first, and shows whole in a tooltip when
+  cut. Below 600dp a wide logo stands alone (no name beside it; name and branch in the tooltip). The window/tab title reads "<Clínica> — Infinity Clinic".
 - **Header, the rest:** from 1200dp a **navigation rail** (Inicio, Pacientes, Clínicas; Configuración at the bottom; 96dp wide)
-  replaces the ☰ button. Switching clinic (switcher, list or `Ctrl/⌘+1–9`; `Alt/⌥` on the web, where browsers keep Ctrl+N and Ctrl+1–9) shows "Ahora trabajas en «X»" with
+  replaces the ☰ button. Switching clinic (switcher, list or `Ctrl/⌘+1–9`; `Alt/⌥` on the web, where browsers keep Ctrl+N and Ctrl+1–9) or branch (switcher only) shows "Ahora trabajas en «X»" with
   **Deshacer**. A red "Sin conexión" pill sits left of the avatar while the server is unreachable. Icon-only
   controls have tooltips; header and navigation controls draw a 2dp `primary` **focus ring** only after Tab/arrow keys, never after a click
   (`ui/Hints.kt: focusRing`). `?` / `F1` or "Atajos de teclado" in the account menu list every shortcut.

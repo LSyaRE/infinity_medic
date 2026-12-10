@@ -37,7 +37,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -129,9 +133,22 @@ private fun rememberLogo(clinic: Clinic): ImageBitmap? =
 private const val WIDE_LOGO = 1.25f
 
 /**
- * The header's identity and main control: the active clinic's logo and name; a click opens the list of clinics to
- * switch in one step, plus "Nueva clínica" and "Administrar clínicas". Opens the same way with a single clinic.
- * The name shrinks before anything else in the header does; when cut, hovering shows it whole (desktop/web).
+ * The branch [this] account works in on this device, from the branch id stored for the clinic ([stored]); null means
+ * every branch («Todas las sucursales»). Only the administrator works across branches and picks one, so a stored id
+ * that no longer exists falls back to «Todas»; heads and workers are always in [Clinic.myBranchId].
+ */
+fun Clinic.activeBranch(stored: Long?): Branch? = branches.firstOrNull { it.id == if (isAdmin) stored else myBranchId }
+
+/**
+ * The header's identity and main control: the active clinic's logo and name, then «· branch» in a muted tone; a click
+ * opens the list of clinics to switch in one step, plus "Nueva clínica" and "Administrar clínicas". Opens the same way
+ * with a single clinic. The branch is cut first, then the clinic's name, before anything else in the header shrinks;
+ * when cut, hovering shows it whole (desktop/web).
+ *
+ * @param branch the branch shown after the name: the active one, or null for every branch or none.
+ * @param branchLabel what follows the name: [branch]'s name, «Todas las sucursales», or null for nothing.
+ * @param onSelectBranch null for accounts tied to one branch; otherwise the menu lists the active clinic's branches
+ *   and «Todas las sucursales» (null) under it, and this runs with the one picked.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,6 +159,9 @@ fun ClinicSwitcher(
     onNew: () -> Unit,
     onManage: () -> Unit,
     modifier: Modifier = Modifier,
+    branch: Branch? = null,
+    branchLabel: String? = branch?.name,
+    onSelectBranch: ((Branch?) -> Unit)? = null,
     logoMaxWidth: Dp = 112.dp,
     compact: Boolean = false,
 ) {
@@ -149,12 +169,14 @@ fun ClinicSwitcher(
     // to a few letters next to it. The full name stays in the tooltip, the menu and the accessibility label.
     val logoOnly = compact && rememberLogo(active)?.let { it.width.toFloat() / it.height >= WIDE_LOGO } == true
     var open by remember { mutableStateOf(false) }
-    var truncated by remember(active.name) { mutableStateOf(false) }
-    val label = stringResource(Res.string.clinic_switch_label, active.name)
+    val fullName = listOfNotNull(active.name, branchLabel).joinToString(" · ")
+    var truncated by remember(fullName) { mutableStateOf(false) }
+    val label = stringResource(Res.string.clinic_switch_label, fullName)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box(modifier) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-            tooltip = { if (truncated || logoOnly) PlainTooltip { Text(active.name) } },
+            tooltip = { if (truncated || logoOnly) PlainTooltip { Text(fullName) } },
             state = rememberTooltipState(),
             enableUserInput = truncated || logoOnly,
         ) {
@@ -168,8 +190,12 @@ fun ClinicSwitcher(
                 ClinicLogo(active, 28.dp, maxWidth = logoMaxWidth)
                 if (!logoOnly) {
                     Spacer(Modifier.width(10.dp))
+                    // One text, so the ellipsis eats the branch first and the clinic's name only once it is gone.
                     Text(
-                        active.name,
+                        buildAnnotatedString {
+                            append(active.name)
+                            if (branchLabel != null) withStyle(SpanStyle(color = muted)) { append(" · $branchLabel") }
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -180,11 +206,14 @@ fun ClinicSwitcher(
                 Spacer(Modifier.width(4.dp))
                 Icon(
                     painterResource(Res.drawable.ic_expand_more), contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp),
+                    tint = muted, modifier = Modifier.size(20.dp),
                 )
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.widthIn(min = 280.dp, max = 360.dp)) {
+            val check: @Composable () -> Unit = {
+                Icon(painterResource(Res.drawable.ic_check), stringResource(Res.string.clinic_active), tint = MaterialTheme.colorScheme.primary)
+            }
             clinics.forEachIndexed { index, clinic ->
                 val isActive = clinic.id == active.id
                 val hint = if (index < 9) appShortcutHint("${index + 1}") else null
@@ -194,16 +223,24 @@ fun ClinicSwitcher(
                     leadingIcon = {
                         Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) { ClinicLogo(clinic, 24.dp, maxWidth = 56.dp) }
                     },
-                    trailingIcon = if (isActive) {
-                        {
-                            Icon(
-                                painterResource(Res.drawable.ic_check), stringResource(Res.string.clinic_active),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    } else hint?.let { { KeyHint(it) } },
+                    trailingIcon = if (isActive) check else hint?.let { { KeyHint(it) } },
                     onClick = { open = false; if (!isActive) onSelect(clinic) },
                 )
+                // The active clinic's branches, for whoever works across them (the administrator).
+                if (isActive && onSelectBranch != null) {
+                    (listOf<Branch?>(null) + active.branches).forEach { b ->
+                        DropdownMenuItem(
+                            text = { Text(b?.name ?: stringResource(Res.string.branch_all), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = {
+                                Box(Modifier.width(56.dp), contentAlignment = Alignment.CenterEnd) {
+                                    Icon(painterResource(Res.drawable.ic_location), contentDescription = null, tint = muted, modifier = Modifier.size(20.dp))
+                                }
+                            },
+                            trailingIcon = if (b?.id == branch?.id) check else null,
+                            onClick = { open = false; if (b?.id != branch?.id) onSelectBranch(b) },
+                        )
+                    }
+                }
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             DropdownMenuItem(
@@ -217,6 +254,15 @@ fun ClinicSwitcher(
                 onClick = { open = false; onManage() },
             )
         }
+    }
+}
+
+@Preview
+@Composable
+private fun ClinicSwitcherPreview() {
+    val clinic = Clinic(1, "Centro Médico Norte", branches = listOf(Branch(1, "Matriz"), Branch(2, "Cumbayá")))
+    MaterialTheme {
+        ClinicSwitcher(clinic, listOf(clinic), {}, {}, {}, Modifier.width(320.dp), branch = clinic.branches[0], onSelectBranch = {})
     }
 }
 
@@ -466,6 +512,8 @@ fun ClinicForm(
                             MAX_ADDRESS,
                         ),
                         provinceError = shown(ClinicError.BRANCH_PROVINCE_REQUIRED.takeIf { it in own }),
+                        // The only one of the folded fields that can fail: a RUES code past the length cap.
+                        regulatoryError = shown(ClinicError.BRANCH_FIELD_TOO_LONG.takeIf { branch.ruesCode.orEmpty().trim().length > MAX_CONTACT }),
                         onChange = { edited -> branches = branches.mapIndexed { i, b -> if (i == index) edited else b } },
                         onRemove = if (branch.id == 0L) ({ branches = branches.filterIndexed { i, _ -> i != index } }) else null,
                         nameModifier = if (index == branches.lastIndex) Modifier.focusRequester(newBranchFocus) else Modifier,
@@ -538,7 +586,8 @@ fun ClinicForm(
 }
 
 /**
- * One branch inside the form: an outlined block with name | phone and address | city. The ✕ to remove it sits in the
+ * One branch inside the form: an outlined block with name | phone, address, city | province, then the regulatory
+ * fields (R-50) folded behind a «Datos regulatorios» row. The ✕ to remove it sits in the
  * name field and is there only for unsaved branches ([onRemove] null), which is also why there is no title row:
  * the name field already says which branch it is.
  */
@@ -549,6 +598,7 @@ private fun BranchEditor(
     nameError: String?,
     addressError: String?,
     provinceError: String?,
+    regulatoryError: String?,
     onChange: (Branch) -> Unit,
     onRemove: (() -> Unit)?,
     nameModifier: Modifier,
@@ -558,7 +608,7 @@ private fun BranchEditor(
     Surface(
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLowest,
-        border = BorderStroke(1.dp, if (listOfNotNull(nameError, addressError, provinceError).isNotEmpty()) colors.error else colors.outlineVariant),
+        border = BorderStroke(1.dp, if (listOfNotNull(nameError, addressError, provinceError, regulatoryError).isNotEmpty()) colors.error else colors.outlineVariant),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
@@ -584,49 +634,72 @@ private fun BranchEditor(
                 },
                 firstWeight = 1.4f,
             )
-            FieldPair(
-                wide,
-                first = {
-                    ClinicField(
-                        branch.address, { onChange(branch.copy(address = it)) }, Res.string.clinic_branch_address, it, addressError,
-                        leadingIcon = { Icon(painterResource(Res.drawable.ic_location), contentDescription = null, tint = colors.primary) },
-                    )
-                },
-                second = { ClinicField(branch.city.orEmpty(), { onChange(branch.copy(city = it)) }, Res.string.clinic_branch_city, it) },
-                firstWeight = 1.4f,
+            // R-44: the province sets the documents' time zone, so it stays out of the folded part.
+            ClinicField(
+                branch.address, { onChange(branch.copy(address = it)) }, Res.string.clinic_branch_address, Modifier.fillMaxWidth(), addressError,
+                leadingIcon = { Icon(painterResource(Res.drawable.ic_location), contentDescription = null, tint = colors.primary) },
             )
             FieldPair(
                 wide,
-                first = {
+                first = { ClinicField(branch.city.orEmpty(), { onChange(branch.copy(city = it)) }, Res.string.clinic_branch_city, it) },
+                second = {
                     ChoiceField(
                         branch.province, Province.entries, { it.label }, { onChange(branch.copy(province = it)) },
                         Res.string.clinic_branch_province, it, provinceError,
                     )
                 },
+            )
+            // R-50: typology, RUES and the ACESS permit are filled once a year at most, so they fold away. A field
+            // with an error opens them; an expiring permit keeps its warning in sight on the folded row.
+            val warning = permitWarning(branch)
+            val forced = regulatoryError != null
+            var open by remember { mutableStateOf(false) }
+            val expanded = open || forced
+            Row(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                    .toggleable(value = expanded, enabled = !forced, role = Role.Button, onValueChange = { open = it })
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painterResource(if (expanded) Res.drawable.ic_expand_more else Res.drawable.ic_chevron_right), contentDescription = null,
+                    tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(Res.string.clinic_regulatory), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        warning ?: stringResource(Res.string.clinic_regulatory_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (warning != null) colors.error else colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (expanded) {
+                Spacer(Modifier.height(8.dp))
                 // R-50: the branch's typology (AM 00030-2020), picked from the norm's list.
-                second = {
-                    ChoiceField(
-                        branch.typology, Typology.entries, { typologyText(it) }, { onChange(branch.copy(typology = it)) },
-                        Res.string.clinic_branch_typology, it,
-                    )
-                },
-                firstWeight = 0.7f,
-            )
-            FieldPair(
-                wide,
-                first = {
-                    ClinicField(
-                        branch.ruesCode.orEmpty(), { onChange(branch.copy(ruesCode = it.take(MAX_CONTACT))) }, Res.string.clinic_branch_rues, it,
-                    )
-                },
-                // R-50: when the yearly ACESS permit expires; near or past that day the field says so in the error color.
-                second = {
-                    DateField(
-                        branch.permitExpiresOn, { onChange(branch.copy(permitExpiresOn = it)) }, stringResource(Res.string.clinic_branch_permit), it,
-                        error = permitWarning(branch),
-                    )
-                },
-            )
+                ChoiceField(
+                    branch.typology, Typology.entries, { typologyText(it) }, { onChange(branch.copy(typology = it)) },
+                    Res.string.clinic_branch_typology, Modifier.fillMaxWidth(),
+                )
+                FieldPair(
+                    wide,
+                    first = {
+                        ClinicField(
+                            branch.ruesCode.orEmpty(), { onChange(branch.copy(ruesCode = it.take(MAX_CONTACT))) }, Res.string.clinic_branch_rues, it,
+                            regulatoryError,
+                        )
+                    },
+                    // R-50: when the yearly ACESS permit expires; near or past that day the field says so in the error color.
+                    second = {
+                        DateField(
+                            branch.permitExpiresOn, { onChange(branch.copy(permitExpiresOn = it)) }, stringResource(Res.string.clinic_branch_permit), it,
+                            error = warning,
+                        )
+                    },
+                )
+            }
         }
     }
 }

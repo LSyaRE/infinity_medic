@@ -137,6 +137,10 @@ fun TeamScreen(
         }
     }
 
+    // R-22: the access log is a page of its own inside Equipo, with ‹ back to the team.
+    var logOpen by remember(clinic.id) { mutableStateOf(false) }
+    if (logOpen && clinic.isAdmin) return AccessLogPage(session, clinic, onBack = { logOpen = false }, onSessionExpired)
+
     // The branches this account manages: all for the administrator, their own for a head.
     val branches = if (clinic.isAdmin) clinic.branches else clinic.branches.filter { it.id == clinic.myBranchId }
     if (branches.isEmpty()) {
@@ -147,7 +151,7 @@ fun TeamScreen(
                     Spacer(Modifier.height(20.dp))
                     Button(onClick = onEditClinic) { Text(stringResource(Res.string.clinic_edit)) }
                     Spacer(Modifier.height(40.dp))
-                    AccessLogSection(session, clinic, onSessionExpired)
+                    AccessLogEntry(onOpen = { logOpen = true }, Modifier.widthIn(max = 560.dp))
                 }
             }
         }
@@ -198,7 +202,7 @@ fun TeamScreen(
             }
             if (clinic.isAdmin) {
                 Spacer(Modifier.height(40.dp))
-                AccessLogSection(session, clinic, onSessionExpired)
+                AccessLogEntry(onOpen = { logOpen = true })
             }
         }
     }

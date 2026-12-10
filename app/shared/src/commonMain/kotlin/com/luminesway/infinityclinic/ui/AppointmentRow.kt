@@ -50,7 +50,8 @@ internal fun LocalDateTime.hhmm(): String = time.toString().take(5)
  * Use it wherever appointments are listed: the agenda, a patient's appointments section and the dashboard (F10). The
  * patient shows by [Appointment.patientLabel], which the server fills with their displayLabel (R-08: the document for
  * a catastrophic disease); the [Appointment.note] for reception (R-21, never clinical) goes on the second line.
- * Cancelled and missed appointments are struck through and dimmed, but stay readable.
+ * Cancelled and missed appointments are struck through and dimmed, but stay readable. Narrower than 600dp it takes two
+ * lines: time, status and ⋮ on the first, the patient and the professional · note below, so the name isn't cut short.
  *
  * @param showProfessional false where the professional is already known (their own agenda filtered to them).
  * @param showDate true where rows of different days share one list (a patient's appointments), so each shows its date.
@@ -68,38 +69,59 @@ fun AppointmentRow(
 ) {
     val gone = appointment.status == AppointmentStatus.CANCELLED || appointment.status == AppointmentStatus.NO_SHOW
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    val time: @Composable () -> Unit = {
         Text(
             (if (showDate) "${appointment.start.date.display()} · " else "") + "${appointment.start.hhmm()}–${appointment.end.hhmm()}",
             style = MaterialTheme.typography.labelLarge,
             color = if (gone) muted else MaterialTheme.colorScheme.onSurface,
         )
-        Column(Modifier.weight(1f)) {
-            Text(
-                appointment.patientLabel ?: appointment.document,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textDecoration = if (gone) TextDecoration.LineThrough else null,
-                color = if (gone) muted else MaterialTheme.colorScheme.onSurface,
-            )
-            val second = listOfNotNull(
-                if (showProfessional) appointment.professionalName ?: appointment.professionalEmail else null,
-                appointment.note,
-                appointment.cancelReason?.takeIf { appointment.status == AppointmentStatus.CANCELLED },
-            ).joinToString(" · ")
-            if (second.isNotEmpty()) {
-                Text(second, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    val who: @Composable () -> Unit = {
+        Text(
+            appointment.patientLabel ?: appointment.document,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textDecoration = if (gone) TextDecoration.LineThrough else null,
+            color = if (gone) muted else MaterialTheme.colorScheme.onSurface,
+        )
+        val second = listOfNotNull(
+            if (showProfessional) appointment.professionalName ?: appointment.professionalEmail else null,
+            appointment.note,
+            appointment.cancelReason?.takeIf { appointment.status == AppointmentStatus.CANCELLED },
+        ).joinToString(" · ")
+        if (second.isNotEmpty()) {
+            Text(second, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    BoxWithConstraints(
+        modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        if (maxWidth < TwoLineBelow) {
+            // Narrow (agenda on a phone, the dashboard's column): the patient gets the whole second line instead of
+            // being cut to a few letters between the time and the chip.
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    time()
+                    Spacer(Modifier.weight(1f))
+                    StatusChip(appointment.status)
+                    OverflowMenu(actions)
+                }
+                who()
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                time()
+                Column(Modifier.weight(1f)) { who() }
+                StatusChip(appointment.status)
+                OverflowMenu(actions)
             }
         }
-        StatusChip(appointment.status)
-        OverflowMenu(actions)
     }
 }
+
+/** Below this width of the row itself the row takes two lines (time and status, then the patient). */
+private val TwoLineBelow = 600.dp
 
 @Composable
 private fun StatusChip(status: AppointmentStatus) {
@@ -125,6 +147,19 @@ private fun AppointmentRowPreview() {
         Column {
             AppointmentRow(Appointment(1, "1700000001", "doc@c.com", start, LocalDateTime(2027, 1, 4, 8, 40), note = "Trae exámenes", patientLabel = "Torres Luis", professionalName = "Dra. Ana Ruiz"))
             AppointmentRow(Appointment(1, "1700000002", "doc@c.com", start, LocalDateTime(2027, 1, 4, 8, 40), status = AppointmentStatus.CANCELLED, cancelReason = "Llamó", patientLabel = "1700000002"))
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun AppointmentRowNarrowPreview() {
+    MaterialTheme {
+        Box(Modifier.width(360.dp)) {
+            AppointmentRow(
+                Appointment(1, "1700000001", "doc@c.com", LocalDateTime(2027, 1, 4, 8, 20), LocalDateTime(2027, 1, 4, 8, 40), note = "Trae exámenes", patientLabel = "Torres Luis", professionalName = "Dra. Ana Ruiz"),
+                actions = listOf(MenuAction(Res.string.action_edit) {}),
+            )
         }
     }
 }

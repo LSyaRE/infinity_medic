@@ -195,6 +195,8 @@ private fun HistoryDialog(a: Appointment, events: List<AppointmentEvent>, onDism
  * R-46: nothing here notifies the patient.
  *
  * @param patients the clinic's patient list, to pick whom to book.
+ * @param branchId the branch picked in the header: only its appointments and free slots show, and a new booking starts
+ *   in it; null shows every branch. Filtered here: the server's list has no branch parameter.
  * @param onOpenConsultation runs when the signed-in professional starts an appointment.
  */
 @Composable
@@ -208,6 +210,7 @@ fun AgendaScreen(
     onSessionExpired: () -> Unit,
     onOpenConsultation: (Appointment) -> Unit,
     modifier: Modifier = Modifier,
+    branchId: Long? = null,
 ) {
     val api = remember { AgendaApi() }
     var day by remember(clinic.id) { mutableStateOf(clinic.nowIn(null).date) }
@@ -225,7 +228,14 @@ fun AgendaScreen(
     // Health staff see only their own agenda (R-21): the filter would offer nothing.
     val ownOnly = !clinic.isAdmin && clinic.role == Role.WORKER && clinic.myStaffType.seesClinical
 
-    LaunchedEffect(bookRequests) { if (bookRequests > 0) booking = BookingDraft(professional = professional, date = day) }
+    LaunchedEffect(bookRequests) {
+        if (bookRequests > 0) {
+            // The header's branch, unless the professional filtered on doesn't work there.
+            val pro = schedules.firstOrNull { it.email == professional }
+            val branch = branchId?.takeIf { id -> pro == null || pro.hours.any { it.branchId == id } }
+            booking = BookingDraft(professional = professional, branchId = branch, date = day)
+        }
+    }
     LaunchedEffect(clinic.id, reload) {
         when (val result = api.schedules(token, clinic.id)) {
             is ApiResult.Ok -> schedules = result.value
@@ -233,16 +243,16 @@ fun AgendaScreen(
             else -> Unit // the agenda still works; only the filter and free slots are missing
         }
     }
-    LaunchedEffect(clinic.id, day, week, professional, reload, schedules) {
+    LaunchedEffect(clinic.id, day, week, professional, reload, schedules, branchId) {
         failed = false
         when (val result = api.appointments(token, clinic.id, days.first(), days.last(), professional)) {
-            is ApiResult.Ok -> appointments = result.value
+            is ApiResult.Ok -> appointments = result.value.filter { branchId == null || it.branchId == branchId }
             ApiResult.SessionExpired -> onSessionExpired()
             else -> failed = true
         }
         val pro = schedules.firstOrNull { it.email == professional }
         free = if (week || pro == null) emptyList() else pro.hours.filter { it.day == day.dayOfWeek }.map { it.branchId }.distinct()
-            .filter { b -> clinic.mayBook(pro.email, b, me) }
+            .filter { b -> clinic.mayBook(pro.email, b, me) && (branchId == null || b == branchId) }
             .flatMap { b -> (api.availability(token, clinic.id, pro.email, b, day) as? ApiResult.Ok)?.value.orEmpty().map { b to it } }
             .sortedBy { it.second.start }
     }
@@ -257,15 +267,18 @@ fun AgendaScreen(
                 }
             }
             val step = if (week) 7 else 1
-            IconButton(onClick = { day = day.minus(DatePeriod(days = step)) }) {
-                Icon(painterResource(Res.drawable.ic_chevron_left), stringResource(Res.string.agenda_previous))
-            }
-            Text(
-                if (week) "${days.first().display()} – ${days.last().display()}" else dayTitle(day),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            IconButton(onClick = { day = day.plus(DatePeriod(days = step)) }) {
-                Icon(painterResource(Res.drawable.ic_chevron_right), stringResource(Res.string.agenda_next))
+            // One unit: on a phone the arrows never end up on different lines from the day they move.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { day = day.minus(DatePeriod(days = step)) }) {
+                    Icon(painterResource(Res.drawable.ic_chevron_left), stringResource(Res.string.agenda_previous))
+                }
+                Text(
+                    if (week) "${days.first().display()} – ${days.last().display()}" else dayTitle(day),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                IconButton(onClick = { day = day.plus(DatePeriod(days = step)) }) {
+                    Icon(painterResource(Res.drawable.ic_chevron_right), stringResource(Res.string.agenda_next))
+                }
             }
             TextButton(onClick = { day = clinic.nowIn(null).date }) { Text(stringResource(Res.string.agenda_today)) }
             if (schedules.any { clinic.mayEditSchedule(it.email, it.branchId, me) } || clinic.isAdmin) {
