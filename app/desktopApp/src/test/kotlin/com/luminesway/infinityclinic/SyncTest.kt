@@ -1019,6 +1019,50 @@ class SyncTest {
         assertTrue(s.central.list(token, rid, includeHidden = true).value().single { it.uid == l.uid }.hidden)
     }
 
+    /** Edits made before the first sync must beat the central's untouched seed, which is created later. */
+    @Test
+    fun editsBeforeFirstSyncSurviveTheCentralSeed() = runBlocking {
+        val s = MedicationSetup()
+        val rows = s.local.list(s.owner, s.norte.id).value()
+        val edited = rows[0]
+        val hidden = rows[1]
+        s.local.update(s.owner, s.norte.id, edited.copy(brandName = "Editada")).value()
+        s.local.update(s.owner, s.norte.id, hidden.copy(hidden = true)).value()
+        s.sync("doc@clinica.com", s.owner)
+        val token = s.remoteToken()
+        val rid = s.remoteNorte().id
+        for (list in listOf(s.local.list(s.owner, s.norte.id, includeHidden = true).value(), s.central.list(token, rid, includeHidden = true).value())) {
+            assertEquals("Editada", list.single { it.uid == edited.uid }.brandName)
+            assertTrue(list.single { it.uid == hidden.uid }.hidden)
+        }
+    }
+
+    /** A second desktop seeds the downloaded clinic locally; that untouched seed must not overwrite the central edit. */
+    @Test
+    fun secondDeviceKeepsCentralEditAndDoesNotRevertIt() = runBlocking {
+        val s = MedicationSetup()
+        s.sync("doc@clinica.com", s.owner)
+        val token = s.remoteToken()
+        val rid = s.remoteNorte().id
+        val row = s.central.list(token, rid).value().first()
+        s.central.update(token, rid, row.copy(brandName = "Central")).value()
+        val here2 = startServer()
+        val owner2 = (AuthApi(server = { here2 }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val files2 = mutableMapOf<String, String>()
+        val storage2 = object : SyncStorage {
+            override fun read(name: String) = files2[name]
+            override fun write(name: String, text: String) { files2[name] = text }
+        }
+        SyncController(storage2, s.there, "doc@clinica.com", owner2, localUrl = { here2 }).apply {
+            assertTrue(connect("secreto123"))
+            sync()
+            assertNull(error)
+        }
+        val clinic2 = ClinicApi(server = { here2 }).list(owner2).value().single()
+        assertEquals("Central", MedicationApi(server = { here2 }).list(owner2, clinic2.id).value().single { it.uid == row.uid }.brandName)
+        assertEquals("Central", s.central.list(token, rid).value().single { it.uid == row.uid }.brandName)
+    }
+
     /** A member who prescribes uploads its additions; reception can't write the catalog and its sync still works. */
     @Test
     fun memberDoctorUploadsReceptionOnlyDownloads() = runBlocking {

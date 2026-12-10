@@ -426,7 +426,9 @@ class SyncEngine(
      * dialog: it is a catalog, not a clinical record, and a prescription copies its data when issued. Hidden rows travel
      * too, so hiding syncs. Up to the central server only if the account [canWrite] (prescriber or administrator): the
      * rest only download. A refused write (403, duplicate) leaves that row as is and doesn't fail the sync. Both sides
-     * end with the same content, so a next pass does nothing: no base to keep.
+     * end with the same content, so a next pass does nothing: no base to keep. "Newest wins" really compares the times
+     * each server received the write (a server stamps `updatedAt` on every write, including this sync's own copies);
+     * accepted for a catalog. Untouched seeds carry `updatedAt = 0`, so they never beat an edit.
      * ponytail: lists the whole catalog on every run; a "changed since" listing past a few thousand rows.
      */
     private suspend fun syncMedications(lid: Long, rid: Long, canWrite: Boolean) {

@@ -19,7 +19,7 @@ internal val BASE_MEDICATIONS: List<SeedRow> by lazy {
     val text = object {}.javaClass.getResourceAsStream("/medications/base.csv")!!.bufferedReader(Charsets.UTF_8).readText()
     text.lines().filter { it.isNotBlank() && !it.startsWith("#") }.drop(1).map { line ->
         val f = splitCsv(line)
-        SeedRow(f[0], f[1], f[2], f[3], f[4], f[5].toBoolean())
+        SeedRow(f[0], f[1], f[2], f[3], f[4], f[5].toBooleanStrict())
     }
 }
 
@@ -46,8 +46,11 @@ internal fun seedUid(clinicUid: String, row: SeedRow): String =
 /** R-31: rows are written by this e-mail-less marker, not by a user. */
 private const val SEED_AUTHOR = "sistema"
 
-/** Copies the base list into a new clinic, in the caller's transaction. */
-internal fun seedMedications(clinicId: Long, clinicUid: String, now: Long) {
+/**
+ * Copies the base list into a new clinic, in the caller's transaction. Seeded rows carry `updatedAt = 0`: sync lets the
+ * newest write win, so any real edit beats an untouched seed whichever server seeded last.
+ */
+internal fun seedMedications(clinicId: Long, clinicUid: String) {
     Medications.batchInsert(BASE_MEDICATIONS) { r ->
         this[Medications.uid] = seedUid(clinicUid, r)
         this[Medications.clinicId] = clinicId
@@ -57,16 +60,16 @@ internal fun seedMedications(clinicId: Long, clinicUid: String, now: Long) {
         this[Medications.route] = r.route
         this[Medications.unit] = r.unit
         this[Medications.antimicrobial] = r.antimicrobial
-        this[Medications.updatedAt] = now
+        this[Medications.updatedAt] = 0
         this[Medications.updatedBy] = SEED_AUTHOR
     }
 }
 
 /**
  * The same for every existing clinic, in plain JDBC because Flyway migrations have no Exposed (used by both `V4`).
- * Only inserts; it touches no clinical row (R-12).
+ * Only inserts; it touches no clinical row (R-12). Rows get `updatedAt = 0`, see [seedMedications].
  */
-internal fun seedAllClinics(connection: Connection, now: Long) {
+internal fun seedAllClinics(connection: Connection) {
     val clinics = connection.createStatement().use { s ->
         s.executeQuery("SELECT id, uid FROM clinics").use { rs -> buildList { while (rs.next()) add(rs.getLong(1) to rs.getString(2)) } }
     }
@@ -77,7 +80,7 @@ internal fun seedAllClinics(connection: Connection, now: Long) {
         for ((id, uid) in clinics) for (r in BASE_MEDICATIONS) {
             ps.setString(1, seedUid(uid, r)); ps.setLong(2, id); ps.setString(3, r.generic); ps.setString(4, r.concentration)
             ps.setString(5, r.form); ps.setString(6, r.route); ps.setString(7, r.unit); ps.setBoolean(8, r.antimicrobial)
-            ps.setBoolean(9, false); ps.setLong(10, now); ps.setString(11, SEED_AUTHOR)
+            ps.setBoolean(9, false); ps.setLong(10, 0); ps.setString(11, SEED_AUTHOR)
             ps.addBatch()
         }
         ps.executeBatch()

@@ -129,7 +129,7 @@ class ClinicService(private val db: Database, private val requireMfa: Boolean = 
             it[createdAt] = System.currentTimeMillis()
         }[Clinics.id]
         for (b in c.branches) insertBranch(id, b)
-        seedMedications(id, Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.uid], System.currentTimeMillis())
+        seedMedications(id, Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.uid])
         // Its creator is its administrator, whatever role the body carried.
         Created.New(find(owner, id)!!)
     }

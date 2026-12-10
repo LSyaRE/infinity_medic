@@ -69,7 +69,7 @@ class MedicationSeedTest {
             // Flyway found the code migration through its location, and it ran.
             c.createStatement().use { st -> st.executeQuery("SELECT description FROM flyway_schema_history WHERE version = '4'").use { assertTrue(it.next()); assertEquals("seed medications", it.getString(1)) } }
             c.createStatement().use { it.execute("DELETE FROM medications") }
-            seedAllClinics(c, 0)
+            seedAllClinics(c)
         }
         val uids = transaction(db) { Medications.selectAll().where { Medications.clinicId eq id }.map { it[Medications.uid] } }
         assertEquals(BASE_MEDICATIONS.map { seedUid(uid, it) }.toSet(), uids.toSet())
