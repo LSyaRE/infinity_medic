@@ -20,7 +20,7 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Sections of a patient's record. Each one will open its own screen; so far only [HISTORY] does (the consultations).
+ * Sections of a patient's record; each one opens its own screen.
  * [clinical] ones are only for the health chain (R-21).
  */
 enum class PatientSection(val title: StringResource, val description: StringResource, val icon: DrawableResource, val clinical: Boolean) {
@@ -31,6 +31,9 @@ enum class PatientSection(val title: StringResource, val description: StringReso
     EXAMS(Res.string.option_exams_title, Res.string.option_exams_desc, Res.drawable.ic_science, true),
     ALLERGIES(Res.string.option_allergies_title, Res.string.option_allergies_desc, Res.drawable.ic_warning, true),
 }
+
+/** The sections offered to someone who does ([showClinical]) or doesn't see clinical data (R-21), in display order. */
+fun visibleSections(showClinical: Boolean): List<PatientSection> = PatientSection.entries.filter { showClinical || !it.clinical }
 
 /**
  * Selected patient: identity header plus one button per record section.
@@ -75,7 +78,7 @@ fun PatientOverview(
                 else -> 1
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PatientSection.entries.filter { showClinical || !it.clinical }.chunked(columns).forEach { row ->
+                visibleSections(showClinical).chunked(columns).forEach { row ->
                     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { section ->
                             SectionButton(section, { onSectionClick(section) }, Modifier.weight(1f).fillMaxHeight())

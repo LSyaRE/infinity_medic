@@ -132,7 +132,7 @@ internal fun PrescriptionSection(
 
 /** One issued prescription; [newer] is the record that voided or replaced it, if any (R-12). */
 @Composable
-private fun PrescriptionCard(p: Prescription, newer: Prescription?, actions: List<MenuAction>) {
+internal fun PrescriptionCard(p: Prescription, newer: Prescription?, actions: List<MenuAction>) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     Surface(

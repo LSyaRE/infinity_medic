@@ -204,11 +204,7 @@ class ConsentService(private val db: Database) {
             ?.get(ConsentAttachments.data) ?: return@transaction null
         logRead(by, clinicId, document, syncPull)
         val bytes = Base64.getDecoder().decode(data)
-        bytes to when {
-            isPdf(bytes) -> ContentType.Application.Pdf
-            isPngOrJpeg(bytes) && bytes[0] == 0x89.toByte() -> ContentType.Image.PNG
-            else -> ContentType.Image.JPEG
-        }
+        bytes to scanContentType(bytes)
     }
 
     /**
@@ -369,6 +365,13 @@ internal fun toConsents(rows: List<ResultRow>): List<Consent> {
             uid = r[Consents.uid],
         )
     }
+}
+
+/** The type of a stored scan (consent, exam result), already checked to be a PNG, JPEG or PDF. */
+internal fun scanContentType(bytes: ByteArray): ContentType = when {
+    isPdf(bytes) -> ContentType.Application.Pdf
+    isPngOrJpeg(bytes) && bytes[0] == 0x89.toByte() -> ContentType.Image.PNG
+    else -> ContentType.Image.JPEG
 }
 
 /** [rows] of [ConsentAttachments] as sent to the exports (R-33, R-41). */

@@ -904,4 +904,43 @@ class SyncTest {
         assertEquals(listOf(sent.uid), ConsultationApi(server = { here }).list(token, clinic.id, ana.document).value().map { it.uid })
         assertEquals(listOf(sent.uid), ConsultationApi(server = { there }).list(remoteToken, rClinic.id, ana.document).value().map { it.uid })
     }
+
+    /** F9 (R-10, R-12, R-11): an exam order with its result goes up with its time and links, once. */
+    @Test
+    fun examOrderAndResultReachTheOtherSide() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val email = "doc@clinica.com"
+        val token = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
+        AuthApi(server = { here }).saveProfile(token, Profile(name = "Dra. Ana", cedula = "0102030400", profession = Profession.MEDICINE, acessRegistration = "1005-2019-123")).value()
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val doc = "1700000001"
+        PatientApi(server = { here }).create(token, clinic.id, PatientSummary(firstSurname = "Torres", firstName = "Ana", document = doc, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)).value()
+        val consultations = ConsultationApi(server = { here })
+        consultations.create(token, clinic.id, doc, Consultation(reason = "Tos")).value()
+        val second = consultations.create(token, clinic.id, doc, Consultation(reason = "Control", diagnoses = listOf(Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)))).value()
+        val exams = ExamOrderApi(server = { here })
+        val order = exams.create(token, clinic.id, doc, ExamOrder(second.id, items = listOf("Glucosa"), indication = "Control")).value()
+        val pdf = "%PDF-1.4 resultado".toByteArray()
+        exams.attach(token, clinic.id, doc, order.id, ExamResult(kotlin.io.encoding.Base64.encode(pdf))).value()
+        Thread.sleep(20) // so the server's clock at sync time can't pass for the original
+
+        val remoteToken = connectRemote(there, email, "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        val state = sync(SyncState())
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+        val rExams = ExamOrderApi(server = { there })
+        val copy = rExams.list(remoteToken, rClinic.id, doc).value().single()
+        val local = exams.list(token, clinic.id, doc).value().single()
+        assertEquals(local.createdAt to local.items, copy.createdAt to copy.items)
+        assertEquals(local.uid, copy.uid)
+        assertEquals("Control", ConsultationApi(server = { there }).list(remoteToken, rClinic.id, doc).value().single { it.id == copy.consultationId }.reason)
+        assertEquals("J06.9", copy.diagnosis?.code)
+        assertEquals(local.resultAt, copy.resultAt)
+        assertContentEquals(pdf, rExams.result(remoteToken, rClinic.id, doc, copy.id).value())
+
+        sync(state)
+        assertEquals(1, rExams.list(remoteToken, rClinic.id, doc).value().size)
+        assertEquals(1, exams.list(token, clinic.id, doc).value().size)
+    }
 }

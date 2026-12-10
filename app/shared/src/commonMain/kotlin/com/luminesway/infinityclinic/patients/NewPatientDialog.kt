@@ -100,6 +100,8 @@ internal fun patientSteps(showClinical: Boolean, withRepresentative: Boolean): L
  *
  * @param editing the patient to edit, as the caller sees it (already without clinical data for staff outside the
  * health chain); null registers a new one.
+ * @param initialStep the step the form opens on (the baseline section opens [NewPatientStep.HEALTH]); ignored when
+ * that step isn't offered, so reception never lands on the health step (R-21).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -113,13 +115,17 @@ fun NewPatientDialog(
     initialBranchId: Long? = null,
     showClinical: Boolean = true,
     editing: PatientSummary? = null,
+    initialStep: NewPatientStep = NewPatientStep.IDENTITY,
 ) {
     val p = editing
     // A08/A16 (R-12): made once, so a save sent again after a lost answer is the same patient, not a second one.
     val uid = remember { p?.uid ?: newUid() }
     var confirmDocument by remember { mutableStateOf<PatientSummary?>(null) }
     val save: (PatientSummary) -> Unit = { if (p != null && it.document != p.document) confirmDocument = it else onSave(it) }
-    var step by remember { mutableStateOf(NewPatientStep.IDENTITY) }
+    var step by remember {
+        val offered = patientSteps(showClinical, needsRepresentative(p?.birthDate, p?.legallyIncapable ?: false, today()))
+        mutableStateOf(initialStep.takeIf { it in offered } ?: NewPatientStep.IDENTITY)
+    }
     var firstSurname by remember { mutableStateOf(p?.firstSurname ?: initialName) }
     var secondSurname by remember { mutableStateOf(p?.secondSurname.orEmpty()) }
     var firstName by remember { mutableStateOf(p?.firstName.orEmpty()) }

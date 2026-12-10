@@ -7,6 +7,8 @@ import com.luminesway.infinityclinic.audit.AccessEntry
 import com.luminesway.infinityclinic.consultations.Consent
 import com.luminesway.infinityclinic.consultations.ConsentAttachment
 import com.luminesway.infinityclinic.consultations.Consultation
+import com.luminesway.infinityclinic.consultations.ExamOrder
+import com.luminesway.infinityclinic.consultations.ExamResult
 import com.luminesway.infinityclinic.consultations.RestCertificate
 import com.luminesway.infinityclinic.consultations.Prescription
 import com.luminesway.infinityclinic.patients.PatientSummary
@@ -39,7 +41,8 @@ fun finalAccessLogFileName(date: LocalDate): String = "infinity-clinic-bitacora-
  * R-41 (LOPDP art. 17, portability): body of `GET /clinics/{id}/patients/{document}/export`, one patient's data in the
  * shapes of the clinic export (R-33): the record with its clinical data, every replaced version (R-12) and the
  * consultations, corrections included, and the documents issued from them: [prescriptions] (R-43) and
- * [restCertificates] (R-44), voided and annulled ones too, and the informed [consents] (R-15) with their scans.
+ * [restCertificates] (R-44), voided and annulled ones too, the informed [consents] (R-15) with their scans, and the
+ * lab and imaging [examOrders] (F9) with their results.
  */
 @Serializable
 data class ExportedPatientRecord(
@@ -54,7 +57,13 @@ data class ExportedPatientRecord(
     val consentAttachments: List<ConsentAttachment> = emptyList(),
     /** A16 (R-02): every document the patient has had, current included. */
     val documents: List<ExportedPatientDocument> = emptyList(),
+    val examOrders: List<ExamOrder> = emptyList(),
+    val examResults: List<ExportedExamResult> = emptyList(),
 )
+
+/** One entry of examenes-resultados.json (F9): the scanned result of order [orderId] (R-12, R-11). */
+@Serializable
+data class ExportedExamResult(val orderId: Long, val result: ExamResult)
 
 /** A16 (R-02, R-11): one entry of documentos-pacientes.json: [document] is (or was) patient [patientUid]'s since [since], given by [by]. */
 @Serializable

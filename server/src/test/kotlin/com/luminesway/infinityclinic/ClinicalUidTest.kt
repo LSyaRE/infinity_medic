@@ -76,7 +76,7 @@ class ClinicalUidTest {
     }
 
     @Test
-    fun prescriptionsCertificatesAndConsentsToo() = testApplication {
+    fun prescriptionsCertificatesConsentsAndExamOrdersToo() = testApplication {
         val s = setup()
         val consultation = s.doc.postJson(s.consultations, Consultation(reason = "Tos", diagnoses = listOf(flu))).body<Consultation>()
         val item = PrescriptionItem("Amoxicilina", "Amoxil", "500 mg", "cápsula", "oral", "cápsulas", "1 cápsula", "cada 8 horas", 7, quantityAmount = 21)
@@ -85,6 +85,7 @@ class ClinicalUidTest {
             "${s.patient}/prescriptions" to Prescription(consultation.id, listOf(item), uid = newUid()),
             "${s.patient}/rest-certificates" to RestCertificate(consultation.id, today, today, flu, uid = newUid()),
             "${s.patient}/consents" to Consent(consultation.id, ConsentStatus.ACEPTADO, consentProcedure(), uid = newUid()),
+            "${s.patient}/exam-orders" to ExamOrder(consultation.id, items = listOf("Glucosa"), indication = "Control", uid = newUid()),
         )
         for ((url, record) in records) {
             assertEquals(HttpStatusCode.Created, s.doc.postJson(url, record).status, url)

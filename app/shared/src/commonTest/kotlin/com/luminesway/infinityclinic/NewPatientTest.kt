@@ -11,6 +11,7 @@ import com.luminesway.infinityclinic.patients.cleanName
 import com.luminesway.infinityclinic.patients.validate
 import com.luminesway.infinityclinic.patients.validateNewPatient
 import com.luminesway.infinityclinic.patients.patientSteps
+import com.luminesway.infinityclinic.patients.hasBaseline
 import com.luminesway.infinityclinic.clinics.StaffType
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
@@ -117,5 +118,12 @@ class NewPatientTest {
             listOf(NewPatientStep.IDENTITY, NewPatientStep.REPRESENTATIVE, NewPatientStep.CONTACT, NewPatientStep.EMERGENCY),
             patientSteps(showClinical, withRepresentative = true),
         )
+    }
+
+    @Test fun baselineIsEmptyUntilAnyClinicalFieldIsSet() {
+        val p = PatientSummary(firstSurname = "T", firstName = "A", document = "1700000001", birthDate = LocalDate(1990, 1, 1))
+        assertFalse(p.hasBaseline())
+        assertFalse(p.copy(allergies = "  ").hasBaseline())
+        assertTrue(p.copy(bloodType = "O+").hasBaseline())
     }
 }

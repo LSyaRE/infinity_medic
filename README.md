@@ -19,7 +19,7 @@ under Ecuadorian regulation: the requirements (`R-xx`) are in [`docs/legal/`](do
 | Clinic export and termination (R-33) | Built | `clinics/ExportRoutes.kt` |
 | Data-breach notices (R-25) | Built | `incidents/` |
 | Appointments and schedule | Planned (F8) | — |
-| Full patient record | Planned (F9) | — |
+| Full patient record: personal data, baseline, prescriptions, lab and imaging orders (forms 010/012) with their result, appointments | Built (F9) | `app/.../patients`, `consultations/ExamOrder*` |
 | Dashboard and reports | Planned (F10) | — |
 
 Out of scope for now: billing, telemedicine, push/SMS notifications, lab integrations.

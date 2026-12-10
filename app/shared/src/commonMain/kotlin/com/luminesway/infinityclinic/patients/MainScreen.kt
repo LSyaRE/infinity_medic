@@ -48,6 +48,8 @@ import com.luminesway.infinityclinic.auth.ProfileAvatar
 import com.luminesway.infinityclinic.auth.ProfileScreen
 import com.luminesway.infinityclinic.clinics.TeamScreen
 import com.luminesway.infinityclinic.consultations.ConsultationsScreen
+import com.luminesway.infinityclinic.consultations.ExamOrdersScreen
+import com.luminesway.infinityclinic.consultations.PatientPrescriptionsScreen
 import com.luminesway.infinityclinic.consultations.IssuerGap
 import com.luminesway.infinityclinic.consultations.issuerGaps
 import com.luminesway.infinityclinic.consultations.prescribes
@@ -73,7 +75,7 @@ import org.jetbrains.compose.resources.stringResource
 private val ContentMaxWidth = 960.dp
 private val WideLayout = 600.dp
 private val RailLayout = 1200.dp
-private val ClinicKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
+private val ClinicKeys =listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
  * App shell for the active [clinic]: header (its logo and name), search and side menu shared by every destination;
@@ -129,13 +131,12 @@ fun MainScreen(
     var destination by remember { mutableStateOf(Destination.DASHBOARD) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     var selectedPatient by remember { mutableStateOf<PatientSummary?>(null) }
-    // The selected patient's consultations replace their overview; another patient starts on the overview.
-    var consultationsOpen by remember(selectedPatient?.document) { mutableStateOf(false) }
-    // F8: the selected patient's «Citas» section; and a consultation to open once that patient's record is selected.
-    var appointmentsOpen by remember(selectedPatient?.document) { mutableStateOf(false) }
+    // The open section replaces the patient's overview; another patient starts on the overview.
+    var openSection by remember(selectedPatient?.document) { mutableStateOf<PatientSection?>(null) }
+    // F8: a consultation to open once that patient's record is selected (from the agenda).
     var pendingConsultation by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(selectedPatient?.document) {
-        if (pendingConsultation != null && pendingConsultation == selectedPatient?.document) consultationsOpen = true
+        if (pendingConsultation != null && pendingConsultation == selectedPatient?.document) openSection = PatientSection.HISTORY
         pendingConsultation = null
     }
     var bookRequests by remember { mutableStateOf(0) }
@@ -224,8 +225,7 @@ fun MainScreen(
         if (!clinic.myStaffType.seesClinical) return
         val current = selectedPatient
         if (current?.document == a.document) {
-            appointmentsOpen = false
-            consultationsOpen = true
+            openSection = PatientSection.HISTORY
             return
         }
         val row = patients.firstOrNull { it.document == a.document } ?: return run { scope.launch { notify(getString(Res.string.patient_open_failed)) } }
@@ -283,7 +283,9 @@ fun MainScreen(
     // The patient open in the edit form, if any. R-08: the form shows the name, so a hidden one is revealed (and
     // logged, R-22) first.
     var editingPatient by remember { mutableStateOf<PatientSummary?>(null) }
-    fun editPatient(p: PatientSummary) = scope.launch {
+    var editingStep by remember { mutableStateOf(NewPatientStep.IDENTITY) }
+    fun editPatient(p: PatientSummary, step: NewPatientStep = NewPatientStep.IDENTITY) = scope.launch {
+        editingStep = step
         if (!p.catastrophic || nameShownFor == p.document) { editingPatient = p; return@launch }
         when (api.revealName(session.token, p.clinicId, p.document)) {
             is ApiResult.Ok -> { nameShownFor = p.document; editingPatient = p }
@@ -556,10 +558,10 @@ fun MainScreen(
                     }
                 } else if (patient == null) {
                     CenteredState { NoPatientSelected() }
-                } else if (consultationsOpen && clinic.myStaffType.seesClinical) {
+                } else if (openSection == PatientSection.HISTORY && clinic.myStaffType.seesClinical) {
                     ConsultationsScreen(
                         session.token, clinic, patient.document, profile?.specialty, snackbar,
-                        onBack = { consultationsOpen = false }, onSessionExpired = ::sessionExpired,
+                        onBack = { openSection = null }, onSessionExpired = ::sessionExpired,
                         canPrescribe = clinic.myStaffType.prescribes,
                         myEmail = session.email,
                         missingRepresentative = patient.missingRepresentative(today()),
@@ -568,25 +570,32 @@ fun MainScreen(
                         issuerGaps = profile?.issuerGaps() ?: IssuerGap.entries.toSet(),
                         onOpenProfile = { goTo(Destination.PROFILE) },
                     )
-                } else if (appointmentsOpen) {
+                } else if (openSection == PatientSection.PRESCRIPTIONS && clinic.myStaffType.seesClinical) {
+                    PatientPrescriptionsScreen(session.token, clinic.id, patient.document, snackbar, onBack = { openSection = null }, onSessionExpired = ::sessionExpired)
+                } else if (openSection == PatientSection.EXAMS && clinic.myStaffType.seesClinical) {
+                    ExamOrdersScreen(session.token, clinic, patient.document, session.email, snackbar, onBack = { openSection = null }, onSessionExpired = ::sessionExpired)
+                } else if (openSection == PatientSection.PERSONAL) {
+                    PatientPersonalScreen(
+                        patient, nameShown = nameShownFor == patient.document, onBack = { openSection = null },
+                        onEdit = if (recordLoaded && patient.clinicId == clinic.id) ({ editPatient(patient) }) else null,
+                    )
+                } else if (openSection == PatientSection.ALLERGIES && clinic.myStaffType.seesClinical) {
+                    PatientBaselineScreen(
+                        patient, onBack = { openSection = null }, onShowHistory = { showVersions(patient) },
+                        onEdit = if (recordLoaded && patient.clinicId == clinic.id) ({ editPatient(patient, NewPatientStep.HEALTH) }) else null,
+                    )
+                    versionsShown?.let { PatientVersionsDialog(it, patient, nameShownFor == patient.document, onDismiss = { versionsShown = null }) }
+                } else if (openSection == PatientSection.APPOINTMENTS) {
                     PatientAppointments(
                         session.token, clinic, patient, session.email, snackbar,
-                        onBack = { appointmentsOpen = false }, onOpenConsultation = ::openConsultation, onSessionExpired = ::sessionExpired,
+                        onBack = { openSection = null }, onOpenConsultation = ::openConsultation, onSessionExpired = ::sessionExpired,
                     )
                 } else {
                     PatientOverview(
                         patient,
                         onSectionClick = { section ->
-                            // R-10: the clinical history opens the consultations, F8 the appointments; the rest don't exist yet.
-                            if (section == PatientSection.HISTORY) consultationsOpen = true
-                            else if (section == PatientSection.APPOINTMENTS) appointmentsOpen = true
-                            else scope.launch {
-                                snackbar.currentSnackbarData?.dismiss()
-                                snackbar.showSnackbar(
-                                    getString(Res.string.option_soon, getString(section.title)),
-                                    withDismissAction = true,
-                                )
-                            }
+                            // R-21: a clinical section without seesClinical falls back to this overview.
+                            openSection = section
                         },
                         onClose = { selectedPatient = null },
                         onDelete = if (patient.clinicId == clinic.id) ({ patientToDelete = patient }) else null,
@@ -659,6 +668,7 @@ fun MainScreen(
         editingPatient?.let { target ->
             NewPatientDialog(
                 editing = target,
+                initialStep = editingStep,
                 showClinical = clinic.myStaffType.seesClinical,
                 initialName = "",
                 existingDocuments = emptySet(),

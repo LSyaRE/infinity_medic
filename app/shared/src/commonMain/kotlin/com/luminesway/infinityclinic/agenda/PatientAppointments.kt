@@ -12,9 +12,8 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.resources.*
 import com.luminesway.infinityclinic.ui.EmptyState
-import com.luminesway.infinityclinic.ui.WithTooltip
+import com.luminesway.infinityclinic.ui.SectionHeader
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -52,13 +51,7 @@ fun PatientAppointments(
         }
     }
     Column(modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            WithTooltip(stringResource(Res.string.action_back)) {
-                IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp)) {
-                    Icon(painterResource(Res.drawable.ic_chevron_left), stringResource(Res.string.action_back))
-                }
-            }
-            Text(stringResource(Res.string.patient_appointments_title, patient.displayLabel), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        SectionHeader(stringResource(Res.string.patient_appointments_title, patient.displayLabel), onBack) {
             Button(onClick = { booking = BookingDraft(document = patient.document) }) { Text(stringResource(Res.string.agenda_new)) }
         }
         val list = appointments
