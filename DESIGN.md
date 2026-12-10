@@ -158,7 +158,9 @@ Cool, low-chroma neutrals leaning teal, with a single deep teal for action.
 ### Neutral
 - **Clinic Air** (`surface`): screen canvas. `surface-container-lowest` for inputs and raised content.
 - **Ink** (`on-surface`): primary text. **Slate** (`on-surface-variant`): secondary text and icons.
-- **Hairline** (`outline-variant`): dividers and resting borders. `surface-container-high`: neutral avatars.
+- **Hairline** (`outline-variant`): dividers, card and block borders, decorative hairlines. `surface-container-high`: neutral avatars.
+- **Field edge** (`outline`): the resting border of anything input-like (text fields, the search trigger, the page
+  field, the color swatch), so a control's edge reaches 3:1 on the canvas; a hairline would hide it.
 
 ### Error
 - **Clinical Red** (`error`, `error-container`): errors and destructive actions only.
@@ -171,12 +173,14 @@ Cool, low-chroma neutrals leaning teal, with a single deep teal for action.
 | `surfaceContainerLowest` | `#FFFFFF` | `#0A0F0F` | Inputs and raised content on the canvas. |
 | `onSurface` | `#161D1D` | `#DDE4E3` | Primary text. |
 | `onSurfaceVariant` | `#3F4948` | `#BEC9C7` | Secondary text, icons. |
-| `outlineVariant` | `#C7D0CF` | `#3F4948` | Dividers, resting input borders. |
+| `outline` | `#6F7978` | `#899392` | Resting borders of input-like controls (P8). |
+| `outlineVariant` | `#C7D0CF` | `#3F4948` | Dividers, card borders, decorative hairlines; never an input's edge. |
 | `error` | `#B3261E` | `#F2B8B5` | Errors only. |
 
 Dark mode follows the system (`isSystemInDarkTheme()`) unless Settings picks one, and is composed on its own: raised
 surfaces get lighter, it is not an inversion of light. "Personalizado" derives the whole scheme from one hue
-(`customColorScheme`); primary's lightness moves until its text reaches 4.5:1 (`CustomThemeTest`).
+(`customColorScheme`); primary's lightness moves until its text reaches 4.5:1 and, as text itself (links, text
+buttons), 4.5:1 on white and on the tinted canvas (`CustomThemeTest`).
 
 **The One Voice Rule.** Teal marks what you can act on. If it is teal and you cannot click it, it is wrong.
 
@@ -204,6 +208,9 @@ weight, not size, does most of the work.
 
 Per screen: `titleLarge` brand in the top bar → `headlineMedium` page title → `titleLarge` section or state title →
 `bodyMedium` supporting text.
+
+**Headings for screen readers (P7):** the page title, the `PatientBand` name, `SectionHeader`'s title and dialog
+titles (`StepDialog`, `ConfirmDialog`) carry `semantics { heading() }`, so heading navigation jumps between them.
 
 ## Layout
 
@@ -314,7 +321,9 @@ Every text goes through `stringResource` in both languages; the same action keep
 ### Connection and sync
 - **One status pill** in the header, left of the avatar (`sync/SyncStatus.kt`, H6), for the connection and the sync:
   always an icon and a word (below 840dp of header the icon alone, so the clinic name keeps its room; the word in its tooltip and for screen readers), never color
-  alone, a 48dp target, announced politely when it changes. Most urgent first: «Actualiza la app» (update icon) and
+  alone, a 48dp target. Screen readers hear the word and its explanation (the tooltip's text, e.g. «Sin conexión.
+  Trabajando sin el servidor central…»), so nothing needs the tooltip; only moving into a problem (offline, conflicts,
+  failed, outdated, server down) is announced, politely and once, not each «Sincronizando»/«Sincronizado» or retry (P11). Most urgent first: «Actualiza la app» (update icon) and
   «Sin conexión» (cloud-off; «Sin servidor local» with a warning on the desktop) on `errorContainer`; then, on the
   desktop with sync: «Conectar sincronización» (key, `primary`: the sync session lives in memory, so after a restart
   or once the server ends it, clicking asks for the password right there), «Sincronizando» (spinner), «Sin conexión»
@@ -354,7 +363,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   `DateField` (dd/mm/yyyy typed as digits, slashes added on their own, or picked from the calendar button; only real days in `min`..`max` reach the caller, a wrong one says why in the supporting line; a half-typed day stays as typed, says «Fecha incompleta» once left (or once a save was tried) and reports itself invalid through `onValidityChange`, so the form blocks saving instead of storing the previous day; `required` dates also block when emptied, an emptied optional one comes back on leaving; every date the user enters),
   `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive),
   `CheckboxRow` (checkbox and its label as one toggle target; every yes/no option of a form),
-  `StepDialog` + `StepFlow` (long form in steps: one height on every step (the window's, up to 720dp) so the buttons never jump, only the fields scroll; a stepper of numbered circles joined by short lines that always fits (six in 320dp; current filled primary, ✓ / ⚠ in the error color once left; 48dp targets with «Paso n: título, estado» and a tooltip) that jumps to any step before the first invalid one, "Paso n de m · …" and hint («Opcional · …» on optional steps); Cancelar left, Volver / Siguiente / save right; below 480dp stacked: the filled button full width on top, then Cancelar at the start and Volver as a text button at the end; exactly one filled button, the step's way forward (Siguiente / Revisar, the save on the last step); where the height is short for the text size (landscape phone, 200% text) the title, stepper and hint scroll with the fields, the `header` (allergies, R-43) and buttons stay; a hairline marks where fields scroll under the fixed parts; a step's errors show when leaving it; while saving everything but the save spinner is disabled and Esc waits; `error` shows a failed save above the buttons; new patient, consultation, prescription, consent),
+  `StepDialog` + `StepFlow` (long form in steps: one height on every step (the window's, up to 720dp) so the buttons never jump, only the fields scroll; a stepper of numbered circles joined by short lines (where 48dp per step doesn't fit, or below 300dp of content, a `LinearProgressIndicator` instead, with «Paso n de m · …» under it (P12); current filled primary, ✓ / ⚠ in the error color once left; 48dp targets with «Paso n: título, estado» and a tooltip) that jumps to any step before the first invalid one, "Paso n de m · …" and hint («Opcional · …» on optional steps); Cancelar left, Volver / Siguiente / save right; below 480dp stacked: the filled button full width on top, then Cancelar at the start and Volver as a text button at the end; exactly one filled button, the step's way forward (Siguiente / Revisar, the save on the last step); where the height is short for the text size (landscape phone, 200% text) the title, stepper and hint scroll with the fields, the `header` (allergies, R-43) and buttons stay; a hairline marks where fields scroll under the fixed parts; a step's errors show when leaving it; while saving everything but the save spinner is disabled and Esc waits; `error` shows a failed save above the buttons; new patient, consultation, prescription, consent),
   `ReviewStep` (last step before storing a clinical record, R-12: an icon note, one complete string per kind of record (`review_note_*`, or for a correction what happens to the original), that it can't be edited once saved and which verb corrects it, then the non-blank values as `LabeledValue`s; its button names the consequence, the one before it reads «Revisar»),
   `LabeledValue` (muted `labelMedium` label above its `bodyMedium` value; every read-only field, drops out when blank),
   `SectionHeader` (back arrow, `headlineSmall` title named like its overview tile, secondary controls at the end; every screen that replaces the patient overview),
@@ -372,7 +381,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   `ProfileIncompleteNotice` (one outlined line: what the professional profile lacks to prescribe and certify (R-42) + «Completar perfil»; Historia clínica and Inicio for non-administrator health staff),
   `StatTile` (one headline figure: `labelLarge` label, `headlineMedium` value, optional one-line hint, outlined card; «—» for no data, never 0; the dashboard's counts),
   `InitialsAvatar` (initials in a circle, or the clinic's rounded square; text sized from the circle, not the font scale, so 200% text never spills; `primaryContainer` patient rows, `primary` band, neutral `surfaceContainerHigh` people, `primary` clinic without logo),
-  `Modifier.clickableRow` (`ui/ClickableRow.kt`: a whole row as one button: ≥48dp, role Button, optional click label, keyboard focus ring and ripple in the row's shape, `selected` read out where one row is current; every row, result and tile that opens or picks something),
+  `Modifier.clickableRow` (`ui/ClickableRow.kt`: a whole row as one button: ≥48dp, role Button, optional click label, keyboard focus ring and ripple in the row's shape, `selected` read out where one row is current; every row, result and tile that opens or picks something; a fold row (Datos regulatorios, the recovery phrase) is a `clickableRow` read as «Desplegado/Plegado» with expand/collapse actions, never an on/off switch; radio, switch and checkbox rows are ≥48dp with the same focus ring, P10),
   `PatientRow` / `AddPatientOption` / `Modifier.optionKeys` (`ui/PatientRow.kt`: avatar, `displayLabel` (R-08) and a muted line, optional selected state on `secondaryContainer`, trailing slot; the patients table, the list pane, the search palette and the booking picker, which share ↑/↓ + Enter and end in «Agregar nuevo paciente «…»»),
   `DocumentActions` (the consultation's verbs Recetar · Certificado · Consentimiento · Exámenes as icon + text buttons; the caller leaves out what the role never uses (R-21) and disables with a reason what the profile can't use yet (R-42); the card and its «Consulta guardada · ¿Qué sigue?» line). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
@@ -407,7 +416,9 @@ Every text goes through `stringResource` in both languages; the same action keep
   near the top, options below. Options are `PatientRow`s (avatar, name, «Doc. · edad»); the highlighted one on `secondaryContainer`. When nothing matches, the highlighted option is "Agregar nuevo paciente «…»".
   ↑/↓ move, Enter picks, Esc, the «Esc» button (48dp, «Cerrar búsqueda») or a backdrop click closes. The backdrop is
   `scrim` at 50%. It is a modal (H14): focus can't leave the panel, everything behind it is hidden from screen
-  readers, the field is named by its hint and the highlighted option is announced as selected. It stays in the
+  readers, the field is named by its hint and the highlighted option is announced as selected. A muted count under
+  the options («14 pacientes») is a polite live region: it says the count while typing and the highlighted option
+  after ↑/↓ («Mora Lucía, 2 de 14»). It stays in the
   window instead of a Dialog/Popup so the morph keeps working. The trigger and the panel are one shared element
   (`sharedBounds`): opening lifts the control out of the header and morphs it into the panel, closing morphs it
   back. Search is never visible twice.
@@ -576,7 +587,8 @@ localStorage); unset values follow the system.
   recomposes the tree without resetting state, so the open page and session stay. iOS applies it on next launch;
   web relies on the `navigator.languages` override in `index.html`.
 - **Estilo:** Claro / Oscuro / Personalizado. Personalizado shows a color picker (saturation/brightness square, hue
-  bar, hex field, 8 presets) and a Fondo (Claro/Oscuro) choice. The palette is derived from the color's hue
+  bar, hex field, 8 presets) and a Fondo (Claro/Oscuro) choice. Presets are 48dp radio buttons named by color («Azul»,
+  never a hex code); the square reads its saturation and brightness and the hue bar (a 48dp target) works as a slider. The palette is derived from the color's hue
   (`customColorScheme` in `theme/Theme.kt`); primary's lightness is adjusted until its text reaches 4.5:1
   (`CustomThemeTest`). No primary page action on this page.
 - **Servidor (D3):** on the desktop three titled groups with a hairline between them: **Servidor central** (the

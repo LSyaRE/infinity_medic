@@ -1,5 +1,8 @@
 package com.luminesway.infinityclinic.patients
 
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.heading
 import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.settings.SettingsScreen
 import com.luminesway.infinityclinic.settings.SETTINGS_TAB_GENERAL
@@ -14,7 +17,6 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -512,8 +514,17 @@ fun MainScreen(
     // Desk shortcuts ([deskShortcut]): search, new patient, the page's action, clinics, destinations, this list.
     // The palette and the dialogs handle their own keys; "/" and "?" only when no field has focus (H1).
     // Also when the clinic editor opens or closes: the button that opened it is gone and would take focus with it.
-    LaunchedEffect(searchOpen, newPatientName, editingPatient, clinicDraft) { if (!searchOpen && newPatientName == null && editingPatient == null) rootFocus.requestFocus() }
-    val shortcuts = Modifier.focusRequester(rootFocus).onFocusChanged { shellFocused = it.isFocused }.focusable().onPreviewKeyEvent { event ->
+    // P10: the shell takes focus only when parked there on purpose; once focus leaves it, Tab never lands on it again
+    // (an invisible stop). Its key handler still sees every key, as an ancestor of whatever has focus.
+    var parked by remember { mutableStateOf(false) }
+    LaunchedEffect(searchOpen, newPatientName, editingPatient, clinicDraft) {
+        if (!searchOpen && newPatientName == null && editingPatient == null) { parked = true; rootFocus.requestFocus() }
+    }
+    val shortcuts = Modifier.focusRequester(rootFocus)
+        .onFocusChanged { shellFocused = it.isFocused; if (!it.isFocused) parked = false }
+        .focusProperties { canFocus = parked }
+        .focusTarget()
+        .onPreviewKeyEvent { event ->
         if (searchOpen || newPatientName != null || editingPatient != null || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val command = event.isCtrlPressed || event.isMetaPressed
         when {
@@ -613,7 +624,7 @@ fun MainScreen(
                             else -> stringResource(Res.string.clinic_edit)
                         },
                         style = MaterialTheme.typography.headlineMedium,
-                        modifier = Modifier.weight(1f).then(if (editingClinic) Modifier.offset(x = (-8).dp) else Modifier),
+                        modifier = Modifier.weight(1f).semantics { heading() }.then(if (editingClinic) Modifier.offset(x = (-8).dp) else Modifier),
                     )
                     if (unsaved && wide) UnsavedHint(Modifier.padding(end = 16.dp))
                     when {

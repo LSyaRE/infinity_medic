@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.ui
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
@@ -27,7 +28,8 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun CheckboxRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit, label: String, modifier: Modifier = Modifier) {
     Row(
-        modifier.toggleable(checked, role = Role.Checkbox, onValueChange = onCheckedChange).padding(end = 8.dp),
+        modifier.focusRing(MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small)
+            .toggleable(checked, role = Role.Checkbox, onValueChange = onCheckedChange).padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked, onCheckedChange = null, Modifier.padding(12.dp))

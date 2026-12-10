@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.ui
 
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
@@ -155,7 +156,7 @@ fun <S : DialogStep> StepDialog(
             val short = maxHeight / LocalDensity.current.fontScale < ShortDialogHeight
             Column {
                 val intro = @Composable {
-                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                    Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                     Spacer(Modifier.height(12.dp))
                     Stepper(steps, index, if (saving) -1 else reachable, flow, invalid)
                     Spacer(Modifier.height(12.dp))
@@ -201,13 +202,23 @@ fun <S : DialogStep> StepDialog(
 }
 
 /**
- * The step list as a compact stepper that always fits (six steps in 320dp): one numbered circle per step joined by
- * short lines; the current one filled, a ✓ on left valid steps, ⚠ in the error color on ones with errors shown. Each
+ * The step list as a compact stepper: one numbered circle per step joined by
+ * short lines (a progress bar instead where a 48dp target per step doesn't fit, or below 300dp); the current one filled, a ✓ on left valid steps, ⚠ in the error color on ones with errors shown. Each
  * circle is a 48dp target, names its step to screen readers and in a tooltip, and jumps to it while [reachable].
  */
 @Composable
 private fun <S : DialogStep> Stepper(steps: List<S>, index: Int, reachable: Int, flow: StepFlow<S>, invalid: Set<S>) {
     val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // P12: where a 48dp target per step doesn't fit (a narrow phone), a progress bar instead; «Paso n de m · …»
+    // under it already says where you are, and Volver / Siguiente move.
+    if (maxWidth < CompactStepperWidth || maxWidth < 48.dp * steps.size + 8.dp * (steps.size - 1)) {
+        LinearProgressIndicator(
+            progress = { (index + 1f) / steps.size },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        )
+        return@BoxWithConstraints
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         steps.forEachIndexed { i, s ->
             if (i > 0) Box(Modifier.weight(1f).height(1.dp).background(colors.outlineVariant))
@@ -262,7 +273,11 @@ private fun <S : DialogStep> Stepper(steps: List<S>, index: Int, reachable: Int,
             }
         }
     }
+    }
 }
+
+/** Below this content width the [Stepper] is a progress bar, whatever the number of steps. */
+private val CompactStepperWidth = 300.dp
 
 /** Below this height (in 100%-text dp) the title, stepper and hint of a [StepDialog] scroll with the fields (P6). */
 private val ShortDialogHeight = 480.dp

@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.sync
 
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -40,6 +41,10 @@ internal enum class HeaderStatus {
     /** Clinics where the account is a member that can't sync yet ([SyncState.pending]). */
     PENDING,
     SYNCED,
+    ;
+
+    /** P11: a state that needs the user; only moving into one of these is announced. */
+    val problem: Boolean get() = this in setOf(OUTDATED, SERVER_DOWN, OFFLINE, CONFLICTS, FAILED)
 }
 
 /**
@@ -72,7 +77,9 @@ internal fun headerStatus(
 
 /**
  * H6: the header's one connection and sync control, left of the avatar: an icon and a word (icon only when not
- * [wide], the word then in its tooltip and for screen readers), never color alone, announced politely when it changes.
+ * [wide], the word then in its tooltip and for screen readers), never color alone. Screen readers hear the word and
+ * its explanation (the tooltip's text), and are told politely only when it moves into a problem state (offline,
+ * conflicts, failed, outdated, server down), not on every «Sincronizando»/«Sincronizado» or each retry while offline.
  *
  * «Conectar sincronización» asks for the sync password right there, «N conflictos» opens the conflicts, everything
  * else [onOpenServerSettings] (Configuración › Servidor, where sync lives). Draws nothing while all is well on a
@@ -113,6 +120,14 @@ internal fun SyncStatusPill(wide: Boolean, onOpenServerSettings: () -> Unit, mod
         HeaderStatus.SYNCED -> sync?.state?.lastSync?.let { stringResource(Res.string.sync_status_last, displayTime(it).takeLast(5)) }
             ?: stringResource(Res.string.sync_never)
     }
+    // P11: announce a problem once; back to SYNCED/PENDING/CONNECT re-arms it. The 2s keep the live region set long
+    // enough for the platform to pick the change up. ponytail: a fixed delay, an explicit announce API if one lands.
+    var announced by remember { mutableStateOf<HeaderStatus?>(null) }
+    LaunchedEffect(status) {
+        if (status.problem) { delay(2000); announced = status } else if (status != HeaderStatus.SYNCING) announced = null
+    }
+    val live = status.problem && status != announced
+    val spoken = if (tooltip != label) "$label. $tooltip" else label
     // Blocking states sit on errorContainer; «Conectar» is the one to act on, in primary; the rest stay quiet.
     val (background, content) = when (status) {
         HeaderStatus.OUTDATED, HeaderStatus.SERVER_DOWN -> colors.errorContainer to colors.onErrorContainer
@@ -146,7 +161,10 @@ internal fun SyncStatusPill(wide: Boolean, onOpenServerSettings: () -> Unit, mod
         ) {
             Row(
                 Modifier
-                    .clearAndSetSemantics { contentDescription = label; liveRegion = LiveRegionMode.Polite }
+                    .clearAndSetSemantics {
+                        contentDescription = spoken
+                        if (live) liveRegion = LiveRegionMode.Polite
+                    }
                     .heightIn(min = 32.dp)
                     .padding(horizontal = if (wide) 12.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

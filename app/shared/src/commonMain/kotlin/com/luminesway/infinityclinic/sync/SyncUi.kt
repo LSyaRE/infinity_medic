@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.sync
 
+import androidx.compose.ui.draw.clip
+import com.luminesway.infinityclinic.ui.focusRing
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -229,7 +231,8 @@ private fun SyncConflictDialog(sync: SyncController, onClose: () -> Unit) {
 @Composable
 private fun Choice(side: String, value: String, selected: Boolean, onSelect: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected, onClick = onSelect, role = Role.RadioButton).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).focusRing(MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small)
+            .selectable(selected, onClick = onSelect, role = Role.RadioButton).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected, onClick = null)

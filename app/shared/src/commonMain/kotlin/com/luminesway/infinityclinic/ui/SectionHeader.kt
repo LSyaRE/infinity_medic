@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.Icon
@@ -35,7 +37,7 @@ fun SectionHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifi
         IconButton(onClick = onBack) {
             Icon(painterResource(Res.drawable.ic_chevron_left), stringResource(Res.string.action_back))
         }
-        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
         action()
     }
 }

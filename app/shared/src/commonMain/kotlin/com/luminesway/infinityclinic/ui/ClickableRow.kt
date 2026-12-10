@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
  * @param onClick called when the row is clicked, tapped or activated with Enter/Space.
  * @param onClickLabel what activating it does, for screen readers («Editar»); null lets them say only «button».
  * @param shape the row's outline: `RectangleShape` for rows inside an outlined list, the row's rounded shape otherwise.
+ * @param enabled false keeps the row in place but not clickable (a fold held open by an error).
  * @param selected null for a plain row; true/false for an option in a list with a current one (the open patient, the
  *   highlighted search result): screen readers then say whether it is the selected one. It doesn't draw anything:
  *   the caller colors the selected row.
@@ -36,11 +37,12 @@ fun Modifier.clickableRow(
     onClick: () -> Unit,
     onClickLabel: String? = null,
     shape: Shape = RectangleShape,
+    enabled: Boolean = true,
     selected: Boolean? = null,
 ): Modifier = heightIn(min = 48.dp)
     .focusRing(shape)
     .clip(shape)
-    .clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick)
+    .clickable(enabled = enabled, role = Role.Button, onClickLabel = onClickLabel, onClick = onClick)
     .then(if (selected != null) Modifier.semantics { this.selected = selected } else Modifier)
 
 @Preview

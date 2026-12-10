@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -51,7 +53,7 @@ fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = { if (!loading) onDismiss() },
-        title = { Text(title) },
+        title = { Text(title, Modifier.semantics { heading() }) },
         text = {
             Column {
                 Text(body)

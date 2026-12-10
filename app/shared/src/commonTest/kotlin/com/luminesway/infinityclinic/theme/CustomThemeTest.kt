@@ -17,6 +17,11 @@ class CustomThemeTest {
             val ratio = contrast(scheme.primary, scheme.onPrimary)
             assertTrue(ratio >= 4.5f, "seed $seed dark=$dark: primary/onPrimary $ratio")
             assertTrue(contrast(scheme.surface, scheme.onSurface) >= 7f, "seed $seed dark=$dark: surface text")
+            // P12: primary as text (links, text buttons) on the canvas and on raised surfaces.
+            for (bg in listOf(scheme.surface, scheme.background, scheme.surfaceContainerLowest)) {
+                val onBg = contrast(scheme.primary, bg)
+                assertTrue(onBg >= 4.5f, "seed $seed dark=$dark: primary on $bg $onBg")
+            }
         }
     }
 }

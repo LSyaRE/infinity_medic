@@ -156,7 +156,8 @@ internal fun customColorScheme(seed: Color, dark: Boolean): ColorScheme {
     fun neutral(l: Float) = Color.hsl(h, minOf(s * 0.12f, 0.12f), l)
     fun variant(l: Float) = Color.hsl(h, minOf(s * 0.2f, 0.18f), l)
     return if (!dark) {
-        val primary = seed.adjustUntilReadable(on = Color.White, darker = true)
+        // P12: primary is also text (links, text buttons) on the canvas, which is darker than white: readable on both.
+        val primary = seed.adjustUntilReadable(on = listOf(Color.White, neutral(0.97f)), darker = true)
         LightColors.copy(
             primary = primary, onPrimary = Color.White,
             primaryContainer = tone(0.90f, 0.6f), onPrimaryContainer = tone(0.10f),
@@ -174,7 +175,7 @@ internal fun customColorScheme(seed: Color, dark: Boolean): ColorScheme {
         )
     } else {
         val onPrimary = tone(0.15f)
-        val primary = Color.hsl(h, minOf(s, 0.75f), 0.72f).adjustUntilReadable(on = onPrimary, darker = false)
+        val primary = Color.hsl(h, minOf(s, 0.75f), 0.72f).adjustUntilReadable(on = listOf(onPrimary, neutral(0.07f)), darker = false)
         DarkColors.copy(
             primary = primary, onPrimary = onPrimary,
             primaryContainer = tone(0.25f, 0.8f), onPrimaryContainer = tone(0.88f),
@@ -200,12 +201,12 @@ internal fun contrast(a: Color, b: Color): Float {
     return maxOf(la, lb) / minOf(la, lb)
 }
 
-/** Steps lightness (keeping hue and saturation) until text in [on] reads at 4.5:1 on this color. */
-private fun Color.adjustUntilReadable(on: Color, darker: Boolean): Color {
+/** Steps lightness (keeping hue and saturation) until this color and each of [on] read at 4.5:1. */
+private fun Color.adjustUntilReadable(on: List<Color>, darker: Boolean): Color {
     val (h, s, start) = toHsl()
     var l = start
     var color = this
-    while (contrast(color, on) < 4.5f && (if (darker) l > 0f else l < 1f)) {
+    while (on.any { contrast(color, it) < 4.5f } && (if (darker) l > 0f else l < 1f)) {
         l = (l + if (darker) -0.02f else 0.02f).coerceIn(0f, 1f)
         color = Color.hsl(h, s, l)
     }

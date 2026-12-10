@@ -1,5 +1,8 @@
 package com.luminesway.infinityclinic.clinics
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
 import com.luminesway.infinityclinic.ui.ChoiceField
 import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.ui.focusRing
@@ -182,7 +185,7 @@ fun ClinicSwitcher(
             enableUserInput = truncated || compact,
         ) {
             Row(
-                Modifier.focusRing(MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small)
+                Modifier.heightIn(min = 48.dp).focusRing(MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small)
                     .clickable(role = Role.Button, onClickLabel = label) { open = true }
                     .semantics(mergeDescendants = true) { contentDescription = label }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -586,7 +589,7 @@ fun ClinicForm(
                 // The whole row is the control: one target, and the switch is announced with its label.
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clip(MaterialTheme.shapes.small)
+                    modifier = Modifier.heightIn(min = 48.dp).focusRing(MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small)
                         .toggleable(value = share, role = Role.Switch, onValueChange = { share = it })
                         .padding(vertical = 8.dp),
                 ) {
@@ -695,9 +698,14 @@ private fun BranchEditor(
             val forced = regulatoryError != null
             var open by remember { mutableStateOf(false) }
             val expanded = open || forced
+            val foldState = stringResource(if (expanded) Res.string.state_expanded else Res.string.state_collapsed)
+            // A disclosure: read as «Desplegado/Plegado» with expand/collapse actions, not as an on/off switch.
             Row(
-                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                    .toggleable(value = expanded, enabled = !forced, role = Role.Button, onValueChange = { open = it })
+                Modifier.fillMaxWidth().clickableRow({ open = !open }, shape = MaterialTheme.shapes.small, enabled = !forced)
+                    .semantics {
+                        stateDescription = foldState
+                        if (!forced) { if (expanded) collapse { open = false; true } else expand { open = true; true } }
+                    }
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

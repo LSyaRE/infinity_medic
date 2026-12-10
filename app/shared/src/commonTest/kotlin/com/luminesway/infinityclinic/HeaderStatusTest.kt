@@ -28,4 +28,13 @@ class HeaderStatusTest {
         assertEquals(HeaderStatus.PENDING, s(pending = 1))
         assertEquals(HeaderStatus.SYNCED, s())
     }
+
+    /** P11: only these are announced; syncing, synced, pending and «Conectar» stay quiet. */
+    @Test
+    fun onlyProblemsAreAnnounced() {
+        assertEquals(
+            setOf(HeaderStatus.OUTDATED, HeaderStatus.SERVER_DOWN, HeaderStatus.OFFLINE, HeaderStatus.CONFLICTS, HeaderStatus.FAILED),
+            HeaderStatus.entries.filter { it.problem }.toSet(),
+        )
+    }
 }

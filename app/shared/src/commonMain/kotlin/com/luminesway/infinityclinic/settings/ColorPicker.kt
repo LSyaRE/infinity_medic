@@ -1,8 +1,15 @@
 package com.luminesway.infinityclinic.settings
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -26,14 +33,21 @@ import com.luminesway.infinityclinic.ui.focusRing
 import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.stringResource
 
+/** Quick picks, each with the name a screen reader says instead of its hex code. */
 private val Presets = listOf(
-    0xFF0F6E6A, 0xFF1F5FAF, 0xFF4F46E5, 0xFF7B3FA0, 0xFFB4235A, 0xFFC2410C, 0xFF2E7D32, 0xFF475569,
-).map(::Color)
+    0xFF0F6E6A to Res.string.color_teal, 0xFF1F5FAF to Res.string.color_blue, 0xFF4F46E5 to Res.string.color_indigo,
+    0xFF7B3FA0 to Res.string.color_purple, 0xFFB4235A to Res.string.color_raspberry, 0xFFC2410C to Res.string.color_orange,
+    0xFF2E7D32 to Res.string.color_green, 0xFF475569 to Res.string.color_slate,
+).map { (argb, name) -> Color(argb) to name }
 
 /**
  * Any color: a saturation/brightness square, a hue bar, a hex field (the keyboard path) and quick presets.
  * Reports every change; the caller decides what to do with it.
+ *
+ * Screen readers hear the square's saturation and brightness, can set the hue bar like a slider, and pick presets as
+ * radio buttons named by color («Azul»), never by hex. The hue bar and presets are 48dp targets.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColorPicker(color: Color, onColorChange: (Color) -> Unit, modifier: Modifier = Modifier) {
     // Kept as HSV so the hue survives dragging to white or black, where RGB would forget it.
@@ -43,11 +57,18 @@ fun ColorPicker(color: Color, onColorChange: (Color) -> Unit, modifier: Modifier
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val pure = Color.hsv(hsv.h, 1f, 1f)
+        val svLabel = stringResource(Res.string.color_sv_label)
+        val svState = stringResource(Res.string.color_sv_state, (hsv.s * 100).roundToInt(), (hsv.v * 100).roundToInt())
+        val hueLabel = stringResource(Res.string.color_hue_label)
+        val hueState = stringResource(Res.string.color_hue_state, hsv.h.roundToInt())
         Box(
             Modifier.fillMaxWidth().height(180.dp).clip(MaterialTheme.shapes.medium)
                 .background(Brush.horizontalGradient(listOf(Color.White, pure)))
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
-                .semantics { contentDescription = "" }
+                .semantics {
+                    contentDescription = svLabel
+                    stateDescription = svState
+                }
                 .pointerInput(Unit) {
                     fun at(p: Offset) = update(
                         hsv.copy(
@@ -68,9 +89,15 @@ fun ColorPicker(color: Color, onColorChange: (Color) -> Unit, modifier: Modifier
                     drawCircle(Color.Black.copy(alpha = 0.4f), radius = 10.5f.dp.toPx(), center = c, style = Stroke(1.dp.toPx()))
                 },
         )
+        // A 48dp target around the thin bar; read and set like a slider (0–360°).
         Box(
-            Modifier.fillMaxWidth().height(20.dp).clip(CircleShape)
-                .background(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f % 360f, 1f, 1f) }))
+            Modifier.fillMaxWidth().height(48.dp)
+                .semantics {
+                    contentDescription = hueLabel
+                    stateDescription = hueState
+                    progressBarRangeInfo = ProgressBarRangeInfo(hsv.h, 0f..360f)
+                    setProgress { update(hsv.copy(h = it.coerceIn(0f, 359.9f))); true }
+                }
                 .pointerInput(Unit) {
                     fun at(p: Offset) = update(hsv.copy(h = ((p.x / size.width).coerceIn(0f, 1f) * 359.9f)))
                     awaitEachGesture {
@@ -82,26 +109,38 @@ fun ColorPicker(color: Color, onColorChange: (Color) -> Unit, modifier: Modifier
                 .drawWithContent {
                     drawContent()
                     val c = Offset(hsv.h / 360f * size.width, size.height / 2)
-                    drawCircle(Color.White, radius = size.height / 2 + 2.dp.toPx(), center = c, style = Stroke(3.dp.toPx()))
+                    drawCircle(Color.White, radius = 12.dp.toPx(), center = c, style = Stroke(3.dp.toPx()))
                 },
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.fillMaxWidth().height(20.dp).clip(CircleShape)
+                    .background(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f % 360f, 1f, 1f) })),
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(48.dp).clip(MaterialTheme.shapes.small).background(color)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small),
+                    .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small),
             )
             Spacer(Modifier.width(12.dp))
             HexField(color, onColorChange = { onColorChange(it); hsv = it.toHsv() }, Modifier.width(180.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Presets.forEach { preset ->
+        FlowRow(Modifier.selectableGroup()) {
+            Presets.forEach { (preset, name) ->
                 val selected = preset.toHex() == color.toHex()
+                val label = stringResource(name)
                 Box(
-                    Modifier.size(32.dp).focusRing().clip(CircleShape).background(preset)
-                        .border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                        .semantics { contentDescription = "#${preset.toHex()}" }
-                        .clickable { onColorChange(preset); hsv = preset.toHsv() },
-                )
+                    Modifier.size(48.dp).focusRing().clip(CircleShape)
+                        .selectable(selected, role = Role.RadioButton) { onColorChange(preset); hsv = preset.toHsv() }
+                        .semantics { contentDescription = label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(32.dp).clip(CircleShape).background(preset)
+                            .border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
+                    )
+                }
             }
         }
     }

@@ -1097,4 +1097,21 @@
     <string name="shortcut_page_action">Acción principal de la página (el botón relleno)</string>
     <string name="shortcut_step_primary">Siguiente paso o guardar, en formularios</string>
     <string name="shortcut_destination">Ir a Inicio, Pacientes, Agenda… en el orden del menú</string>
+    <string name="color_teal">Verde azulado</string>
+    <string name="color_blue">Azul</string>
+    <string name="color_indigo">Índigo</string>
+    <string name="color_purple">Morado</string>
+    <string name="color_raspberry">Frambuesa</string>
+    <string name="color_orange">Naranja</string>
+    <string name="color_green">Verde</string>
+    <string name="color_slate">Gris pizarra</string>
+    <string name="color_sv_label">Saturación y brillo</string>
+    <string name="color_sv_state">Saturación %1$d por ciento, brillo %2$d por ciento</string>
+    <string name="color_hue_label">Tono</string>
+    <string name="color_hue_state">%1$d grados</string>
+    <string name="search_status_option">%1$s, %2$d de %3$d</string>
+    <plurals name="search_status_count">
+        <item quantity="one">%1$d paciente</item>
+        <item quantity="other">%1$d pacientes</item>
+    </plurals>
 </resources>

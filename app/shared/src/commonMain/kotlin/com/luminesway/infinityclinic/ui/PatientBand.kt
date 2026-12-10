@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -56,7 +58,11 @@ fun PatientBand(
             InitialsAvatar(patient.initials, 40.dp, containerColor = colors.primary)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (nameShown) patient.fullName else patient.displayLabel, style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    if (nameShown) patient.fullName else patient.displayLabel,
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.semantics { heading() },
+                )
                 Text(
                     listOfNotNull(stringResource(Res.string.patient_meta, patient.document, patient.age), patient.branchName).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,

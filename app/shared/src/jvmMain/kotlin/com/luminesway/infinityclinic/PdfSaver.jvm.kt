@@ -1,5 +1,12 @@
 package com.luminesway.infinityclinic
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,6 +49,8 @@ internal actual fun rememberPdfSaver(onDone: (saved: Boolean) -> Unit): (bytes: 
  * Asks whether to sign the PDF before saving it (R-45): pick the `.p12`, type its password, and [onSave] gets the
  * signed bytes; "download without e-signature" hands [pdf] over as it is. A wrong password or file stays here with
  * its error. Until both certificate and password are there, the supporting line says what signing needs.
+ * Opens with the password focused and closes on Esc (not while signing), handled here so it doesn't depend on
+ * the window's back handling reaching this dialog (P12).
  *
  * @param document what is being signed, as said in a sentence («la receta»): the title names it.
  */
@@ -73,11 +82,18 @@ private fun SignPdfDialog(pdf: ByteArray, document: String, onSave: (ByteArray) 
             }
         }
     }
+    val dismiss = { if (!signing) onDismiss() }
+    val passwordFocus = remember { FocusRequester() }
     AlertDialog(
-        onDismissRequest = { if (!signing) onDismiss() },
+        onDismissRequest = dismiss,
         title = { Text(stringResource(Res.string.pdf_sign_title, document)) },
         text = {
-            Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(
+                Modifier.widthIn(max = 420.dp).onPreviewKeyEvent { event ->
+                    (event.type == KeyEventType.KeyDown && event.key == Key.Escape).also { if (it) dismiss() }
+                },
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
                 Text(stringResource(Res.string.pdf_sign_body))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -99,7 +115,10 @@ private fun SignPdfDialog(pdf: ByteArray, document: String, onSave: (ByteArray) 
                         else -> ""
                     },
                     isError = failed,
+                    modifier = Modifier.focusRequester(passwordFocus),
                 )
+                // Here, inside the dialog's own composition, so the field is attached when focus is asked for.
+                LaunchedEffect(Unit) { passwordFocus.requestFocus() }
             }
         },
         confirmButton = {

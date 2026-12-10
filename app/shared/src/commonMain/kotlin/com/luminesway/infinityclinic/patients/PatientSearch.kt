@@ -1,5 +1,8 @@
 package com.luminesway.infinityclinic.patients
 
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import org.jetbrains.compose.resources.pluralStringResource
 import com.luminesway.infinityclinic.ui.WindowSize
 import com.luminesway.infinityclinic.ui.focusRing
 import kotlin.time.Clock
@@ -124,7 +127,7 @@ private fun SearchTriggerField(onClick: () -> Unit, modifier: Modifier) {
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         color = colors.surfaceContainerLowest,
-        border = BorderStroke(1.dp, colors.outlineVariant),
+        border = BorderStroke(1.dp, colors.outline),
         modifier = modifier.focusRing(MaterialTheme.shapes.medium),
     ) {
         Row(Modifier.padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -199,6 +202,8 @@ private fun PalettePanel(
     val colors = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableIntStateOf(0) }
+    // P11: after ↑/↓ the status line announces the highlighted option; after typing, the number of results.
+    var moved by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val paneLabel = stringResource(Res.string.search_open)
@@ -219,6 +224,13 @@ private fun PalettePanel(
         is SearchOption.Patient -> onPatientSelected(option.patient)
         is SearchOption.AddNew -> onAddPatient(option.name)
     }
+    val count = pluralStringResource(Res.plurals.search_status_count, matches.size, matches.size)
+    val highlighted = when (val o = options.getOrNull(current)) {
+        is SearchOption.Patient -> o.patient.displayLabel // R-08: the same label the row shows
+        is SearchOption.AddNew -> stringResource(Res.string.search_add_named, o.name)
+        null -> null
+    }
+    val status = if (moved && highlighted != null) stringResource(Res.string.search_status_option, highlighted, current + 1, options.size) else count
 
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -236,7 +248,7 @@ private fun PalettePanel(
             .onPreviewKeyEvent { event ->
                 (event.type == KeyEventType.KeyDown && event.key == Key.Escape).also { if (it) onDismiss() }
             }
-            .optionKeys(options.size, current, onHighlight = { selected = it }, onPick = { choose(options[it]) }),
+            .optionKeys(options.size, current, onHighlight = { selected = it; moved = true }, onPick = { choose(options[it]) }),
     ) {
         Column {
             Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -254,7 +266,7 @@ private fun PalettePanel(
                     }
                     BasicTextField(
                         value = query,
-                        onValueChange = { query = it; selected = 0 },
+                        onValueChange = { query = it; selected = 0; moved = false },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                         cursorBrush = SolidColor(colors.primary),
@@ -263,7 +275,7 @@ private fun PalettePanel(
                     )
                 }
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = ""; selected = 0 }) {
+                    IconButton(onClick = { query = ""; selected = 0; moved = false }) {
                         Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.search_clear))
                     }
                 } else {
@@ -318,6 +330,14 @@ private fun PalettePanel(
                     }
                 }
             }
+            // P11: a muted count; screen readers hear it politely as it changes, or the highlighted option after ↑/↓.
+            Text(
+                count,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+                    .semantics { contentDescription = status; liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
 }

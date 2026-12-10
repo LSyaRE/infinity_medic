@@ -1,5 +1,11 @@
 package com.luminesway.infinityclinic.settings
 
+import com.luminesway.infinityclinic.ui.focusRing
+import com.luminesway.infinityclinic.ui.clickableRow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -9,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.saveable.rememberSaveable
 import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.window.DialogProperties
@@ -105,9 +110,13 @@ internal fun BackupSection(backups: Backups, email: String, modifier: Modifier =
         // D3: the recovery phrase and restoring another computer's backup are rare: folded behind one row whose
         // hint keeps a missing phrase in sight (in the error color), like the clinic form's «Datos regulatorios».
         var open by rememberSaveable { mutableStateOf(false) }
+        val foldState = stringResource(if (open) Res.string.state_expanded else Res.string.state_collapsed)
         Row(
-            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                .toggleable(value = open, role = Role.Button, onValueChange = { open = it })
+            Modifier.fillMaxWidth().clickableRow({ open = !open }, shape = MaterialTheme.shapes.small)
+                .semantics {
+                    stateDescription = foldState
+                    if (open) collapse { open = false; true } else expand { open = true; true }
+                }
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -179,7 +188,8 @@ private fun RestoreDialog(names: List<String>, onConfirm: (String) -> Unit, onDi
                 Text(stringResource(Res.string.backup_restore_body))
                 for (name in names) {
                     Row(
-                        Modifier.fillMaxWidth().selectable(name == selected, onClick = { selected = name }, role = Role.RadioButton),
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).focusRing(MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small)
+                            .selectable(name == selected, onClick = { selected = name }, role = Role.RadioButton),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(name == selected, onClick = null)

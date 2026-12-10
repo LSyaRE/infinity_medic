@@ -1096,4 +1096,21 @@
     <string name="shortcut_page_action">The page’s main action (the filled button)</string>
     <string name="shortcut_step_primary">Next step or save, in forms</string>
     <string name="shortcut_destination">Go to Home, Patients, Schedule… in menu order</string>
+    <string name="color_teal">Teal</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_indigo">Indigo</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_raspberry">Raspberry</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_green">Green</string>
+    <string name="color_slate">Slate gray</string>
+    <string name="color_sv_label">Saturation and brightness</string>
+    <string name="color_sv_state">Saturation %1$d percent, brightness %2$d percent</string>
+    <string name="color_hue_label">Hue</string>
+    <string name="color_hue_state">%1$d degrees</string>
+    <string name="search_status_option">%1$s, %2$d of %3$d</string>
+    <plurals name="search_status_count">
+        <item quantity="one">%1$d patient</item>
+        <item quantity="other">%1$d patients</item>
+    </plurals>
 </resources>

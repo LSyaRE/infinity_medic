@@ -140,19 +140,23 @@ private fun PageField(info: PageInfo, onPageChange: (Int) -> Unit) {
         keyboardActions = KeyboardActions(onGo = { commit() }),
         modifier = Modifier
             .width(44.dp)
+            .heightIn(min = 48.dp) // the target; the drawn field stays compact inside it
             .semantics { contentDescription = label }
             .onFocusChanged { if (!it.isFocused) commit() }
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Enter && event.type == KeyEventType.KeyDown) { commit(); true } else false
             },
         decorationBox = { inner ->
-            Box(
-                Modifier
-                    .background(colors.surfaceContainerLowest, MaterialTheme.shapes.small)
-                    .border(1.dp, colors.outlineVariant, MaterialTheme.shapes.small)
-                    .padding(vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) { inner() }
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(colors.surfaceContainerLowest, MaterialTheme.shapes.small)
+                        .border(1.dp, colors.outline, MaterialTheme.shapes.small)
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) { inner() }
+            }
         },
     )
 }

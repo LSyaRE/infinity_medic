@@ -101,6 +101,7 @@ fun RoleTag(role: Role, modifier: Modifier = Modifier) {
             stringResource(role.label),
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
