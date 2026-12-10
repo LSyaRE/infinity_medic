@@ -75,10 +75,11 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
     // Development only (IntelliJ runs with -Dio.ktor.development=true): a known account to try the app.
     // register() ignores an existing email, so restarts don't fail or reset its password.
     if (developmentMode) authService.register(DEMO_EMAIL, DEMO_PASSWORD)
-    // Closed accounts are erased a year after closing: checked at start-up and then once a day.
+    // Closed accounts are erased a year after closing, and expired sessions dropped: at start-up and then once a day.
     launch {
         while (true) {
             purgeClosedAccounts(db)
+            authService.purgeExpiredSessions()
             delay(1.days)
         }
     }

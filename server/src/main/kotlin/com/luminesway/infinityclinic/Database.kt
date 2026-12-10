@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.consultations.IssuerColumns
 import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
+import com.luminesway.infinityclinic.auth.Sessions
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.ExportService
 import com.luminesway.infinityclinic.patients.DocumentType
@@ -457,7 +458,7 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
         SchemaUtils.create(RestCertificates, Prescriptions)
         SchemaUtils.create(Consents, ConsentAttachments)
-        SchemaUtils.create(ErasureRequests, ClinicExports, ServerMeta)
+        SchemaUtils.create(ErasureRequests, ClinicExports, ServerMeta, Sessions)
         if (ServerMeta.selectAll().where { ServerMeta.key eq EPOCH }.empty()) {
             ServerMeta.insert { it[ServerMeta.key] = EPOCH; it[ServerMeta.value] = UUID.randomUUID().toString() }
         }
