@@ -58,6 +58,11 @@ fun AuthScreen(
                     withDismissAction = true,
                     duration = SnackbarDuration.Long,
                 )
+                AuthResult.ClientOutdated -> snackbar.showSnackbar(
+                    getString(Res.string.client_outdated),
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Long,
+                )
             }
         }
     }

@@ -386,6 +386,9 @@
     <string name="sync_error_password">Contraseña incorrecta para esa cuenta en el servidor.</string>
     <string name="sync_error_rejected">El servidor rechazó algunos datos. Revisa que estén completos.</string>
     <string name="sync_error_insecure">El servidor de sincronización debe usar https://. Cambia la dirección en Ajustes › Servidor.</string>
+    <string name="sync_error_outdated">Esta versión de la app ya no puede sincronizar. Actualízala.</string>
+    <string name="client_outdated">Actualiza la app para seguir trabajando con el servidor.</string>
+    <string name="client_outdated_badge">Actualiza la app</string>
     <string name="sync_password_title">Conectar con el servidor</string>
     <string name="sync_password_body">Escribe la contraseña de %1$s en el servidor. Si la cuenta aún no existe allí, se crea con esta contraseña.</string>
     <string name="sync_password">Contraseña</string>
