@@ -89,6 +89,7 @@ internal fun patientSteps(showClinical: Boolean, withRepresentative: Boolean): L
  * the first surname, for the user to move if needed.
  * R-02: the document comes with its type, cédula by default; a cédula is checked with its check digit.
  * R-06: a minor, or a patient marked legally incapable, gets a step for the legal representative, all of it required.
+ * Their document may be a cédula, passport or refugee card (F3, R-02), never "without document": who signs must be identified.
  * Without [showClinical] (R-21: reception and administration) the health step is left out; the server rejects it anyway.
  *
  * With [editing], the same steps edit that patient, prefilled: the document and branch stay (the server keeps them),
@@ -137,6 +138,8 @@ fun NewPatientDialog(
     var catastrophic by remember { mutableStateOf(p?.catastrophic ?: false) }
     var representativeName by remember { mutableStateOf(p?.representativeName.orEmpty()) }
     var representativeDocument by remember { mutableStateOf(p?.representativeDocument.orEmpty()) }
+    // R-06, R-02 (F3): a cédula, passport or refugee card; records from before F3 have none, which means a cédula.
+    var representativeDocumentType by remember { mutableStateOf(p?.representativeDocumentType ?: DocumentType.CEDULA) }
     var representativeRelation by remember { mutableStateOf(p?.representativeRelation.orEmpty()) }
     var representativePhone by remember { mutableStateOf(p?.representativePhone.orEmpty()) }
     // A step shows its errors only after the user tried to leave it, then they update live while fixing.
@@ -150,7 +153,7 @@ fun NewPatientDialog(
         branchId = branchId, branchIds = branches.mapTo(HashSet()) { it.id }, documentType = documentType,
         legallyIncapable = legallyIncapable, representativeName = rep(representativeName),
         representativeDocument = rep(representativeDocument), representativeRelation = rep(representativeRelation),
-        representativePhone = rep(representativePhone),
+        representativePhone = rep(representativePhone), representativeDocumentType = representativeDocumentType,
     )
     fun errorOf(vararg kinds: PatientError) = kinds.firstOrNull { it in errors && it.step in attempted }?.message
 
@@ -193,6 +196,7 @@ fun NewPatientDialog(
                     representativeDocument = rep(representativeDocument).orNull(),
                     representativeRelation = rep(representativeRelation).orNull(),
                     representativePhone = rep(representativePhone).orNull(),
+                    representativeDocumentType = representativeDocumentType.takeIf { withRepresentative },
                 ),
             )
             // An earlier step went invalid after leaving it (e.g. edited back): send the user there.
@@ -205,6 +209,7 @@ fun NewPatientDialog(
         firstSurname, secondSurname, firstName, middleName, document, documentType, birthDate, sex, phone, email, address,
         emergencyName, emergencyRelation, emergencyPhone, bloodType, allergies, conditions, medications, branchId,
         legallyIncapable, catastrophic, representativeName, representativeDocument, representativeRelation, representativePhone,
+        representativeDocumentType,
     )
     val initialFields = remember { fields }
     val dirty = fields != initialFields
@@ -292,10 +297,21 @@ fun NewPatientDialog(
                     representativeName, { representativeName = it }, stringResource(Res.string.new_patient_representative_name),
                     error = missing(representativeName), modifier = Modifier.focusRequester(firstField),
                 )
+                ChipField(stringResource(Res.string.new_patient_document_type), error = null) {
+                    DocumentType.entries.filter { it != DocumentType.SIN_DOCUMENTO }.forEach { type ->
+                        FilterChip(
+                            selected = representativeDocumentType == type, onClick = { representativeDocumentType = type },
+                            label = { Text(stringResource(type.label)) },
+                        )
+                    }
+                }
+                val cedula = representativeDocumentType == DocumentType.CEDULA
                 FormField(
                     representativeDocument, { representativeDocument = it }, stringResource(Res.string.new_patient_representative_document),
-                    error = missing(representativeDocument) ?: errorOf(PatientError.REPRESENTATIVE_DOCUMENT_INVALID),
-                    keyboardType = KeyboardType.Number,
+                    // Only a cédula has digits to check; a passport or refugee card can only be too long.
+                    error = missing(representativeDocument) ?: errorOf(PatientError.REPRESENTATIVE_DOCUMENT_INVALID)
+                        ?.let { if (cedula) it else Res.string.new_patient_document_too_long },
+                    keyboardType = if (cedula) KeyboardType.Number else KeyboardType.Text,
                 )
                 FormField(
                     representativeRelation, { representativeRelation = it }, stringResource(Res.string.new_patient_representative_relation),

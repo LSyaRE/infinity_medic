@@ -386,6 +386,7 @@ class PatientService(private val db: Database, private val anchor: AccessLogAnch
         this[Patients.representativeDocument] = p.representativeDocument
         this[Patients.representativeRelation] = p.representativeRelation
         this[Patients.representativePhone] = p.representativePhone
+        this[Patients.representativeDocumentType] = p.representativeDocumentType?.name // F3, R-02
     }
 
     internal fun toPatient(r: ResultRow) = PatientSummary(
@@ -409,6 +410,7 @@ class PatientService(private val db: Database, private val anchor: AccessLogAnch
         representativeDocument = r[Patients.representativeDocument],
         representativeRelation = r[Patients.representativeRelation],
         representativePhone = r[Patients.representativePhone],
+        representativeDocumentType = r[Patients.representativeDocumentType]?.let(DocumentType::valueOf),
         bloodType = r.getOrNull(PatientClinical.bloodType),
         allergies = r.getOrNull(PatientClinical.allergies),
         conditions = r.getOrNull(PatientClinical.conditions),

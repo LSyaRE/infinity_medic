@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic.consultations
 
 import com.luminesway.infinityclinic.clinics.clinic
 import com.luminesway.infinityclinic.clinics.visibleClinics
+import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.ConsultationDiagnoses
 import com.luminesway.infinityclinic.Consultations
@@ -15,6 +16,7 @@ import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.clinics.owner
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
+import com.luminesway.infinityclinic.patients.ageText
 import com.luminesway.infinityclinic.patients.documentLabel
 import com.luminesway.infinityclinic.patients.establishment
 import com.luminesway.infinityclinic.pdf.branchZone
@@ -38,6 +40,7 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.time.Instant
+import kotlin.time.Duration.Companion.days
 
 /**
  * Prescriptions (R-43) of the patients a clinic sees. R-12: only reads and inserts; voiding and reissuing are new rows.
@@ -59,6 +62,8 @@ class PrescriptionService(private val db: Database) {
         data object AlreadyReplaced : Outcome
         /** R-43: [Prescription.replacesId] is someone else's and the account isn't the clinic's administrator. */
         data object NotAllowed : Outcome
+        /** R-42 (F3): the prescriber's profile lacks something [gaps] asks for. */
+        data object ProfileIncomplete : Outcome
     }
 
     /**
@@ -106,8 +111,11 @@ class PrescriptionService(private val db: Database) {
         ) return@transaction Outcome.NoDiagnosis
         val issued = syncedAt ?: System.currentTimeMillis()
         val issuer = p.issuer.orProfileOf(by, syncedAt != null)
+        // R-42 (F3): issuing needs a complete profile. Voiding issues nothing, and a sync copy keeps the issuer it had.
+        if (!voiding && syncedAt == null && issuer.gaps().isNotEmpty()) return@transaction Outcome.ProfileIncomplete
         val stored = p.copy(
             consultationId = consultationId, items = if (voiding) emptyList() else p.items, controlled = p.controlled && !voiding,
+            warningSigns = p.warningSigns.takeUnless { voiding }, recommendations = p.recommendations.takeUnless { voiding },
             clinicId = clinicId, document = document, authorEmail = by, issuedAt = issued, replacedById = null, issuer = issuer,
         )
         val id = Prescriptions.insert {
@@ -120,6 +128,8 @@ class PrescriptionService(private val db: Database) {
             it[status] = stored.status.name
             it[controlled] = stored.controlled
             it[items] = Json.encodeToString(stored.items)
+            it[warningSigns] = stored.warningSigns
+            it[recommendations] = stored.recommendations
             it[replacesId] = stored.replacesId
             Prescriptions.issuer.write(it, issuer)
         }[Prescriptions.id]
@@ -131,6 +141,11 @@ class PrescriptionService(private val db: Database) {
      * The PDF of the issued prescription [id] (R-43) through the T17 generator (R-40), with the prescriber's details
      * (R-42), logged as a PRINT by [by] in the same transaction (R-22). Null, and nothing logged, if there is no such
      * EMITIDA prescription of a live patient among [clinicIds]. A voided or reissued one prints marked as not valid.
+     *
+     * F3 (AM 0031‑2020 art. 6 ⚠️): city (the patient's branch), age in years and months under 5 ([ageText]), allergies
+     * or "no registradas", the CIE‑10 diagnosis on every prescription, quantities in numbers and words, the
+     * antimicrobial validity, and a tear-off part ([com.luminesway.infinityclinic.pdf.PdfWriter.cutLine]) with the
+     * indications for the patient.
      */
     fun pdf(clinicIds: List<Long>, document: String, id: Long, by: String, now: Long = System.currentTimeMillis()): ByteArray? = transaction(db) {
         val row = patients.patientRows.selectAll()
@@ -146,6 +161,9 @@ class PrescriptionService(private val db: Database) {
         confidentialPdf("Receta", now, branchZone(row)) {
             title(if (p.controlled) "Receta (psicotrópico o estupefaciente)" else "Receta")
             text("Receta n.º ${p.id} · emitida el ${date(p.issuedAt)}")
+            // R-43 (AM 0031‑2020 art. 6 ⚠️): city and date (dd/mm/aaaa) of the prescription.
+            field("Ciudad", row.getOrNull(Branches.city)?.ifBlank { null } ?: "—")
+            field("Fecha", date(p.issuedAt, time = false))
             p.replacedById?.let { newer -> all.single { it.id == newer } }?.let {
                 text(
                     if (it.status == PrescriptionStatus.ANULADA) "ANULADA el ${date(it.issuedAt)}: no es válida."
@@ -158,25 +176,41 @@ class PrescriptionService(private val db: Database) {
             field("Nombre", patient.displayLabel) // R-08: the document for a catastrophic disease
             field(patient.documentType?.let(::documentLabel) ?: "Documento", patient.document)
             field("Historia clínica n.º", patient.document) // R-03: the document is the record number
-            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toKotlinLocalDate()
-            field("Edad", "${patient.ageOn(today)} años")
-            if (p.controlled) {
-                // ACESS‑2022‑0046: recorded with the CIE‑10 diagnosis. Not the official ACESS form (its number and QR).
-                ConsultationDiagnoses.selectAll().where { ConsultationDiagnoses.consultationId eq p.consultationId }
-                    .orderBy(ConsultationDiagnoses.position)
-                    .forEach { field("Diagnóstico", "${it[ConsultationDiagnoses.code]} ${it[ConsultationDiagnoses.description]}") }
-                text("Registro de la prescripción. No sustituye al formato oficial de receta especial de ACESS.")
-            }
+            // R-43: the age when prescribed, in years and months under 5 (AM 0031‑2020 art. 6 ⚠️).
+            field("Edad", ageText(patient.birthDate, Instant.ofEpochMilli(p.issuedAt).atZone(zone).toLocalDate().toKotlinLocalDate()))
+            field("Alergias", patient.allergies ?: "no registradas") // never left out: the agreement asks for them
+            // R-43: the CIE‑10 diagnosis on every prescription (AM 0031‑2020 art. 6 ⚠️; ACESS‑2022‑0046 for controlled ones).
+            ConsultationDiagnoses.selectAll().where { ConsultationDiagnoses.consultationId eq p.consultationId }
+                .orderBy(ConsultationDiagnoses.position)
+                .forEach { field("Diagnóstico", "${it[ConsultationDiagnoses.code]} ${it[ConsultationDiagnoses.description]}") }
+            // ACESS‑2022‑0046: not the official ACESS form (its number and QR).
+            if (p.controlled) text("Registro de la prescripción. No sustituye al formato oficial de receta especial de ACESS.")
             heading("Prescripción")
             p.items.forEachIndexed { i, item ->
                 // LOS art. 7 g: the generic name first, the brand after it.
-                subheading("${i + 1}. ${item.genericName}${item.brandName?.let { " ($it)" }.orEmpty()} ${item.concentration}")
+                subheading("${i + 1}. ${item.label()}")
                 field("Forma farmacéutica", item.form)
-                field("Cantidad", item.quantity)
-                field("Indicaciones", "${item.dose}, ${item.frequency}, vía ${item.route}, durante ${item.durationDays} días")
+                field("Cantidad", item.quantityText()) // in numbers and words; free text on a record from before F3
+                field("Indicaciones", item.posology())
+                if (item.antimicrobial) {
+                    val until = date(p.issuedAt + ANTIMICROBIAL_VALID_DAYS.days.inWholeMilliseconds, time = false)
+                    field("Antimicrobiano", "válida por $ANTIMICROBIAL_VALID_DAYS días, hasta el $until")
+                }
             }
             // R-42: who prescribes, as their profile said when issuing (R-11).
             issuerSection(issuer, p.authorEmail)
+            // R-43: the tear-off indications for the patient, DCI first, with who to call.
+            cutLine()
+            heading("Indicaciones para el paciente")
+            p.items.forEachIndexed { i, item ->
+                subheading("${i + 1}. ${item.label()}")
+                text(item.posology())
+            }
+            field("Signos de alarma", p.warningSigns)
+            field("Recomendaciones", p.recommendations)
+            field("Profesional", issuer.name ?: p.authorEmail)
+            field("Registro ACESS", issuer.acessRegistration)
+            field("Teléfono", issuer.phone)
         }
     }
 
@@ -184,6 +218,12 @@ class PrescriptionService(private val db: Database) {
         .where { (Prescriptions.clinicId eq clinicId) and (Prescriptions.document eq document) }
         .orderBy(Prescriptions.id).toList()
 }
+
+/** LOS art. 7 g: "Amoxicilina (Amoxil) 500 mg", the generic name first, the brand after it. */
+private fun PrescriptionItem.label() = "$genericName${brandName?.let { " ($it)" }.orEmpty()} $concentration"
+
+/** "1 cápsula, cada 8 horas, vía oral, durante 7 días". */
+private fun PrescriptionItem.posology() = "$dose, $frequency, vía $route, durante $durationDays ${if (durationDays == 1) "día" else "días"}"
 
 /**
  * [rows] of [Prescriptions] with their author's name, each knowing which row voids or replaces it (every version must
@@ -201,6 +241,8 @@ internal fun toPrescriptions(rows: List<ResultRow>): List<Prescription> {
             controlled = it[Prescriptions.controlled],
             status = PrescriptionStatus.valueOf(it[Prescriptions.status]),
             replacesId = it[Prescriptions.replacesId],
+            warningSigns = it[Prescriptions.warningSigns],
+            recommendations = it[Prescriptions.recommendations],
             id = it[Prescriptions.id],
             clinicId = it[Prescriptions.clinicId],
             document = it[Prescriptions.document],
@@ -219,7 +261,8 @@ internal fun toPrescriptions(rows: List<ResultRow>): List<Prescription> {
  * (LOS art. 168, [prescribes]), else 403. Mounted inside [clinical]. R-43: voiding or reissuing is for the original's author or the clinic's
  * administrator (who still needs clinical access to void), others get 403; a controlled prescription for a patient
  * stored as [DocumentType.SIN_DOCUMENTO] (R-02; by type, not by the number) is a 400 CONTROLLED_NO_DOCUMENT. A clinic the account isn't in, or a patient it doesn't see, 404.
- * R-46: nothing here sends the prescription to the patient.
+ * R-46: nothing here sends the prescription to the patient. R-42 (F3): issuing or reissuing with a profile that has
+ * [gaps] is a 400 [PROFILE_INCOMPLETE]; voiding and sync copies aren't checked.
  */
 fun Route.prescriptionRoutes(service: PrescriptionService) {
     route("/prescriptions") {
@@ -235,7 +278,8 @@ fun Route.prescriptionRoutes(service: PrescriptionService) {
             if (!voiding && !clinic.myStaffType.prescribes) return@post call.respond(HttpStatusCode.Forbidden)
             val syncedAt = call.syncedCreatedAt(sent.authorEmail)
             val document = call.parameters["document"].orEmpty()
-            val errors = sent.validate(service.documentType(call.visibleClinics, document))
+            // R-43 (F3): a sync copy issued before F3 keeps its free-text quantity.
+            val errors = sent.validate(service.documentType(call.visibleClinics, document), allowLegacy = syncedAt != null)
             if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
             when (val outcome = service.create(call.visibleClinics, document, sent, call.owner, syncedAt, clinic.isAdmin)) {
                 is PrescriptionService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.prescription)
@@ -245,6 +289,7 @@ fun Route.prescriptionRoutes(service: PrescriptionService) {
                 PrescriptionService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
                 PrescriptionService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
                 PrescriptionService.Outcome.NotAllowed -> call.respond(HttpStatusCode.Forbidden)
+                PrescriptionService.Outcome.ProfileIncomplete -> call.respond(HttpStatusCode.BadRequest, listOf(PROFILE_INCOMPLETE))
             }
         }
         get("/{pid}/pdf") {

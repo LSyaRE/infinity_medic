@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.auth.AuthApi
 import com.luminesway.infinityclinic.auth.AuthResult
 import com.luminesway.infinityclinic.auth.Profile
+import com.luminesway.infinityclinic.auth.Profession
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicApi
@@ -448,7 +449,7 @@ class SyncTest {
         val there = startServer()
         val email = "doc@clinica.com"
         val token = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
-        AuthApi(server = { here }).saveProfile(token, Profile(name = "Dra. Ana", specialty = "Medicina general")).value()
+        AuthApi(server = { here }).saveProfile(token, Profile(name = "Dra. Ana", specialty = "Medicina general", cedula = "0102030400", profession = Profession.MEDICINE, acessRegistration = "1005-2019-123")).value()
         val clinic = ClinicApi(server = { here }).save(
             token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1", typology = Typology.HEALTH_CENTER_A))),
         ).value()
@@ -468,8 +469,8 @@ class SyncTest {
         val paperVisit = System.currentTimeMillis() - 86_400_000
         val first = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos", branchId = branch, attendedAt = paperVisit, transcribedFromPaper = true, attendedDayOnly = true)).value()
         val fixed = consultations.create(token, clinic.id, doc, Consultation(reason = "Tos y fiebre", diagnoses = listOf(flu), replacesId = first.id, branchId = branch)).value()
-        val item = PrescriptionItem("Paracetamol", null, "500 mg", "tableta", "oral", "10 tabletas", "1 tableta", "cada 8 horas", 3)
-        PrescriptionApi(server = { here }).create(token, clinic.id, doc, Prescription(fixed.id, listOf(item))).value()
+        val item = PrescriptionItem("Paracetamol", null, "500 mg", "tableta", "oral", "tabletas", "1 tableta", "cada 8 horas", 3, quantityAmount = 10, antimicrobial = true)
+        PrescriptionApi(server = { here }).create(token, clinic.id, doc, Prescription(fixed.id, listOf(item), warningSigns = "Fiebre alta")).value()
         // R-44: rest from the day of the visit (in Ecuador, as the server checks it), after a hospital stay.
         val seen = Clock.System.todayIn(TimeZone.of("America/Guayaquil"))
         val cert = RestCertificate(
@@ -504,7 +505,7 @@ class SyncTest {
             val r = RestCertificateApi(server = { url }).list(t, clinicId, doc).value()
             val k = ConsentApi(server = { url }).list(t, clinicId, doc).value()
             return c.map { listOf(it.reason, it.authorEmail, it.createdAt, it.attendedAt, it.transcribedFromPaper, it.attendedDayOnly, pos(it.replacesId), it.diagnoses) } +
-                p.map { listOf(it.authorEmail, it.issuedAt, pos(it.consultationId), it.items, it.issuer) } +
+                p.map { listOf(it.authorEmail, it.issuedAt, pos(it.consultationId), it.items, it.warningSigns, it.issuer) } +
                 r.map { listOf(it.authorEmail, it.createdAt, pos(it.consultationId), it.from, it.to, it.hospitalizedFrom, it.hospitalizedTo, it.issuer) } +
                 k.map {
                     listOf(

@@ -44,6 +44,8 @@ import com.luminesway.infinityclinic.auth.ProfileAvatar
 import com.luminesway.infinityclinic.auth.ProfileScreen
 import com.luminesway.infinityclinic.clinics.TeamScreen
 import com.luminesway.infinityclinic.consultations.ConsultationsScreen
+import com.luminesway.infinityclinic.consultations.IssuerGap
+import com.luminesway.infinityclinic.consultations.issuerGaps
 import com.luminesway.infinityclinic.consultations.prescribes
 import com.luminesway.infinityclinic.destinationsFor
 import com.luminesway.infinityclinic.clinics.Clinic
@@ -524,6 +526,9 @@ fun MainScreen(
                         myEmail = session.email,
                         missingRepresentative = patient.missingRepresentative(today()),
                         documentType = patient.documentType,
+                        // R-42 (F3): until the profile loads, assume it's incomplete; the server checks anyway.
+                        issuerGaps = profile?.issuerGaps() ?: IssuerGap.entries.toSet(),
+                        onOpenProfile = { goTo(Destination.PROFILE) },
                     )
                 } else {
                     PatientOverview(

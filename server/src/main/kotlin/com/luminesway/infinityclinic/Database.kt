@@ -136,6 +136,7 @@ object Patients : Table("patients") {
     val representativeDocument = varchar("representative_document", 32).nullable()
     val representativeRelation = varchar("representative_relation", 80).nullable()
     val representativePhone = varchar("representative_phone", 40).nullable()
+    val representativeDocumentType = varchar("representative_document_type", 16).nullable() // DocumentType name; null = cédula (F3)
     val branchId = long("branch_id").references(Branches.id).nullable()
     val createdAt = long("created_at") // epoch millis, for "newest first"
     /** Soft delete: out of every list and search, still stored, and restorable. Its document stays taken in the clinic. */
@@ -299,6 +300,8 @@ object Prescriptions : Table("prescriptions") {
     val status = varchar("status", 16) // PrescriptionStatus name
     val controlled = bool("controlled")
     val items = text("items") // List<PrescriptionItem> JSON
+    val warningSigns = text("warning_signs").nullable() // R-43 (F3): tear-off indications
+    val recommendations = text("recommendations").nullable()
     internal val issuer = IssuerColumns(this) // R-11, R-42: the author's profile when issued
     val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
     override val primaryKey = PrimaryKey(id)
@@ -331,6 +334,7 @@ object Consents : Table("consents") {
     val representativeDocument = varchar("representative_document", 32).nullable()
     val representativeRelation = varchar("representative_relation", 80).nullable()
     val representativePhone = varchar("representative_phone", 40).nullable()
+    val representativeDocumentType = varchar("representative_document_type", 16).nullable() // DocumentType name; null = cédula (F3)
     internal val issuer = IssuerColumns(this)
     val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
     override val primaryKey = PrimaryKey(id)

@@ -116,6 +116,18 @@ class PdfWriter internal constructor(
     /** Plain text; line breaks in it are kept. */
     fun text(text: String) = write(text, REGULAR, 10f)
 
+    /**
+     * A dashed line across the page with "Recortar por aquí" in the middle, without a page break: where a tear-off
+     * part starts (R-43, the prescription's indications for the patient).
+     */
+    fun cutLine() {
+        val label = " Recortar por aquí "
+        val size = 8f
+        val dash = REGULAR.getStringWidth("- ") / 1000 * size
+        val dashes = "- ".repeat(((WIDTH - REGULAR.getStringWidth(label) / 1000 * size) / 2 / dash).toInt()).trim()
+        write("$dashes$label$dashes", REGULAR, size, spaceBefore = 16f)
+    }
+
     private fun write(text: String, font: PDFont, size: Float, spaceBefore: Float = 0f) {
         val leading = size * 1.35f
         if (stream != null) y -= spaceBefore

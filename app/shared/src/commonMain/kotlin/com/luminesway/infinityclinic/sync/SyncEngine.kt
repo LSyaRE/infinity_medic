@@ -101,7 +101,7 @@ internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone", "typolog
 internal val PATIENT_FIELDS = listOf(
     "firstSurname", "secondSurname", "firstName", "middleName", "birthDate", "sex", "phone", "email", "address", "emergencyName", "emergencyRelation", "emergencyPhone",
     "bloodType", "allergies", "conditions", "medications", "documentType",
-    "legallyIncapable", "representativeName", "representativeDocument", "representativeRelation", "representativePhone",
+    "legallyIncapable", "representativeName", "representativeDocument", "representativeRelation", "representativePhone", "representativeDocumentType",
     "catastrophic",
 )
 

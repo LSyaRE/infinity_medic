@@ -61,6 +61,8 @@ class RestCertificateService(private val db: Database) {
         /** [RestCertificate.replacesId] is not a certificate of this patient. */
         data object NoOriginal : Outcome
         data object AlreadyReplaced : Outcome
+        /** R-42 (F3): the issuer's profile lacks something [gaps] asks for. */
+        data object ProfileIncomplete : Outcome
     }
 
     /**
@@ -95,6 +97,9 @@ class RestCertificateService(private val db: Database) {
             c.validate(clinic.myStaffType, issuer.specialty, typology, consultation.diagnoses, attendedOn, issuedOn)
         }
         if (errors.isNotEmpty()) return@transaction Outcome.Invalid(errors)
+        // R-42 (F3): only a complete professional profile issues (after NOT_ALLOWED, so staff who can't issue still get
+        // 403); a sync copy keeps the issuer it had.
+        if (syncedAt == null && issuer.gaps().isNotEmpty()) return@transaction Outcome.ProfileIncomplete
         c.replacesId?.let { original ->
             RestCertificates.selectAll()
                 .where { (RestCertificates.id eq original) and (RestCertificates.clinicId eq clinicId) and (RestCertificates.document eq document) }
@@ -176,7 +181,8 @@ class RestCertificateService(private val db: Database) {
             field("Fecha de alta", cert.hospitalizedTo?.let(::day))
             field("Presenta síntomas", cert.symptomatic?.let { if (it) "Sí" else "No" })
 
-            issuerSection(issuer, cert.authorEmail) // R-42, as when issued (R-11)
+            // R-42, as when issued (R-11). R-44 (F3, D-F3-1 option A): the specialty behind 7 days is self-declared.
+            issuerSection(issuer, cert.authorEmail, specialtyLabel = "Especialidad (declarada por el profesional)")
             text("\n\n\nFirma y sello: ______________________________")
         }
     }
@@ -280,6 +286,7 @@ fun Route.restCertificateRoutes(service: RestCertificateService) {
                 )
                 RestCertificateService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
                 RestCertificateService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
+                RestCertificateService.Outcome.ProfileIncomplete -> call.respond(HttpStatusCode.BadRequest, listOf(PROFILE_INCOMPLETE))
             }
         }
         get("/{certificateId}/pdf") {

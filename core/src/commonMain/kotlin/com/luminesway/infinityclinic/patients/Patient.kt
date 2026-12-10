@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.auth.EMAIL_REGEX
 import com.luminesway.infinityclinic.isValidCedula
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
 import kotlinx.datetime.todayIn
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
@@ -89,6 +90,11 @@ data class PatientSummary(
      * the request doesn't bring the contact back.
      */
     val contactErasedAt: Long? = null,
+    /**
+     * R-06, R-02 (F3): the kind of ID [representativeDocument] is: a cédula, passport or refugee card. Null, as on
+     * records from before F3, means a cédula.
+     */
+    val representativeDocumentType: DocumentType? = null,
 ) {
     /** "Torres Pérez Ana María": the cédula's order. What lists show and search looks in. */
     val fullName: String
@@ -170,6 +176,17 @@ fun completedYears(birth: LocalDate, date: LocalDate): Int {
     return if (birthdayPassed) years else years - 1
 }
 
+/**
+ * The age a prescription prints (R-43, AM 0031‑2020 art. 6 ⚠️): under 5 completed years, in years and months
+ * ("4 años 11 meses", months completed since the last birthday); from 5 on, in years ("34 años").
+ */
+fun ageText(birth: LocalDate, on: LocalDate): String {
+    val years = completedYears(birth, on)
+    if (years >= 5) return "$years años"
+    val months = (on.year - birth.year) * 12 + (on.month.number - birth.month.number) - (if (on.day < birth.day) 1 else 0) - years * 12
+    return "$years ${if (years == 1) "año" else "años"} $months ${if (months == 1) "mes" else "meses"}"
+}
+
 /** Age of majority in Ecuador. */
 const val ADULT_AGE = 18
 
@@ -207,7 +224,10 @@ enum class PatientError {
  * R-06: when [needsRepresentative], the representative's four fields are required, also when editing in the app
  * (C24). [representativeRequired] false is only for records from before R-06, which stay valid until someone edits
  * them in the app: a sync copy ([SYNC_COPY_HEADER]) or a server update of a record that already lacked one.
- * A representative's document, when given, must pass [isValidCedula].
+ * A representative's document, when given, must match its [representativeDocumentType] (F3, R-02): a cédula (or
+ * null, records from before F3) passes [isValidCedula]; a passport or refugee card is at most
+ * [MAX_REPRESENTATIVE_DOCUMENT] characters; [DocumentType.SIN_DOCUMENTO] is refused, since whoever signs for someone
+ * else must identify themselves.
  */
 fun validateNewPatient(
     firstSurname: String,
@@ -231,6 +251,7 @@ fun validateNewPatient(
     representativeRelation: String = "",
     representativePhone: String = "",
     representativeRequired: Boolean = true,
+    representativeDocumentType: DocumentType? = null,
 ): Set<PatientError> = buildSet {
     if (cleanName(firstName).isEmpty()) add(PatientError.FIRST_NAME_REQUIRED)
     if (!nameNeedsReview) {
@@ -257,8 +278,19 @@ fun validateNewPatient(
     if (representativeRequired && needsRepresentative(birthDate, legallyIncapable, today) &&
         listOf(representativeName, representativeDocument, representativeRelation, representativePhone).any { it.isBlank() }
     ) add(PatientError.REPRESENTATIVE_REQUIRED)
-    if (representativeDocument.isNotBlank() && !isValidCedula(representativeDocument.trim())) add(PatientError.REPRESENTATIVE_DOCUMENT_INVALID)
+    val repDocument = representativeDocument.trim()
+    val repDocumentValid = when (representativeDocumentType) {
+        null, DocumentType.CEDULA -> isValidCedula(repDocument)
+        DocumentType.PASAPORTE, DocumentType.REFUGIADO -> repDocument.length <= MAX_REPRESENTATIVE_DOCUMENT
+        DocumentType.SIN_DOCUMENTO -> false
+    }
+    if ((repDocument.isNotEmpty() || representativeDocumentType == DocumentType.SIN_DOCUMENTO) && !repDocumentValid) {
+        add(PatientError.REPRESENTATIVE_DOCUMENT_INVALID)
+    }
 }
+
+/** Longest passport or refugee card number of a legal representative (the column's size). */
+const val MAX_REPRESENTATIVE_DOCUMENT = 32
 
 fun PatientSummary.validate(
     existingDocuments: Set<String>,
@@ -270,5 +302,5 @@ fun PatientSummary.validate(
         firstSurname, secondSurname.orEmpty(), firstName, middleName.orEmpty(), document, birthDate, sex, email.orEmpty(),
         existingDocuments, today, bloodType, branchId, branchIds, nameNeedsReview, documentType,
         legallyIncapable, representativeName.orEmpty(), representativeDocument.orEmpty(), representativeRelation.orEmpty(),
-        representativePhone.orEmpty(), representativeRequired,
+        representativePhone.orEmpty(), representativeRequired, representativeDocumentType,
     )

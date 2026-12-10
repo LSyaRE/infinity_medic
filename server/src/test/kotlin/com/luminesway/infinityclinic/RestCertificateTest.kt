@@ -57,7 +57,7 @@ class RestCertificateTest {
         val doc = signUp("doc@clinica.com")
         doc.put("/auth/profile") {
             contentType(ContentType.Application.Json)
-            setBody(Profile(name = "Dra. Ana Ruiz", profession = Profession.MEDICINE, acessRegistration = "1234-5678"))
+            setBody(Profile(name = "Dra. Ana Ruiz", cedula = "0102030400", profession = Profession.MEDICINE, acessRegistration = "1234-5678"))
         }
         val clinic = doc.post("/clinics") {
             contentType(ContentType.Application.Json)
@@ -148,6 +148,43 @@ class RestCertificateTest {
         doc.get("/clinics/${clinic.id}/export")
         val terminated = doc.post("/clinics/${clinic.id}/terminate") { contentType(ContentType.Application.Json); setBody(TerminateRequest("Norte")) }
         assertEquals(HttpStatusCode.OK, terminated.status)
+    }
+
+    /** A clinic, a patient seen today with J06.9, and a 1-day certificate for it; returns the certificates URL and it. */
+    private suspend fun ApplicationTestBuilder.setUp(doc: HttpClient): Pair<String, RestCertificate> {
+        val clinic = doc.postJson("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1", city = "Quito")))).body<Clinic>()
+        val branchId = clinic.branches.single().id
+        doc.postJson("/clinics/${clinic.id}/patients", PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branchId))
+        val patientUrl = "/clinics/${clinic.id}/patients/1700000001"
+        val flu = Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)
+        val consultation = doc.postJson("$patientUrl/consultations", Consultation(reason = "Tos", diagnoses = listOf(flu), branchId = branchId)).body<Consultation>()
+        val seen = Instant.ofEpochMilli(consultation.createdAt).atZone(PDF_ZONE).toLocalDate().toKotlinLocalDate()
+        return "$patientUrl/rest-certificates" to RestCertificate(consultation.id, seen, seen, flu)
+    }
+
+    @Test
+    fun certificateNeedsACompleteProfile() = testApplication {
+        // R-42 (F3): name, valid cédula, profession and ACESS registration before issuing.
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, oneDay) = setUp(doc)
+        val refused = doc.issue(url, oneDay)
+        assertEquals(HttpStatusCode.BadRequest, refused.status)
+        assertEquals(listOf("PROFILE_INCOMPLETE"), refused.body<List<String>>())
+        doc.completeProfile()
+        assertEquals(HttpStatusCode.Created, doc.issue(url, oneDay).status)
+    }
+
+    @Test
+    fun certificatePdfSaysTheSpecialtyIsSelfDeclared() = testApplication {
+        // R-44 (F3, decision D-F3-1 option A): the specialty that allows 7 days is the professional's own statement.
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        doc.completeProfile(specialty = "Pediatría")
+        val (url, oneDay) = setUp(doc)
+        val id = doc.issue(url, oneDay).body<RestCertificate>().id
+        val text = Loader.loadPDF(doc.get("$url/$id/pdf").body<ByteArray>()).use { PDFTextStripper().getText(it) }
+        assertContains(text, "Especialidad (declarada por el profesional): Pediatría")
     }
 
     @Test
