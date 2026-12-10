@@ -191,6 +191,34 @@ class ExportTest {
         assertEquals(HttpStatusCode.Conflict, admin.terminate(clinic.id, "Sur").status)
     }
 
+    /**
+     * R-33, R-12: a consultation written from Sur on a patient of Norte (shared patients) keeps Sur's branch, and that
+     * record is Norte's. Terminating Sur alone would have to rewrite it: 409, and nothing is erased.
+     */
+    @Test
+    fun terminateRefusesWhenAnotherClinicReferencesItsBranches() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        suspend fun newClinic(c: Clinic) = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(c) }.body<Clinic>()
+        val norte = newClinic(Clinic(name = "Norte", sharePatients = true, branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        val sur = newClinic(Clinic(name = "Sur", sharePatients = true, branches = listOf(Branch(name = "Matriz", address = "Av. 2"))))
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = norte.branches.single().id)
+        admin.post("/clinics/${norte.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+        val made = admin.post("/clinics/${sur.id}/patients/1700000001/consultations") {
+            contentType(ContentType.Application.Json)
+            setBody(Consultation(reason = "Tos", branchId = sur.branches.single().id))
+        }
+        assertEquals(HttpStatusCode.Created, made.status, made.bodyAsText())
+        assertEquals(sur.branches.single().id, made.body<Consultation>().branchId)
+
+        admin.get("/clinics/${sur.id}/export")
+        val response = admin.terminate(sur.id, "Sur")
+        assertEquals(HttpStatusCode.Conflict, response.status)
+        assertEquals(listOf("SHARED_RECORDS"), response.body<List<String>>())
+        assertEquals(listOf("Norte", "Sur"), admin.get("/clinics").body<List<Clinic>>().map { it.name })
+        assertEquals(HttpStatusCode.OK, admin.get("/clinics/${norte.id}/patients/1700000001/consultations").status)
+    }
+
     /** A13: the logo is left out of `/clinics` answers, not out of the export (R-33); removing it needs another export. */
     @Test
     fun theExportKeepsTheLogoAndRemovingItNeedsAnotherExport() = testApplication {

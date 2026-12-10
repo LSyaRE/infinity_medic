@@ -55,7 +55,10 @@ state title → `bodyMedium` supporting text.
   `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive),
   `CheckboxRow` (checkbox and its label as one toggle target; every yes/no option of a form),
   `StepDialog` (long form in steps: progress bar, "Paso n de m · …" and hint, Cancelar / Volver / Siguiente; new patient, consultation),
-  `MfaCodeField` (second-factor code: number keyboard and sent on the sixth digit, or any keyboard when recovery codes are accepted; sign-in, enrolling, sync). Use these instead of
+  `MfaCodeField` (second-factor code: number keyboard and sent on the sixth digit, or any keyboard when recovery codes are accepted; sign-in, enrolling, sync),
+  `OverflowMenu` (⋮ with a row's secondary and destructive actions; draws nothing without actions),
+  `WithTooltip` / `KeyHint` / `ShortcutsDialog` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard),
+  `logoPainter` (`ui/Logo.kt`: the mark for the window and the header). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of
   guidance. No dead sentences. Inicio shows "Aún no has seleccionado un paciente" until a patient is picked;

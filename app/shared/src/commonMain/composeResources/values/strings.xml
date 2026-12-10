@@ -231,6 +231,7 @@
     <string name="clinic_terminate_body">Se borran del servidor la clínica, sus sucursales, su equipo, sus pacientes y sus consultas. No se puede deshacer. Escribe el nombre de la clínica para confirmar.</string>
     <string name="clinic_terminate_name">Nombre de la clínica</string>
     <string name="clinic_terminate_not_exported">Hubo cambios después de la última exportación, o no se ha exportado. Exporta otra vez antes de eliminar.</string>
+    <string name="clinic_terminate_shared_records">Otra clínica que comparte pacientes tiene registros en las sucursales de esta. No se puede terminar sola: deja de compartir pacientes o termina ambas.</string>
     <string name="clinic_terminate_wrong_name">El nombre no coincide.</string>
     <string name="clinic_terminate_failed">No se pudo eliminar la clínica. Revisa la conexión e inténtalo de nuevo.</string>
     <string name="clinic_terminated">Se eliminó «%1$s» y todos sus datos.</string>

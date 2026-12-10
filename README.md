@@ -1,58 +1,34 @@
 # Infinity Clinic
 
-Multiplatform application for managing a **general health clinic**: patients, doctors, appointments and medical
-records, available on Android, iOS, Web and Desktop, backed by a central server.
+Multiplatform application for managing a **general health clinic** in Ecuador: patients, consultations and
+medical records, available on Android, iOS, Web and Desktop, backed by a central server. It is clinical software
+under Ecuadorian regulation: the requirements (`R-xx`) are in [`docs/legal/`](docs/legal/README.md).
 
-> Status: early stage. This document describes the planned scope; features will be checked off as they are
-> implemented.
+## Status
 
-## Goal
+| Module | Status | Where |
+|---|---|---|
+| Patients (identification, clinical data apart, versions, document correction) | Built | `core/.../patients`, `server/.../patients`, `app/.../patients` |
+| Consultations (CIE-10 diagnoses, corrections as new versions, transcribed from paper) | Built | `consultations/` |
+| Prescriptions, rest certificates, informed consents | Built | `consultations/` |
+| PDF (history, prescription, certificate) and electronic signature (PAdES) | Built | `server/.../pdf`, `app/shared/src/jvmMain/.../PdfSigner.kt` |
+| Clinics, branches, team and roles (R-21) | Built | `clinics/` |
+| Access log (signed chain per clinic, R-22) | Built | `audit/` |
+| Desktop backups and recovery phrase | Built | `server/.../LocalBackups.kt`, `RecoveryKey.kt` |
+| Desktop ↔ central sync | Built | `app/shared/.../sync/` |
+| Clinic export and termination (R-33) | Built | `clinics/ExportRoutes.kt` |
+| Data-breach notices (R-25) | Built | `incidents/` |
+| Appointments and schedule | Planned (F8) | — |
+| Full patient record | Planned (F9) | — |
+| Dashboard and reports | Planned (F10) | — |
 
-Centralize the day-to-day operation of a general medicine clinic:
-
-- Patients can book and check their appointments from mobile or web.
-- Reception manages doctors' schedules and patient registration.
-- Doctors view and update medical records during the consultation.
-- Administration has visibility into clinic activity.
+Out of scope for now: billing, telemedicine, push/SMS notifications, lab integrations.
 
 ## Users and roles
 
-| Role          | What they can do                                                          |
-|---------------|---------------------------------------------------------------------------|
-| Patient       | Sign up, book/cancel appointments, view appointment and prescription history. |
-| Receptionist  | Register patients, manage the schedule, check patients in on arrival.     |
-| Doctor        | View the daily schedule, record consultations, diagnoses and prescriptions. |
-| Administrator | Manage doctors, specialties, schedules and system users.                  |
-
-## Functional modules
-
-### 1. Patients
-- Patient profile: personal data, ID document, contact info, emergency contact.
-- Baseline medical data: blood type, allergies, chronic conditions, regular medication.
-- Search by name or ID document.
-
-### 2. Doctors and schedules
-- Doctor registry with specialty (general medicine, pediatrics, gynecology, etc.).
-- Working hours per day and consultation length.
-- Schedule blocking (vacations, absences).
-
-### 3. Appointments
-- Booking based on the doctor's actual availability.
-- States: `SCHEDULED` → `CONFIRMED` → `IN_PROGRESS` → `COMPLETED` (or `CANCELLED` / `NO_SHOW`).
-- Rescheduling and cancellation with a reason.
-- Daily/weekly schedule view per doctor.
-
-### 4. Medical records
-- Record of each consultation: reason for visit, vital signs (blood pressure, temperature, weight, height),
-  physical exam, diagnosis and treatment plan.
-- Prescriptions linked to the consultation.
-- Lab and imaging test orders.
-- Chronological history per patient (read-only for the patient, editable only by the treating doctor).
-
-### 5. Administration
-- User and role management.
-- Specialty catalog.
-- Basic reports: appointments per day, per doctor, no-show rate.
+Each clinic has one **administrator** (who created it), **branch heads** and **workers** (`Role` in `core`). Each
+member also has a **staff type** (medicine, nursing, reception, administration…): only the health chain sees
+clinical data (R-21). Patients don't sign in.
 
 ## Non-functional requirements
 
@@ -62,16 +38,6 @@ Centralize the day-to-day operation of a general medicine clinic:
 - **Traceability:** recorded consultations are never deleted; corrections are versioned.
 
 Figures (scale, latency, availability, RPO/RTO, size at 15 years): [docs/operacion/requisitos-no-funcionales.md](docs/operacion/requisitos-no-funcionales.md).
-
-## MVP scope
-
-1. Login with roles.
-2. Patient registration and search.
-3. Doctor and schedule management.
-4. Appointment booking and cancellation.
-5. Basic consultation record (reason, vital signs, diagnosis, prescription).
-
-Out of MVP: billing, telemedicine, push/SMS notifications, lab integrations.
 
 ## Architecture
 
@@ -85,13 +51,13 @@ Clients (Android · iOS · Web · Desktop)  ──HTTP/JSON──▶  Ktor serve
 
 | Module                                          | Responsibility                                                                  |
 |-------------------------------------------------|---------------------------------------------------------------------------------|
-| [`core`](./core/src/commonMain/kotlin)          | Domain models (Patient, Doctor, Appointment, Consultation) and rules shared between clients and server. |
+| [`core`](./core/src/commonMain/kotlin)          | Domain models (Patient, Clinic, Consultation, Prescription…) and validation shared between clients and server. |
 | [`app/shared`](./app/shared/src)                | Compose Multiplatform UI and presentation logic shared by all apps.             |
 | [`app/androidApp`](./app/androidApp)            | Android entry point.                                                            |
 | [`app/iosApp`](./app/iosApp/iosApp)             | iOS entry point (Xcode / SwiftUI).                                              |
 | [`app/desktopApp`](./app/desktopApp)            | Desktop (JVM) entry point.                                                      |
 | [`app/webApp`](./app/webApp)                    | Web entry point (Wasm / JS).                                                    |
-| [`server`](./server/src/main/kotlin)            | Ktor REST API: authentication, appointments, patients, medical records.         |
+| [`server`](./server/src/main/kotlin)            | Ktor REST API: authentication, clinics and team, patients, medical records, sync, access log.         |
 
 Inside `app/shared/src`, `commonMain` holds the common code, and the `androidMain`, `iosMain`, `jvmMain`, `jsMain`
 and `wasmJsMain` folders hold platform-specific code.
@@ -129,7 +95,8 @@ with shared models and validation in [`core/.../auth`](./core/src/commonMain/kot
 - Passwords are never stored in plain text: they are hashed with **PBKDF2-HMAC-SHA256** (600,000 iterations,
   random salt per password) and compared in constant time.
 - Passwords must be at least 8 characters; emails are stored lowercased.
-- Users are stored in the database; **sessions live in memory**, so restarting the server signs everyone out.
+- Users and sessions are stored in the database (the `sessions` table keeps a hash of each token), so a restart
+  signs no one out. Revoking: [`docs/operacion/incidentes.md`](./docs/operacion/incidentes.md), step 2.
 - **HTTPS (R-23):** the server speaks plain HTTP on port `9090`; in production put it behind a reverse proxy
   that terminates TLS (Caddy, nginx, a cloud load balancer) and expose only the `https://` address. The apps
   refuse any `http://` server that isn't this computer (`localhost`, `127.0.0.1`) or the Android emulator's
@@ -151,12 +118,13 @@ with shared models and validation in [`core/.../auth`](./core/src/commonMain/kot
 
 ## Clinics and patients
 
-Stored in **SQLite** through **Exposed** ([`server/.../Database.kt`](./server/src/main/kotlin/com/luminesway/infinityclinic/Database.kt)).
+Stored through **Exposed**: **PostgreSQL** on the central server (`CLINIC_DB_URL`, see
+[`docs/operacion/despliegue.md`](./docs/operacion/despliegue.md)), encrypted **SQLite** on the desktop ([`server/.../Database.kt`](./server/src/main/kotlin/com/luminesway/infinityclinic/Database.kt)).
 Editing a patient (`PUT /clinics/{id}/patients/{document}`) keeps the replaced version in `patient_versions`,
 with who replaced it and when (R-12, R-11).
 
-The file is `./clinic.db` (override with the `CLINIC_DB` environment variable); tables are created on startup.
-`*.db` is git-ignored: it holds health data. The central server's file is not encrypted by the app: its encryption
+The schema is created by **Flyway** migrations (`server/src/main/resources/db/migration/{postgres,sqlite}`). Without
+`CLINIC_DB_URL` the server uses the SQLite file `./clinic.db` (override with `CLINIC_DB`). `*.db` is git-ignored: it holds health data. The central server's file is not encrypted by the app: its encryption
 at rest is the hosting disk's (R-23); only the desktop's local database is encrypted (see *Desktop* below). Models and validation, shared by the app and the server:
 [`core/.../clinics/Clinic.kt`](./core/src/commonMain/kotlin/com/luminesway/infinityclinic/clinics/Clinic.kt) and
 [`core/.../patients/Patient.kt`](./core/src/commonMain/kotlin/com/luminesway/infinityclinic/patients/Patient.kt).
@@ -197,7 +165,16 @@ at rest is the hosting disk's (R-23); only the desktop's local database is encry
   otherwise); the server returns it with `branchName`, so every patient shows where it was registered. Clinics
   without branches ignore `branchId`. Patients from before branches keep `branchId` null.
 - Patients from before clinics existed are kept, untouched, in the `patients_before_clinics` table.
-- **Limitations:** no migrations yet (tables are only created if missing); no paging, no delete endpoints.
+- The patient list pages with `offset` and `limit` (optional). Clinics, patients and members are deleted
+  **logically** and can be restored; only terminating a clinic (R-33) erases it.
+
+## Operations
+
+- [`docs/operacion/despliegue.md`](./docs/operacion/despliegue.md): deploy, update, back up and restore the central server.
+- [`docs/operacion/monitorizacion.md`](./docs/operacion/monitorizacion.md): health checks, metrics and alerts.
+- [`docs/operacion/incidentes.md`](./docs/operacion/incidentes.md): data-breach procedure (R-25).
+- [`docs/operacion/contingencia.md`](./docs/operacion/contingencia.md): what clinics do when the system is down (R-26).
+- [`docs/operacion/requisitos-no-funcionales.md`](./docs/operacion/requisitos-no-funcionales.md): scale, latency, availability, RPO/RTO.
 
 ## Localization
 
@@ -234,7 +211,8 @@ Use the run configurations in your IDE or these commands:
       another computer* re-encrypts a backup with this computer's key; without its key the app asks for the phrase on
       start. Code: `server/.../LocalBackups.kt`, `server/.../RecoveryKey.kt`.
     - *Settings › Server* sets the **sync server**: the app keeps working on this computer and uploads the data
-      there (profile, owned clinics with branches and team, patients) on *Sync now* and every 5 minutes, then brings
+      there (profile, owned clinics with branches and team, patients) on *Sync now* and every 5 minutes, comparing the
+      full lists on both sides (not incremental), then brings
       down what was created there from another device. Something deleted on one side isn't brought back. The first
       time it asks for the account's password on that server (creating the account if it doesn't exist).
       A record changed on both sides becomes a conflict: a notice, then a dialog to pick each field's value.
