@@ -1,20 +1,167 @@
-# Infinity Clinic — Design system
+---
+name: Infinity Clinic
+description: Clinical records for general-medicine clinics in Ecuador. Calm, precise, one teal accent.
+colors:
+  primary: "#0F6E6A"
+  on-primary: "#FFFFFF"
+  primary-container: "#CDEBE7"
+  on-primary-container: "#00201E"
+  secondary: "#4A6361"
+  secondary-container: "#DCE8E6"
+  surface: "#F6F8F8"
+  surface-container-lowest: "#FFFFFF"
+  surface-container-low: "#F0F4F4"
+  surface-container: "#EAF0EF"
+  surface-container-high: "#E4EAE9"
+  on-surface: "#161D1D"
+  on-surface-variant: "#3F4948"
+  outline: "#6F7978"
+  outline-variant: "#C7D0CF"
+  error: "#B3261E"
+  error-container: "#F9DEDC"
+  primary-dark: "#7FD3CC"
+  on-primary-dark: "#003734"
+  primary-container-dark: "#00504C"
+  surface-dark: "#0F1514"
+  surface-container-lowest-dark: "#0A0F0F"
+  surface-container-high-dark: "#252B2A"
+  on-surface-dark: "#DDE4E3"
+  on-surface-variant-dark: "#BEC9C7"
+  outline-variant-dark: "#3F4948"
+  error-dark: "#F2B8B5"
+  logo-mint: "#7FD3CC"
+typography:
+  headline-medium:
+    fontFamily: "Manrope"
+    fontSize: "28px"
+    fontWeight: 600
+    lineHeight: "36px"
+    letterSpacing: "-0.5px"
+  headline-small:
+    fontFamily: "Manrope"
+    fontSize: "24px"
+    fontWeight: 600
+    lineHeight: "32px"
+    letterSpacing: "-0.3px"
+  title-large:
+    fontFamily: "Manrope"
+    fontSize: "22px"
+    fontWeight: 600
+    lineHeight: "28px"
+    letterSpacing: "-0.2px"
+  title-medium:
+    fontFamily: "Manrope"
+    fontSize: "16px"
+    fontWeight: 600
+    lineHeight: "24px"
+  body-large:
+    fontFamily: "Manrope"
+    fontSize: "16px"
+    fontWeight: 400
+    lineHeight: "24px"
+  body-medium:
+    fontFamily: "Manrope"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: "20px"
+  label-large:
+    fontFamily: "Manrope"
+    fontSize: "14px"
+    fontWeight: 600
+    lineHeight: "20px"
+    letterSpacing: "0.1px"
+  label-medium:
+    fontFamily: "Manrope"
+    fontSize: "12px"
+    fontWeight: 600
+    lineHeight: "16px"
+rounded:
+  sm: "8px"
+  md: "12px"
+  lg: "16px"
+spacing:
+  xs: "4px"
+  sm: "8px"
+  md: "12px"
+  lg: "16px"
+  xl: "24px"
+  xxl: "32px"
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    typography: "{typography.label-large}"
+    height: "48px"
+  input:
+    backgroundColor: "{colors.surface-container-lowest}"
+    textColor: "{colors.on-surface}"
+    rounded: "{rounded.lg}"
+  card-outlined:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.lg}"
+    padding: "16px"
+  empty-state-disc:
+    backgroundColor: "{colors.primary-container}"
+    size: "72px"
+  role-tag-admin:
+    backgroundColor: "{colors.primary-container}"
+    textColor: "{colors.on-primary-container}"
+    rounded: "{rounded.sm}"
+---
 
-Direction: **clinical serene**. Calm, precise, generous whitespace. Cool neutrals tinted toward teal and a
-single teal accent reserved for actions, focus and selection. The source of truth is
-[`theme/Theme.kt`](app/shared/src/commonMain/kotlin/com/luminesway/infinityclinic/theme/Theme.kt); wrap every
-screen in `ClinicTheme` and read colors, type and shapes from `MaterialTheme`, never hardcode them.
+# Design System: Infinity Clinic
 
-## Logo
+Values in px in the frontmatter are **dp** (sizes) and **sp** (text) in Compose. The source of truth is
+[`theme/Theme.kt`](app/shared/src/commonMain/kotlin/com/luminesway/infinityclinic/theme/Theme.kt): wrap every screen
+in `ClinicTheme` and read colors, type and shapes from `MaterialTheme`, never hardcode them. Product context and users:
+[`PRODUCT.md`](PRODUCT.md).
 
-An infinity sign whose two white loops meet at a mint (`#7FD3CC`) medical cross, on a `primary` teal rounded
+## Overview
+
+**Creative North Star: "The Quiet Consulting Room"**
+
+Everything is where you expect it and nothing raises its voice; the patient is the centre of the room. The interface
+is a calm, well-ordered consulting room for someone working in a hurry with a patient in front of them: cool neutrals
+tinted toward teal, generous whitespace, one teal accent reserved for what you can do (actions, focus, selection).
+
+Density is moderate: forms show a few fields at a time (long ones become steps), lists are tables you can scan, and
+secondary actions hide behind ⋮. Calm is not decoration: motion and color appear only when they carry meaning. The
+system rejects loud dashboards, gradients, shadows on content and alarm colors used for emphasis.
+
+**Key Characteristics:**
+- One teal accent; everything else is tinted neutral.
+- Flat, outlined surfaces; depth by tone, not shadow.
+- Manrope, SemiBold titles with slight negative tracking.
+- Same action, same name, same place, on every screen.
+- Light and dark composed separately; a custom accent derived from one color keeps 4.5:1.
+
+### Logo
+
+An infinity sign whose two white loops meet at a mint (`logo-mint`) medical cross, on a `primary` teal rounded
 square: continuous care + clinic. Master: `brand/logo.svg` (48×48, corner radius 12, stroke 3.4, round caps).
 Copies: `composeResources/drawable/ic_logo.xml` (header at 28dp, desktop window icon via `ui/logoPainter()`),
 web `favicon.svg`, Android adaptive icon (teal background + mark inside the 66dp safe zone) and legacy mipmaps,
 iOS `app-icon-1024.png` (full-bleed square; iOS masks it). Change the geometry in `brand/build_logo.py` and run it: it rewrites every copy.
 Keep the mark on teal; it is decorative next to the brand name (`contentDescription = null`).
 
-## Color roles
+## Colors
+
+Cool, low-chroma neutrals leaning teal, with a single deep teal for action.
+
+### Primary
+- **Consulting-Room Teal** (`primary`): filled buttons, links, focus rings, selection. Dark: `primary-dark`.
+- **Soft Teal Wash** (`primary-container`): soft emphasis only (empty-state disc, administrator role tag).
+
+### Secondary
+- **Muted Sage** (`secondary`, `secondary-container`): pending/secondary data in charts, head and worker role tags.
+
+### Neutral
+- **Clinic Air** (`surface`): screen canvas. `surface-container-lowest` for inputs and raised content.
+- **Ink** (`on-surface`): primary text. **Slate** (`on-surface-variant`): secondary text and icons.
+- **Hairline** (`outline-variant`): dividers and resting borders. `surface-container-high`: neutral avatars.
+
+### Error
+- **Clinical Red** (`error`, `error-container`): errors and destructive actions only.
 
 | Role | Light | Dark | Use |
 |---|---|---|---|
@@ -27,23 +174,120 @@ Keep the mark on teal; it is decorative next to the brand name (`contentDescript
 | `outlineVariant` | `#C7D0CF` | `#3F4948` | Dividers, resting input borders. |
 | `error` | `#B3261E` | `#F2B8B5` | Errors only. |
 
-Dark mode follows the system (`isSystemInDarkTheme()`) and is composed on its own: raised surfaces get lighter,
-it is not an inversion of light.
+Dark mode follows the system (`isSystemInDarkTheme()`) unless Settings picks one, and is composed on its own: raised
+surfaces get lighter, it is not an inversion of light. "Personalizado" derives the whole scheme from one hue
+(`customColorScheme`); primary's lightness moves until its text reaches 4.5:1 (`CustomThemeTest`).
+
+**The One Voice Rule.** Teal marks what you can act on. If it is teal and you cannot click it, it is wrong.
+
+**The Red Means Danger Rule.** `error` is for errors, destructive actions and no-shows; never for emphasis or
+decoration.
+
+**The Not Color Alone Rule.** Every state carried by color (error, status, sync, selection) also has an icon or a
+word.
 
 ## Typography
 
-**Manrope** (OFL, bundled in `composeResources/font`, license in `composeResources/files/licenses`).
-Headlines and titles SemiBold with slight negative tracking (-0.2 to -0.6sp); body Regular; labels SemiBold.
-Hierarchy per screen: `titleLarge` brand in the top bar → `headlineMedium` page title → `titleLarge` section or
-state title → `bodyMedium` supporting text.
+**Font:** Manrope (OFL, bundled in `composeResources/font`, license in `composeResources/files/licenses`), Regular,
+Medium, SemiBold, Bold.
 
-## Shape & layout
+**Character:** a geometric-humanist sans that reads clinical without feeling cold; SemiBold titles carry hierarchy so
+weight, not size, does most of the work.
 
-- Corners: 8dp small (chips, hints), 12dp medium, 16dp large (inputs, cards). Pills only for small controls.
+### Hierarchy
+- **Headline** (SemiBold, 28sp `headlineMedium` / 24sp `headlineSmall`, tracking -0.5 / -0.3sp): page title; section
+  title on screens that replace the patient overview (`SectionHeader`).
+- **Title** (SemiBold, 22sp `titleLarge`, -0.2sp): brand in the top bar, section or state title. `titleMedium` 16sp
+  for card titles.
+- **Body** (Regular, 16sp `bodyLarge` / 14sp `bodyMedium`): content and supporting text.
+- **Label** (SemiBold, 14sp `labelLarge` / 12sp `labelMedium`): buttons, chips, table headers, field labels.
+
+Per screen: `titleLarge` brand in the top bar → `headlineMedium` page title → `titleLarge` section or state title →
+`bodyMedium` supporting text.
+
+## Layout
+
 - Content lives in a centered column, max **960dp**, 24dp gutters. The top bar uses the same column, so brand and
-  content share one axis.
-- **≥600dp:** the primary action sits beside the page title. **<600dp:** it becomes an extended FAB (thumb zone).
-- Elevation is declared once: a 1dp `outlineVariant` divider under the top bar, no shadows on content.
+  content share one axis. Sign-in and "Crea tu clínica" are centered and capped at 400dp and 640dp.
+- Spacing steps 4 · 8 · 12 · 16 · 24 · 32dp; 8, 12 and 16 do most of the work.
+- Widths in use: **<600dp** compact (phone: FAB, icon-only search, stacked forms), **≥560/600dp** two-column forms
+  and tables with all columns, **≥1200dp** navigation rail instead of the ☰ drawer.
+- **The Fixed Primary Action Rule.** Each screen has **at most one filled button**, its main action, always in the
+  same place: **≥600dp** at the end of the page-title row (or of the `SectionHeader`); **<600dp** an extended FAB in
+  the thumb zone. Same verb for the same action everywhere. Secondary actions are outlined or text buttons;
+  row-level ones go behind ⋮.
+
+## Elevation & Depth
+
+Flat by default: no shadows on content. Depth comes from tone (`surface` canvas, `surface-container-lowest` inputs)
+and 1dp `outline-variant` borders. The only declared elevation is a 1dp divider under the top bar. Overlays
+(dialogs, menus, the search palette over a 50% black backdrop) are the only things that float.
+
+**The Flat Room Rule.** If you reach for a shadow, use a hairline or a tonal step instead.
+
+## Shapes
+
+Gently rounded: 8dp small (chips, hints, tags), 12dp medium (outlined buttons like "Agregar sucursal"), 16dp large
+(inputs, cards, outlined blocks). Pills only for small controls (status chips, the "Sin conexión" pill). Avatars are
+circles.
+
+## Components
+
+The full catalog with behavior is in **Patterns** below; shared components live in `ui/`, one per file. Rules every
+screen follows:
+
+### Buttons
+- **Primary:** filled `primary`, at most one per screen, in the fixed place (Layout). `LoadingButton` while it waits:
+  spinner in place of the label, disabled meanwhile, so it cannot be sent twice.
+- **Secondary:** outlined or text. **Destructive:** text in `error`, separated from the main action (behind ⋮ or at
+  the end of the form, never next to "Guardar").
+- **Touch targets** at least **48dp**, including icon buttons; an empty 48dp slot keeps rows aligned when a row has
+  no ⋮.
+
+### Dialogs
+- Actions at the bottom end: **"Cancelar" on the left, main action on the right** (Material order). The confirm of a
+  destructive dialog is in `error`.
+- Clicking outside does not close a dialog with typed data; Esc and "Cancelar" do, asking to discard if needed.
+- **Confirm only where it matters:** destructive or irreversible acts. Reversible ones get a snackbar with
+  "Deshacer" instead of a question.
+
+### Clinical records (R-12)
+- **Before saving or signing** a consultation, prescription, certificate or consent: show a **summary of what will
+  be stored** and say plainly that it **cannot be edited afterwards**, only corrected with a new version. The button
+  names the consequence ("Guardar y firmar"), not a generic "Aceptar".
+- Corrections are "Corregir" on the record's ⋮ and open the same form on a copy of its data.
+
+### Inputs / Fields
+- Outlined, 16dp corners, `surface-container-lowest` fill; supporting-text space always reserved so fields don't
+  jump. Errors appear on the first attempt to leave or save, then update live, with text that says how to fix it.
+
+### Navigation
+- Drawer (☰) below 1200dp, rail from 1200dp; the current destination highlighted. Header: clinic switcher, search
+  trigger, connection pill, account menu. Focus ring 2dp `primary` only after keyboard navigation.
+
+### Visibility by role (R-21)
+- People without `StaffType.seesClinical` do not see clinical sections or buttons at all: hide, don't disable.
+
+### Connection and sync
+- A discreet, always-visible indicator in the header for: offline, syncing, pending changes, last sync, conflict.
+  Each state has an icon and a word, not color alone.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** read every color, type style and shape from `MaterialTheme`; texts from `stringResource` in `values/` (es)
+  and `values-en/` (en).
+- **Do** keep one filled button per screen, in the fixed place, with the same verb for the same action.
+- **Do** put "Cancelar" left and the main action right in dialogs.
+- **Do** separate destructive actions, color them `error` and confirm them (or offer "Deshacer").
+- **Do** keep touch targets ≥ 48dp and text/UI contrast at WCAG AA (4.5:1 text, 3:1 UI); verify at 200% text.
+- **Do** show a summary and the "no se podrá editar" warning before saving or signing a clinical record (R-12).
+
+### Don't:
+- **Don't** add shadows, gradients or a second accent color.
+- **Don't** use `error` for emphasis, or color alone for any state.
+- **Don't** show clinical sections or buttons to people who can't use them (R-21), or diagnoses in notifications (R-46).
+- **Don't** ask "¿Está seguro?" for reversible actions.
 
 ## Patterns
 
