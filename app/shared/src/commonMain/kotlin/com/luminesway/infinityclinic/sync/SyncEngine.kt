@@ -72,15 +72,6 @@ data class SyncState(
     val mapEpochs: Map<String, String> = emptyMap(),
 )
 
-/** Why a sync stopped. Everything uploaded before it is kept, so the next one picks up from there. */
-enum class SyncError {
-    NETWORK, LOCAL_SESSION, REMOTE_SESSION, WRONG_PASSWORD, REJECTED,
-    /** R-23: the remote server is plain http:// outside this computer ([isAllowedServerUrl]); nothing is sent. */
-    INSECURE,
-    /** A06, R-12: the server needs a newer app (426); nothing more is sent. */
-    CLIENT_OUTDATED,
-}
-
 /** R-23: stops before anything, password included, goes to a server that isn't [isAllowedServerUrl]. */
 internal fun requireAllowedServer(remoteUrl: String) {
     if (!isAllowedServerUrl(remoteUrl)) throw SyncFailure(SyncError.INSECURE)

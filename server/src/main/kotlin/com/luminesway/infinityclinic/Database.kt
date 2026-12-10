@@ -425,6 +425,23 @@ object OpsChecks : Table("ops_checks") {
     override val primaryKey = PrimaryKey(name)
 }
 
+/**
+ * A12, R-25, R-26: the latest [com.luminesway.infinityclinic.sync.NodeTelemetry] of each desktop ([nodeId], a UUID of
+ * the computer) for each clinic it syncs; overwritten on each report, not a history. No personal data.
+ */
+object NodeStatus : Table("node_status") {
+    val nodeId = varchar("node_id", 36)
+    val clinicId = long("clinic_id")
+    val updatedAt = long("updated_at")
+    val appVersion = varchar("app_version", 20)
+    val lastSyncOkAt = long("last_sync_ok_at").nullable()
+    val lastSyncError = varchar("last_sync_error", 32).nullable()
+    val openConflicts = integer("open_conflicts")
+    val backupLastOkAt = long("backup_last_ok_at").nullable()
+    val localLogIntact = bool("local_log_intact").nullable()
+    override val primaryKey = PrimaryKey(nodeId, clinicId)
+}
+
 /** Stores the outcome of the operational check [name] at [now] in [db], replacing the previous one (A07, A12). */
 fun recordCheck(db: Database, name: String, ok: Boolean, now: Long = System.currentTimeMillis()) {
     transaction(db) {
@@ -437,13 +454,25 @@ fun recordCheck(db: Database, name: String, ok: Boolean, now: Long = System.curr
 }
 
 /**
+ * The outcome of the check [name] in the desktop's SQLite file at [path] (encrypted with [key], R-23), or null if it
+ * never ran. Reads the file directly, without migrating: the desktop's telemetry asks after each sync (A12).
+ */
+fun opsCheck(path: String, key: String?, name: String): Boolean? =
+    DriverManager.getConnection("jdbc:sqlite:$path", key?.let(::cipherProperties) ?: Properties()).use { c ->
+        c.prepareStatement("SELECT ok FROM ops_checks WHERE name = ?").use { s ->
+            s.setString(1, name)
+            s.executeQuery().use { r -> if (r.next()) r.getBoolean(1) else null }
+        }
+    }
+
+/**
  * Every table, parents before children. A07: each must match the Flyway migrations of both dialects (see SchemaTest);
  * a new table or column is a `V<n>__*.sql` in `db/migration/sqlite/` and in `db/migration/postgres/`.
  */
 internal val ALL_TABLES: Array<Table> = arrayOf(
     Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
     IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
-    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks,
+    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus,
 )
 
 private const val EPOCH = "epoch"

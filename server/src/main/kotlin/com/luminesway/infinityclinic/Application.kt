@@ -34,6 +34,8 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import com.luminesway.infinityclinic.clinics.telemetryRoutes
 
 /**
  * The central server. A07: on PostgreSQL from CLINIC_DB_URL (see [centralDb]); only in development (gradlew
@@ -104,7 +106,7 @@ fun Application.module(
 ) {
     val authService = AuthService(db)
     if (trustProxy) install(XForwardedHeaders)
-    metricsToken?.takeIf { it.isNotBlank() }?.let { installMetrics(it) }
+    metricsToken?.takeIf { it.isNotBlank() }?.let { installMetrics(it, db) }
     // Development only (IntelliJ runs with -Dio.ktor.development=true): a known account to try the app.
     // register() ignores an existing email, so restarts don't fail or reset its password.
     if (developmentMode) authService.register(DEMO_EMAIL, DEMO_PASSWORD)
@@ -112,6 +114,8 @@ fun Application.module(
     scheduleJob(db, "purge-closed-accounts", 1.days) { purgeClosedAccounts(db) }
     // F1 T3, R-23: expired sessions are dropped once a day.
     scheduleJob(db, "purge-expired-sessions", 1.days) { authService.purgeExpiredSessions() }
+    // A12, R-22, R-25: hourly, here and on the desktop, whose telemetry reports the result (F6 keeps the name).
+    scheduleJob(db, "verify-access-logs", 1.hours) { verifyAccessLogs(db) }
     installObservability()
     install(ContentNegotiation) { json(WireJson) }
     // Needed by the web app, served from a different origin. Auth uses bearer tokens, not cookies.
@@ -145,6 +149,7 @@ fun Application.module(
         restCertificateRoutes(RestCertificateService(db), ClinicService(db))
         prescriptionRoutes(PrescriptionService(db), ClinicService(db))
         consentRoutes(ConsentService(db), ClinicService(db))
+        telemetryRoutes(db, ClinicService(db))
     }
 }
 

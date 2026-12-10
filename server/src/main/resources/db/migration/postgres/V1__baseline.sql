@@ -53,3 +53,5 @@ CREATE TABLE IF NOT EXISTS sessions (token_hash VARCHAR(64) PRIMARY KEY, email V
 CREATE INDEX sessions_email ON sessions (email);
 -- A07/A12: operational checks (restore test, access-log verification). No personal data.
 CREATE TABLE IF NOT EXISTS ops_checks ("name" VARCHAR(80) PRIMARY KEY, ok BOOLEAN NOT NULL, "at" BIGINT NOT NULL);
+-- A12: latest health report of each desktop per clinic (overwritten, not a history). No personal data.
+CREATE TABLE IF NOT EXISTS node_status (node_id VARCHAR(36) NOT NULL, clinic_id BIGINT NOT NULL, updated_at BIGINT NOT NULL, app_version VARCHAR(20) NOT NULL, last_sync_ok_at BIGINT NULL, last_sync_error VARCHAR(32) NULL, open_conflicts INT NOT NULL, backup_last_ok_at BIGINT NULL, local_log_intact BOOLEAN NULL, CONSTRAINT pk_node_status PRIMARY KEY (node_id, clinic_id));
