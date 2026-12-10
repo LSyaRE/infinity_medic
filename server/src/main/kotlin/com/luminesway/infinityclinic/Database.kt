@@ -225,6 +225,7 @@ object PatientClinical : Table("patient_clinical") {
     val conditions = text("conditions").nullable()
     val medications = text("medications").nullable()
     val catastrophic = bool("catastrophic").default(false) // R-08
+    val noKnownAllergies = bool("no_known_allergies").default(false) // H17: asked, none known; not the same as no row
     val version = integer("version").default(1)
     override val primaryKey = PrimaryKey(clinicId, document)
 }
@@ -239,6 +240,7 @@ object PatientClinicalVersions : Table("patient_clinical_versions") {
     val conditions = text("conditions").nullable()
     val medications = text("medications").nullable()
     val catastrophic = bool("catastrophic").default(false) // R-08
+    val noKnownAllergies = bool("no_known_allergies").default(false) // H17
     val replacedBy = varchar("replaced_by", 320)
     val replacedAt = long("replaced_at")
     /** A10 (R-11): a sync brought this edit; [replacedBy]/[replacedAt] are then what it declared, [receivedAt] when it came. */

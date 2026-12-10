@@ -33,13 +33,19 @@ data class LocalDraft(val json: String, val savedAt: Long)
  * disk only through [disk], the desktop's encrypted store (AES-GCM, key from the local database's,
  * [com.luminesway.infinityclinic.Platform.syncStorage]). Where there is none (web, Android, iOS) [disk] is null and
  * they live in memory only: they survive closing the dialog, not closing the app.
+ *
+ * H18: a draft older than [DRAFT_MAX_AGE_MS] (7 days, by [now]) is abandoned typing: it is dropped when the store
+ * opens and never offered, so clinical text doesn't stay on the computer for good.
  */
-class DraftStore(private val disk: SyncStorage?) {
+class DraftStore(private val disk: SyncStorage?, private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() }) {
     // Best effort: a file that doesn't read (another key, damaged) starts empty rather than stopping the form.
     private val drafts: MutableMap<String, LocalDraft> =
-        runCatching { disk?.read(FILE)?.let { WireJson.decodeFromString(Format, it) } }.getOrNull()?.toMutableMap() ?: mutableMapOf()
+        (runCatching { disk?.read(FILE)?.let { WireJson.decodeFromString(Format, it) } }.getOrNull()?.toMutableMap() ?: mutableMapOf())
+            .also { read -> if (read.entries.removeAll { it.value.stale() }) flush(read) }
 
-    operator fun get(key: String): LocalDraft? = drafts[key]
+    operator fun get(key: String): LocalDraft? = drafts[key]?.takeUnless { it.stale() }
+
+    private fun LocalDraft.stale() = now() - savedAt > DRAFT_MAX_AGE_MS
 
     fun put(key: String, json: String, savedAt: Long) {
         drafts[key] = LocalDraft(json, savedAt)
@@ -50,11 +56,13 @@ class DraftStore(private val disk: SyncStorage?) {
         if (drafts.remove(key) != null) flush()
     }
 
-    private fun flush() { runCatching { disk?.write(FILE, WireJson.encodeToString(Format, drafts)) } }
+    private fun flush(all: Map<String, LocalDraft> = drafts) { runCatching { disk?.write(FILE, WireJson.encodeToString(Format, all)) } }
 
-    private companion object {
-        const val FILE = "drafts.json"
-        val Format = MapSerializer(String.serializer(), LocalDraft.serializer())
+    companion object {
+        /** H18: 7 days. */
+        const val DRAFT_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
+        private const val FILE = "drafts.json"
+        private val Format = MapSerializer(String.serializer(), LocalDraft.serializer())
     }
 }
 

@@ -26,7 +26,7 @@ import kotlinx.serialization.json.jsonObject
 import org.jetbrains.compose.resources.stringResource
 
 /** R-14: the fields versioned apart, as clinical data. */
-private val CLINICAL_FIELDS = setOf("bloodType", "allergies", "conditions", "medications", "catastrophic")
+private val CLINICAL_FIELDS = setOf("bloodType", "allergies", "noKnownAllergies", "conditions", "medications", "catastrophic")
 private val NAME_FIELDS = setOf("firstSurname", "secondSurname", "firstName", "middleName")
 private val json = Json { encodeDefaults = true }
 

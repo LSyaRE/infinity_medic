@@ -36,7 +36,7 @@ class MigrationsTest {
         connectDatabase(p, migrations = withNote) { backups++ }
         connectDatabase(p, migrations = withNote) { backups++ }
         assertTrue("note" in columns(p))
-        assertEquals(1, backups) // only V2 ran on data; the third start has nothing pending
+        assertEquals(1, backups) // only the test migration (V900) ran on data; the third start has nothing pending
     }
 
     @Test

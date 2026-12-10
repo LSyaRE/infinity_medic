@@ -235,7 +235,7 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
                 it[PatientClinicalVersions.bloodType], it[PatientClinicalVersions.allergies],
                 it[PatientClinicalVersions.conditions], it[PatientClinicalVersions.medications],
                 it[PatientClinicalVersions.replacedBy], it[PatientClinicalVersions.replacedAt],
-                it[PatientClinicalVersions.catastrophic],
+                it[PatientClinicalVersions.catastrophic], it[PatientClinicalVersions.noKnownAllergies],
             )
         }
 
@@ -317,7 +317,8 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
             versiones-pacientes.json  Versiones anteriores de la identificación de cada paciente ("data"), con quién
                                       las reemplazó (replacedBy) y cuándo (replacedAt).
             versiones-clinicas.json   Versiones anteriores de los datos clínicos de cada paciente (bloodType,
-                                      allergies, conditions, medications, catastrophic), con quién las reemplazó y cuándo.
+                                      allergies, noKnownAllergies, conditions, medications, catastrophic), con quién
+                                      las reemplazó y cuándo.
             consultas.json            Consultas con sus diagnósticos CIE-10. Una corrección es otra consulta cuyo
                                       replacesId apunta a la que corrige; la original sigue aquí y su replacedById
                                       apunta a la corrección.

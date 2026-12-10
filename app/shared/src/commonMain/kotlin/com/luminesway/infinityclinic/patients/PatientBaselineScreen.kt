@@ -16,9 +16,9 @@ import com.luminesway.infinityclinic.ui.LabeledValue
 import com.luminesway.infinityclinic.ui.SectionHeader
 import org.jetbrains.compose.resources.stringResource
 
-/** Whether any of the clinical baseline fields (blood type, allergies, conditions, medication) is filled in. */
+/** Whether any of the clinical baseline fields (blood type, allergies or «none known», conditions, medication) is filled in. */
 internal fun PatientSummary.hasBaseline(): Boolean =
-    listOf(bloodType, allergies, conditions, medications).any { !it.isNullOrBlank() }
+    noKnownAllergies || listOf(bloodType, allergies, conditions, medications).any { !it.isNullOrBlank() }
 
 /**
  * The «Allergies and history» section of a patient's record: blood type, allergies, chronic conditions and current
@@ -57,7 +57,7 @@ fun PatientBaselineScreen(
             }
             return@Column
         }
-        AllergyStrip(patient.allergies) // R-43: the same strip as the band and the prescription
+        AllergyStrip(patient.allergies, patient.noKnownAllergies) // R-43: the same strip as the band and the prescription
         if (listOf(patient.bloodType, patient.conditions, patient.medications).all { it.isNullOrBlank() }) return@Column
         Spacer(Modifier.height(12.dp))
         Surface(

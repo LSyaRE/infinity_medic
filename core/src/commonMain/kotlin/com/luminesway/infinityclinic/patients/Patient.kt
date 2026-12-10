@@ -107,6 +107,12 @@ data class PatientSummary(
      */
     val updatedBy: String? = null,
     val updatedAt: Long? = null,
+    /**
+     * H17 (R-43): someone asked and the patient has no known allergies, which is not the same as [allergies] never
+     * recorded. Clinical (R-14, R-21): [withoutClinical] drops it. Never set together with [allergies]
+     * ([PatientError.ALLERGIES_CONFLICT]); where two edits meet (sync), the recorded allergies win ([allergiesFirst]).
+     */
+    val noKnownAllergies: Boolean = false,
 ) {
     /** "Torres Pérez Ana María": the cédula's order. What lists show and search looks in. */
     val fullName: String
@@ -129,8 +135,19 @@ data class PatientSummary(
         needsRepresentative(birthDate, legallyIncapable, today) &&
             listOf(representativeName, representativeDocument, representativeRelation, representativePhone).any { it.isNullOrBlank() }
 
-    /** R-21: without blood type, allergies, conditions and medications: what staff outside the health chain gets. Keeps [catastrophic] (R-08). */
-    fun withoutClinical(): PatientSummary = copy(bloodType = null, allergies = null, conditions = null, medications = null)
+    /**
+     * R-21: without blood type, allergies (and [noKnownAllergies]), conditions and medications: what staff outside the
+     * health chain gets. Keeps [catastrophic] (R-08).
+     */
+    fun withoutClinical(): PatientSummary =
+        copy(bloodType = null, allergies = null, noKnownAllergies = false, conditions = null, medications = null)
+
+    /**
+     * H17: this patient with [noKnownAllergies] dropped if [allergies] are recorded too, as when a sync joins an edit
+     * that recorded allergies with one that marked none: the recorded allergies are the safe side (R-43).
+     */
+    fun allergiesFirst(): PatientSummary =
+        if (noKnownAllergies && !allergies.isNullOrBlank()) copy(noKnownAllergies = false) else this
 
     /**
      * How the patient travels in the patient list (F1 T5): [withoutClinical] (R-21), and a [catastrophic] one without
@@ -233,6 +250,8 @@ enum class PatientError {
     SEX_REQUIRED, EMAIL_INVALID, BLOOD_TYPE_INVALID, BRANCH_REQUIRED, REPRESENTATIVE_REQUIRED, REPRESENTATIVE_DOCUMENT_INVALID,
     /** A16 (R-02): a patient with a real document can't go back to a temporary code. */
     DOCUMENT_CHANGE_TO_TEMPORARY,
+    /** H17: «Sin alergias conocidas» and recorded allergies at once; one of them is wrong. */
+    ALLERGIES_CONFLICT,
 }
 
 /**
@@ -255,7 +274,7 @@ fun documentChangeErrors(from: DocumentType?, to: DocumentType?): Set<PatientErr
  * A representative's document, when given, must match its [representativeDocumentType] (F3, R-02): a cédula (or
  * null, records from before F3) passes [isValidCedula]; a passport or refugee card is at most
  * [MAX_REPRESENTATIVE_DOCUMENT] characters; [DocumentType.SIN_DOCUMENTO] is refused, since whoever signs for someone
- * else must identify themselves.
+ * else must identify themselves. H17: [noKnownAllergies] can't come with [allergies] ([PatientError.ALLERGIES_CONFLICT]).
  */
 fun validateNewPatient(
     firstSurname: String,
@@ -280,6 +299,8 @@ fun validateNewPatient(
     representativePhone: String = "",
     representativeRequired: Boolean = true,
     representativeDocumentType: DocumentType? = null,
+    allergies: String = "",
+    noKnownAllergies: Boolean = false,
 ): Set<PatientError> = buildSet {
     if (cleanName(firstName).isEmpty()) add(PatientError.FIRST_NAME_REQUIRED)
     if (!nameNeedsReview) {
@@ -315,6 +336,7 @@ fun validateNewPatient(
     if ((repDocument.isNotEmpty() || representativeDocumentType == DocumentType.SIN_DOCUMENTO) && !repDocumentValid) {
         add(PatientError.REPRESENTATIVE_DOCUMENT_INVALID)
     }
+    if (noKnownAllergies && allergies.isNotBlank()) add(PatientError.ALLERGIES_CONFLICT)
 }
 
 /** Longest passport or refugee card number of a legal representative (the column's size). */
@@ -331,4 +353,5 @@ fun PatientSummary.validate(
         existingDocuments, today, bloodType, branchId, branchIds, nameNeedsReview, documentType,
         legallyIncapable, representativeName.orEmpty(), representativeDocument.orEmpty(), representativeRelation.orEmpty(),
         representativePhone.orEmpty(), representativeRequired, representativeDocumentType,
+        allergies.orEmpty(), noKnownAllergies,
     )

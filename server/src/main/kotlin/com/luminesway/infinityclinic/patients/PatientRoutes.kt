@@ -175,6 +175,7 @@ class PatientService(private val db: Database, private val anchor: AccessLogAnch
                     bloodType = r[PatientClinicalVersions.bloodType], allergies = r[PatientClinicalVersions.allergies],
                     conditions = r[PatientClinicalVersions.conditions], medications = r[PatientClinicalVersions.medications],
                     catastrophic = r[PatientClinicalVersions.catastrophic],
+                    noKnownAllergies = r[PatientClinicalVersions.noKnownAllergies],
                 )
                 PatientVersion(
                     r[PatientClinicalVersions.version], data, r[PatientClinicalVersions.replacedBy], r[PatientClinicalVersions.replacedAt],
@@ -419,8 +420,8 @@ class PatientService(private val db: Database, private val anchor: AccessLogAnch
             }
         }
         val old = PatientClinical.selectAll().where(where).single()
-        val oldValues = listOf(old[PatientClinical.bloodType], old[PatientClinical.allergies], old[PatientClinical.conditions], old[PatientClinical.medications], old[PatientClinical.catastrophic])
-        val newValues = listOf(p.bloodType, p.allergies, p.conditions, p.medications, p.catastrophic)
+        val oldValues = listOf(old[PatientClinical.bloodType], old[PatientClinical.allergies], old[PatientClinical.conditions], old[PatientClinical.medications], old[PatientClinical.catastrophic], old[PatientClinical.noKnownAllergies])
+        val newValues = listOf(p.bloodType, p.allergies, p.conditions, p.medications, p.catastrophic, p.noKnownAllergies)
         if (newValues == oldValues) return false
         PatientClinicalVersions.insert {
             it[PatientClinicalVersions.clinicId] = clinicId
@@ -431,6 +432,7 @@ class PatientService(private val db: Database, private val anchor: AccessLogAnch
             it[conditions] = old[PatientClinical.conditions]
             it[medications] = old[PatientClinical.medications]
             it[catastrophic] = old[PatientClinical.catastrophic]
+            it[noKnownAllergies] = old[PatientClinical.noKnownAllergies]
             it.replaced(by, now, edit, replacedBy, replacedAt, viaSync, receivedAt)
         }
         PatientClinical.update(where) {
@@ -457,6 +459,7 @@ class PatientService(private val db: Database, private val anchor: AccessLogAnch
         this[PatientClinical.conditions] = p.conditions
         this[PatientClinical.medications] = p.medications
         this[PatientClinical.catastrophic] = p.catastrophic
+        this[PatientClinical.noKnownAllergies] = p.noKnownAllergies
     }
 
     /** A16: by its current or an earlier document. */
@@ -508,6 +511,7 @@ class PatientService(private val db: Database, private val anchor: AccessLogAnch
         conditions = r.getOrNull(PatientClinical.conditions),
         medications = r.getOrNull(PatientClinical.medications),
         catastrophic = r.getOrNull(PatientClinical.catastrophic) ?: false,
+        noKnownAllergies = r.getOrNull(PatientClinical.noKnownAllergies) ?: false,
         branchId = r[Patients.branchId],
         branchName = r.getOrNull(Branches.name),
         clinicId = r[Patients.clinicId],

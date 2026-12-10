@@ -108,6 +108,24 @@ class PatientTest {
         assertEquals(HttpStatusCode.NotFound, signUp("otro@clinica.com").send(HttpMethod.Put, path, ana).status)
     }
 
+    /** H17 (R-14, R-12, R-43): «Sin alergias conocidas» is stored and versioned with the clinical data, never with allergies. */
+    @Test
+    fun noKnownAllergiesRoundTripsAndIsVersioned() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val doc = signUp("doc@clinica.com")
+        val norte = doc.newClinic(Clinic(name = "Norte")).body<Clinic>()
+        val none = ana.copy(allergies = null, noKnownAllergies = true)
+        assertEquals(HttpStatusCode.Created, doc.newPatient(norte.id, none).status)
+        assertTrue(doc.patients(norte.id, full = true).body<List<PatientSummary>>().single().noKnownAllergies)
+        assertFalse(doc.patients(norte.id).body<List<PatientSummary>>().single().noKnownAllergies) // the list has no clinical data
+        val path = "/clinics/${norte.id}/patients/1700000001"
+        assertEquals(HttpStatusCode.BadRequest, doc.send(HttpMethod.Put, path, none.copy(allergies = "Látex")).status)
+        val edited = doc.send(HttpMethod.Put, path, none.copy(allergies = "Látex", noKnownAllergies = false)).body<PatientSummary>()
+        assertEquals("Látex" to false, edited.allergies to edited.noKnownAllergies)
+        assertTrue(transaction(db) { PatientClinicalVersions.selectAll().single()[PatientClinicalVersions.noKnownAllergies] })
+    }
+
     @Test
     fun representativeDocumentTypeIsStoredAndVersioned() = testApplication {
         // R-06, R-02 (F3): a minor's representative may identify with a passport; the type is kept and versioned.

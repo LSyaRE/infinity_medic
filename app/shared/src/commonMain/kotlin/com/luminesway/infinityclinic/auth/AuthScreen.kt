@@ -9,6 +9,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ui.LoadingButton
@@ -35,6 +42,8 @@ fun AuthScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<StringResource?>(null) }
+    // H12: which fields [error] is about, drawn in the error color.
+    var errorFields by remember { mutableStateOf(LoginField.entries.toSet()) }
     var loading by remember { mutableStateOf(false) }
     // F4, R-24: right password and the account has a second factor; the code step replaces the form.
     var mfa by remember { mutableStateOf<AuthResult.MfaRequired?>(null) }
@@ -44,11 +53,13 @@ fun AuthScreen(
         snackbar.showSnackbar(getString(message), withDismissAction = true, duration = SnackbarDuration.Long)
 
     fun submit() {
+        if (loading) return
         validateCredentials(email, password)?.let {
             error = when (it) {
                 CredentialsError.INVALID_EMAIL -> Res.string.error_invalid_email
                 CredentialsError.PASSWORD_TOO_SHORT -> Res.string.error_password_too_short
             }
+            errorFields = setOf(if (it == CredentialsError.INVALID_EMAIL) LoginField.EMAIL else LoginField.PASSWORD)
             return
         }
         error = null
@@ -58,9 +69,9 @@ fun AuthScreen(
             loading = false
             when (result) {
                 is AuthResult.Success -> onAuthenticated(result.session)
-                AuthResult.InvalidCredentials -> error = Res.string.error_invalid_credentials
-                AuthResult.EmailTaken -> error = Res.string.error_email_taken
-                AuthResult.InvalidData -> error = Res.string.error_invalid_email
+                AuthResult.InvalidCredentials -> { error = Res.string.error_invalid_credentials; errorFields = LoginField.entries.toSet() }
+                AuthResult.EmailTaken -> { error = Res.string.error_email_taken; errorFields = setOf(LoginField.EMAIL) }
+                AuthResult.InvalidData -> { error = Res.string.error_invalid_email; errorFields = setOf(LoginField.EMAIL) }
                 AuthResult.TooManyAttempts -> error = Res.string.auth_too_many_attempts
                 AuthResult.NetworkError -> showServerProblem(Res.string.error_server_unavailable)
                 AuthResult.ClientOutdated -> showServerProblem(Res.string.client_outdated)
@@ -91,7 +102,7 @@ fun AuthScreen(
                             step = step,
                             api = api,
                             onAuthenticated = onAuthenticated,
-                            onBack = { expired -> mfa = null; error = if (expired) Res.string.auth_mfa_expired else null },
+                            onBack = { why -> mfa = null; error = why; errorFields = emptySet() },
                             onServerProblem = { scope.launch { showServerProblem(it) } },
                         )
                         return@Column
@@ -100,22 +111,35 @@ fun AuthScreen(
                         stringResource(if (isRegister) Res.string.auth_register_title else Res.string.auth_login_title),
                         style = MaterialTheme.typography.headlineMedium,
                     )
+                    // H12: the form starts on the e-mail; Next goes to the password, Done (Enter) signs in.
+                    val emailFocus = remember { FocusRequester() }
+                    val passwordFocus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { emailFocus.requestFocus() }
                     OutlinedTextField(
                         value = email,
                         onValueChange = { email = it },
                         label = { Text(stringResource(Res.string.auth_email)) },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth(),
+                        isError = error != null && LoginField.EMAIL in errorFields,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(emailFocus),
                     )
                     PasswordField(
                         value = password,
                         onValueChange = { password = it },
                         label = stringResource(Res.string.auth_password),
                         supportingText = if (isRegister) stringResource(Res.string.auth_password_hint, MIN_PASSWORD_LENGTH) else null,
+                        isError = error != null && LoginField.PASSWORD in errorFields,
+                        onDone = ::submit,
+                        modifier = Modifier.focusRequester(passwordFocus),
                     )
                     error?.let {
-                        Text(stringResource(it, MIN_PASSWORD_LENGTH), color = MaterialTheme.colorScheme.error)
+                        // Announced when it appears, and next to the fields it marks.
+                        Text(
+                            stringResource(it, MIN_PASSWORD_LENGTH), color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
                     }
                     LoadingButton(
                         text = stringResource(if (isRegister) Res.string.auth_register_action else Res.string.auth_login_action),
@@ -132,6 +156,9 @@ fun AuthScreen(
     }
 }
 
+/** H12: the sign-in fields an error points at. */
+private enum class LoginField { EMAIL, PASSWORD }
+
 /** How many wrong codes and how long the server keeps a sign-in challenge (F4): past either, back to the password. */
 private const val CHALLENGE_TRIES = 5
 private val CHALLENGE_TTL = 5.minutes
@@ -139,14 +166,15 @@ private val CHALLENGE_TTL = 5.minutes
 /**
  * The second step of sign-in (F4, R-24): the app's six digits, sent on the sixth, or a recovery code. The server
  * answers the same 401 to a wrong code and a dead challenge, so the step counts tries and time itself to tell them
- * apart; [onBack] (true) returns to the password once the challenge is surely gone.
+ * apart; [onBack] returns to the password, with why (the challenge is surely gone, or the server answered something
+ * this step can't use) or null when the user went back.
  */
 @Composable
 private fun ColumnScope.MfaStep(
     step: AuthResult.MfaRequired,
     api: AuthApi,
     onAuthenticated: (AuthResponse) -> Unit,
-    onBack: (expired: Boolean) -> Unit,
+    onBack: (why: StringResource?) -> Unit,
     onServerProblem: (StringResource) -> Unit,
 ) {
     var code by remember { mutableStateOf("") }
@@ -167,12 +195,14 @@ private fun ColumnScope.MfaStep(
                 is AuthResult.Success -> onAuthenticated(result.session)
                 AuthResult.InvalidCredentials, AuthResult.InvalidData -> {
                     tries++
-                    if (tries >= CHALLENGE_TRIES || started.elapsedNow() > CHALLENGE_TTL) onBack(true)
+                    if (tries >= CHALLENGE_TRIES || started.elapsedNow() > CHALLENGE_TTL) onBack(Res.string.auth_mfa_expired)
                     else { error = Res.string.auth_mfa_wrong; code = "" }
                 }
                 AuthResult.TooManyAttempts -> error = Res.string.auth_too_many_attempts
                 AuthResult.ClientOutdated -> onServerProblem(Res.string.client_outdated)
-                AuthResult.NetworkError, AuthResult.EmailTaken, is AuthResult.MfaRequired -> onServerProblem(Res.string.error_server_unavailable)
+                AuthResult.NetworkError -> onServerProblem(Res.string.error_server_unavailable)
+                // H12: /auth/mfa never answers these; if a server does, the challenge is no use: start again.
+                AuthResult.EmailTaken, is AuthResult.MfaRequired -> onBack(Res.string.auth_mfa_restart)
             }
         }
     }
@@ -190,6 +220,7 @@ private fun ColumnScope.MfaStep(
         acceptsRecovery = recovery,
         supportingText = error?.let { stringResource(it) },
         isError = error != null,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
     LoadingButton(
         text = stringResource(Res.string.auth_mfa_verify),
@@ -200,5 +231,5 @@ private fun ColumnScope.MfaStep(
     TextButton(onClick = { recovery = !recovery; code = ""; error = null }) {
         Text(stringResource(if (recovery) Res.string.auth_mfa_use_app else Res.string.auth_mfa_use_recovery))
     }
-    TextButton(onClick = { onBack(false) }) { Text(stringResource(Res.string.action_back)) }
+    TextButton(onClick = { onBack(null) }) { Text(stringResource(Res.string.action_back)) }
 }

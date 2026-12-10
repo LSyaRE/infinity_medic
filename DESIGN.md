@@ -295,8 +295,16 @@ Every text goes through `stringResource` in both languages; the same action keep
 - People without `StaffType.seesClinical` do not see clinical sections or buttons at all: hide, don't disable.
 
 ### Connection and sync
-- A discreet, always-visible indicator in the header for: offline, syncing, pending changes, last sync, conflict.
-  Each state has an icon and a word, not color alone.
+- **One status pill** in the header, left of the avatar (`sync/SyncStatus.kt`, H6), for the connection and the sync:
+  always an icon and a word (below 600dp the icon alone, the word in its tooltip and for screen readers), never color
+  alone, a 48dp target, announced politely when it changes. Most urgent first: «Actualiza la app» (update icon) and
+  «Sin conexión» (cloud-off; «Sin servidor local» with a warning on the desktop) on `errorContainer`; then, on the
+  desktop with sync: «Conectar sincronización» (key, `primary`: the sync session lives in memory, so after a restart
+  or once the server ends it, clicking asks for the password right there), «Sincronizando» (spinner), «Sin conexión»
+  (cloud-off: working on this computer), «N conflictos» (warning, `error`; opens the conflicts), «Sin sincronizar»
+  (warning, `error`; the reason in the tooltip), «N pendientes» (clock), «Sincronizado» (cloud with ✓, tooltip
+  «Última vez: HH:mm»), all but the first two in `onSurfaceVariant` or as said. Anything else opens Configuración ›
+  Servidor. Without sync (web, mobile) a healthy server shows nothing.
 
 ## Do's and Don'ts
 
@@ -333,7 +341,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   `LabeledValue` (muted `labelMedium` label above its `bodyMedium` value; every read-only field, drops out when blank),
   `SectionHeader` (back arrow, `headlineSmall` title named like its overview tile, secondary controls at the end; every screen that replaces the patient overview),
   `PatientBand` (the open patient's title row: «Pacientes ›» breadcrumb to the list, initials avatar, name in `headlineSmall` (document instead under R-08), "Doc. · edad · sucursal", the page action / ⋮ / ✕ at the end, `AllergyStrip` below for the health chain only; pinned above the overview and every patient section),
-  `AllergyStrip` (allergies in `errorContainer` with a warning icon and the word «Alergias:», never color alone; blank → muted "Alergias no registradas"; band, new-prescription dialog, consultation form, always in sight),
+  `AllergyStrip` (three states, never color alone: allergies in `errorContainer` with a warning icon and the word «Alergias:»; «Sin alergias conocidas» on neutral `surfaceContainerHigh` with a check icon, when someone asked (H17: the «Sin alergias conocidas» checkbox of the Salud step, which clears the allergies; typing allergies unchecks it); neither → muted "Alergias no registradas"; band, new-prescription dialog, consultation form, always in sight),
   `MfaCodeField` (second-factor code: number keyboard and sent on the sixth digit, or any keyboard when recovery codes are accepted; sign-in, enrolling, sync),
   `OverflowMenu` (⋮ with a row's secondary and destructive actions; draws nothing without actions),
   `WithTooltip` / `KeyHint` / `ShortcutsDialog` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard),
@@ -346,13 +354,18 @@ Every text goes through `stringResource` in both languages; the same action keep
   guidance. No dead sentences. Inicio shows the dashboard (F10) until a patient is picked;
   the Patients screen shows `EmptyPatients` ("Aún no hay pacientes") when the list is empty.
 - **Charts (F10, `dashboard/DailyBars.kt`):** drawn with Compose `Canvas`, no chart library. Colors only from
-  `MaterialTheme.colorScheme`: `primary` completed, `secondary` pending, `error` only for no-shows, `outlineVariant`
-  for the grid. Stacked bars with a 2dp surface gap between segments and a 4dp rounded top; a legend above; one
-  `contentDescription` summing up the range; the same numbers in a table, always visible, below the chart.
+  `MaterialTheme.colorScheme`, told apart without hue (H15): `primary` completed (dark), `primaryContainer` with an
+  `outline` edge pending (light), `error` with a surface hatch only for no-shows; adjacent series and the surface at
+  3:1 or more (`ChartColorsTest`), `outlineVariant` for the grid. Stacked bars with a 2dp surface gap between segments
+  and a 4dp rounded top; a legend above with the same swatches; one `contentDescription` summing up the range that
+  points to the table; the same numbers per day in that table, always visible, below the chart.
 - **Search palette (documentation-style):** the header shows an input-like trigger ("Buscar paciente…" + the shortcut:
   `⌘K` on Apple keyboards, `Ctrl K` elsewhere, no hint on phones/tablets; an icon button below 600dp). It opens a full-window overlay: 50% black backdrop over everything, panel max 640dp
   near the top, options below. When nothing matches, the highlighted option is "Agregar nuevo paciente «…»".
-  ↑/↓ move, Enter picks, Esc or a backdrop click closes. The trigger and the panel are one shared element
+  ↑/↓ move, Enter picks, Esc, the «Esc» button (48dp, «Cerrar búsqueda») or a backdrop click closes. The backdrop is
+  `scrim` at 50%. It is a modal (H14): focus can't leave the panel, everything behind it is hidden from screen
+  readers, the field is named by its hint and the highlighted option is announced as selected. It stays in the
+  window instead of a Dialog/Popup so the morph keeps working. The trigger and the panel are one shared element
   (`sharedBounds`): opening lifts the control out of the header and morphs it into the panel, closing morphs it
   back. Search is never visible twice.
 - **Selected patient:** picking a patient (search, table, agenda) replaces the page with the patient: the
@@ -405,7 +418,9 @@ Every text goes through `stringResource` in both languages; the same action keep
 - **Pagination (reusable, `ui/Pagination.kt`):** hidden until the list fills one page. any paged list uses
   `val p = rememberPagination(items, pageSize)`, renders `p.pageItems` and ends with `PaginationBar(p)`.
 - **Login first:** the app opens on the sign-in screen (logo, name, form centered and capped at 400dp, scrolls
-  when space runs out); nothing else is reachable without a session. Signing out, or a token the server rejects
+  when space runs out); nothing else is reachable without a session. Focus starts on the e-mail; Next goes to the
+  password and Done / Enter signs in (H12). An error marks the field(s) it is about and is announced; the second
+  factor's step goes back to the password with the reason when the server can't use it. No «forgot password» yet. Signing out, or a token the server rejects
   ("Tu sesión terminó"), returns to it. Signed in, the header shows the person's photo, or a **neutral** initials
   avatar (`surfaceContainerHigh`, so the clinic stays the only colored mark), with a menu: photo, name and e-mail on
   top with the `RoleTag` of the active clinic under them, then "Mi perfil", "Atajos de teclado", "Cerrar sesión".
@@ -462,7 +477,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   cut. Below 600dp a wide logo stands alone (no name beside it; name and branch in the tooltip). The window/tab title reads "<Clínica> — Infinity Clinic".
 - **Header, the rest:** from 1200dp a **navigation rail** (Inicio, Pacientes, Clínicas; Configuración at the bottom; 96dp wide)
   replaces the ☰ button. Switching clinic (switcher, list or `Ctrl/⌘+1–9`; `Alt/⌥` on the web, where browsers keep Ctrl+N and Ctrl+1–9) or branch (switcher only) shows "Ahora trabajas en «X»" with
-  **Deshacer**. A red "Sin conexión" pill sits left of the avatar while the server is unreachable. Icon-only
+  **Deshacer**. The status pill (Connection and sync) sits left of the avatar. Icon-only
   controls have tooltips; header and navigation controls draw a 2dp `primary` **focus ring** only after Tab/arrow keys, never after a click
   (`ui/Hints.kt: focusRing`). `?` / `F1` or "Atajos de teclado" in the account menu list every shortcut.
 - **Errors:** patients that fail to load show an empty state with an outlined "Reintentar" (plus a snackbar with the same
@@ -476,7 +491,7 @@ Every text goes through `stringResource` in both languages; the same action keep
 - **Local drafts (H16):** the new-consultation and new-prescription forms keep a draft a second after the last change,
   per account, clinic and patient (and consultation, for prescriptions); corrections and reissues don't. Opening the
   form with one shows «Tienes un borrador de las HH:mm · Recuperar · Descartar» at the top of step 1. Saving or
-  discarding the form drops it. Drafts never leave the device and aren't clinical records (R-12); on the desktop they
+  discarding the form drops it, and one older than 7 days is dropped unseen (H18). Drafts never leave the device and aren't clinical records (R-12); on the desktop they
   are written to its encrypted store (R-23), elsewhere they stay in memory and end with the app.
 - **Clinical documents that fail to load** (prescriptions, certificates, consents in Historia clínica): one error line
   above the consultations with an outlined "Reintentar", never an empty list that reads as "none issued".

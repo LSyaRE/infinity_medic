@@ -37,6 +37,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.foldForSearch
@@ -138,6 +149,10 @@ private sealed interface SearchOption {
  * Full-window search palette: dimmed backdrop, input on top, options below.
  * When nothing matches, "Add new patient" is offered as an option. Enter picks the highlighted option,
  * ↑/↓ move, Esc or a click on the backdrop closes.
+ *
+ * H14: it acts as a modal while open: focus can't leave the panel (Tab stays inside) and the caller hides everything
+ * behind it from screen readers ([searchModalBackground]). It stays in the window's own tree instead of a Dialog or
+ * Popup, which would be another window and break the morph from the header ([SearchTrigger]).
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -155,7 +170,7 @@ fun SharedTransitionScope.SearchPalette(
                 Modifier
                     .matchParentSize()
                     .animateEnterExit(enter = fadeIn(motion), exit = fadeOut(motion))
-                    .background(Color.Black.copy(alpha = 0.5f))
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f))
                     // Click on the backdrop closes; no ripple on a scrim.
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
             )
@@ -183,6 +198,8 @@ private fun PalettePanel(
     var selected by remember { mutableIntStateOf(0) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    val paneLabel = stringResource(Res.string.search_open)
+    val hint = stringResource(Res.string.patients_search_hint)
 
     val trimmed = query.trim()
     // Empty query lists everyone (like a docs search's suggestions); typing filters by name or document.
@@ -204,6 +221,10 @@ private fun PalettePanel(
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLowest,
         modifier = sharedBounds
+            // H14: focus stays in the panel while it is open, and it is announced as its own pane.
+            .focusProperties { onExit = { cancelFocusChange() } }
+            .focusGroup()
+            .semantics { paneTitle = paneLabel }
             .widthIn(max = 640.dp)
             .fillMaxWidth()
             .shadow(24.dp, MaterialTheme.shapes.large, ambientColor = Color.Black, spotColor = Color.Black)
@@ -227,7 +248,7 @@ private fun PalettePanel(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
                         Text(
-                            stringResource(Res.string.patients_search_hint),
+                            hint,
                             style = MaterialTheme.typography.bodyLarge,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
@@ -240,7 +261,8 @@ private fun PalettePanel(
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                         cursorBrush = SolidColor(colors.primary),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        // The visible hint goes away when typing: the field keeps it as its name.
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint },
                     )
                 }
                 if (query.isNotEmpty()) {
@@ -248,9 +270,19 @@ private fun PalettePanel(
                         Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.search_clear))
                     }
                 } else {
-                    // Clickable for touch screens, where there is no Esc key.
-                    Box(Modifier.clickable(onClick = onDismiss).padding(4.dp)) {
-                        KeyHint(stringResource(Res.string.search_esc))
+                    // A real button (touch screens have no Esc key): 48dp, named for what it does.
+                    val close = stringResource(Res.string.search_close)
+                    WithTooltip(close) {
+                        Box(
+                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(role = Role.Button, onClickLabel = close, onClick = onDismiss)
+                                .focusRing(MaterialTheme.shapes.small)
+                                .clearAndSetSemantics { contentDescription = close; role = Role.Button; onClick(close) { onDismiss(); true } },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            KeyHint(stringResource(Res.string.search_esc))
+                        }
                     }
                 }
             }
@@ -300,7 +332,8 @@ private fun OptionRow(option: SearchOption, highlighted: Boolean, onClick: () ->
         Modifier
             .fillMaxWidth()
             .background(if (highlighted) colors.primaryContainer else Color.Transparent, MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
+            // H14: the highlighted option is announced as selected as ↑/↓ move it.
+            .selectable(selected = highlighted, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -330,3 +363,10 @@ private fun OptionRow(option: SearchOption, highlighted: Boolean, onClick: () ->
         if (highlighted) KeyHint(stringResource(Res.string.search_enter))
     }
 }
+
+/**
+ * H14: what goes on everything behind an open [SearchPalette]: hidden from screen readers, so the palette reads as
+ * a modal. Focus is kept in the palette by the palette itself.
+ */
+fun Modifier.searchModalBackground(open: Boolean): Modifier = if (open) clearAndSetSemantics { } else this
+

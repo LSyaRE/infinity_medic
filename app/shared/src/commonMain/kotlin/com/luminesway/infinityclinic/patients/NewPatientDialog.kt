@@ -53,7 +53,7 @@ enum class NewPatientStep(
 val PatientError.step: NewPatientStep
     get() = when (this) {
         PatientError.EMAIL_INVALID -> NewPatientStep.CONTACT
-        PatientError.BLOOD_TYPE_INVALID -> NewPatientStep.HEALTH
+        PatientError.BLOOD_TYPE_INVALID, PatientError.ALLERGIES_CONFLICT -> NewPatientStep.HEALTH
         PatientError.REPRESENTATIVE_REQUIRED, PatientError.REPRESENTATIVE_DOCUMENT_INVALID -> NewPatientStep.REPRESENTATIVE
         else -> NewPatientStep.IDENTITY
     }
@@ -157,6 +157,8 @@ fun NewPatientDialog(
     var emergencyPhone by remember { mutableStateOf(p?.emergencyPhone.orEmpty()) }
     var bloodType by remember { mutableStateOf(p?.bloodType) }
     var allergies by remember { mutableStateOf(p?.allergies.orEmpty()) }
+    // H17: asked and none known, not the same as never asked; checking it clears the allergies, typing them unchecks it.
+    var noKnownAllergies by remember { mutableStateOf(p?.noKnownAllergies ?: false) }
     var conditions by remember { mutableStateOf(p?.conditions.orEmpty()) }
     var medications by remember { mutableStateOf(p?.medications.orEmpty()) }
     var branchId by remember { mutableStateOf(p?.branchId ?: initialBranchId) }
@@ -209,6 +211,7 @@ fun NewPatientDialog(
                 emergencyPhone = emergencyPhone.orNull(),
                 bloodType = bloodType,
                 allergies = allergies.orNull(),
+                noKnownAllergies = noKnownAllergies && allergies.isBlank(),
                 conditions = conditions.orNull(),
                 medications = medications.orNull(),
                 branchId = branchId,
@@ -232,7 +235,7 @@ fun NewPatientDialog(
     // Cancel / Esc with something changed asks first: re-typing a patient is the costly mistake here.
     val fields = listOf(
         firstSurname, secondSurname, firstName, middleName, document, documentType, birthDate, sex, phone, email, address,
-        emergencyName, emergencyRelation, emergencyPhone, bloodType, allergies, conditions, medications, branchId,
+        emergencyName, emergencyRelation, emergencyPhone, bloodType, allergies, noKnownAllergies, conditions, medications, branchId,
         legallyIncapable, catastrophic, representativeName, representativeDocument, representativeRelation, representativePhone,
         representativeDocumentType,
     )
@@ -396,8 +399,13 @@ fun NewPatientDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 FormField(
-                    allergies, { allergies = it }, stringResource(Res.string.new_patient_allergies),
+                    allergies, { allergies = it; if (it.isNotBlank()) noKnownAllergies = false },
+                    stringResource(Res.string.new_patient_allergies),
                     singleLine = false, modifier = Modifier.focusRequester(firstField),
+                )
+                CheckboxRow(
+                    noKnownAllergies, { noKnownAllergies = it; if (it) allergies = "" },
+                    stringResource(Res.string.allergies_none_known),
                 )
                 FormField(conditions, { conditions = it }, stringResource(Res.string.new_patient_conditions), singleLine = false)
                 FormField(medications, { medications = it }, stringResource(Res.string.new_patient_medications), singleLine = false)

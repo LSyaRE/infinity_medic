@@ -42,7 +42,10 @@ import org.jetbrains.compose.resources.stringResource
  * @param consents every consent of the patient; the section keeps those of [consultationIds].
  * @param consultationIds the versions of the consultation; new consents hang from [currentId].
  * @param missingRepresentative the patient is a minor or legally incapable without a representative on record
- *   (R-06): the form says so and nothing can be recorded until the record is completed.
+ *   (R-06): the form says so and nothing can be recorded until the record is completed; a revocation says what is
+ *   missing instead of asking to confirm (H13).
+ * @param onAddRepresentative opens the patient's data on the representative step; null where the record can't be
+ *   edited from here.
  * @param onChanged runs after something is recorded or attached, to reload the list.
  */
 @Composable
@@ -60,6 +63,7 @@ internal fun ConsentSection(
     onSessionExpired: () -> Unit,
     expanded: Boolean,
     newRequests: Int,
+    onAddRepresentative: (() -> Unit)? = null,
 ) {
     val api = remember { ConsentApi() }
     val scope = rememberCoroutineScope()
@@ -144,11 +148,24 @@ internal fun ConsentSection(
             onDismiss = { creating = false; saveError = null }, onSave = { send(it, Res.string.consent_saved) },
         )
     }
-    revoking?.let { c ->
+    // H13: R-06 has the representative sign the revocation; without one on record there is nothing to confirm yet.
+    if (revoking != null && missingRepresentative) {
+        AlertDialog(
+            onDismissRequest = { revoking = null },
+            title = { Text(stringResource(Res.string.consent_revoke_title)) },
+            text = { Text(stringResource(Res.string.consent_revoke_needs_representative)) },
+            confirmButton = {
+                onAddRepresentative?.let { go ->
+                    TextButton(onClick = { revoking = null; go() }) { Text(stringResource(Res.string.consent_add_representative)) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { revoking = null }) { Text(stringResource(Res.string.action_cancel)) } },
+        )
+    } else revoking?.let { c ->
         val uid = remember(c) { newUid() } // A08: one per confirmation, so a retry doesn't revoke twice
         ConfirmDialog(
             title = stringResource(Res.string.consent_revoke_title),
-            body = stringResource(if (missingRepresentative) Res.string.consent_error_representative else Res.string.consent_revoke_body),
+            body = stringResource(Res.string.consent_revoke_body),
             confirmLabel = stringResource(Res.string.consent_revoke),
             onDismiss = { revoking = null; saveError = null },
             onConfirm = { send(Consent(c.consultationId, ConsentStatus.REVOCADO, replacesId = c.id, uid = uid), Res.string.consent_revoked_done) },

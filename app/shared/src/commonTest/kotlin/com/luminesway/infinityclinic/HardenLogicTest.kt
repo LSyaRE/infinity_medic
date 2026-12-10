@@ -67,17 +67,17 @@ class HardenLogicTest {
         val b = draftKey("prescription", "ana@x.ec", 1, "0102", consultationId = 8)
         assertNotEquals(a, b)
         assertNotEquals(a, draftKey("prescription", "luis@x.ec", 1, "0102", consultationId = 7))
-        DraftStore(disk).put(a, "{}", savedAt = 5)
-        val reopened = DraftStore(disk) // after a restart, from the (encrypted, on desktop) store
+        DraftStore(disk) { 10 }.put(a, "{}", savedAt = 5)
+        val reopened = DraftStore(disk) { 10 } // after a restart, from the (encrypted, on desktop) store
         assertEquals(5, reopened[a]?.savedAt)
         assertNull(reopened[b])
         reopened.clear(a)
-        assertNull(DraftStore(disk)[a])
+        assertNull(DraftStore(disk) { 10 }[a])
     }
 
     @Test
     fun withoutAnEncryptedStoreDraftsStayInMemory() {
-        val store = DraftStore(null)
+        val store = DraftStore(null) { 10 }
         store.put("k", "{}", savedAt = 1)
         assertEquals("{}", store["k"]?.json)
         store.clear("k")

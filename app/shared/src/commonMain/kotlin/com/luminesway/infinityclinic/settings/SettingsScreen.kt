@@ -17,23 +17,23 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Settings of the app on this device, in two tabs: language and look, and the server it talks to.
+ * Settings of the app on this device, in two tabs: language and look ([SETTINGS_TAB_GENERAL]), and the server it
+ * talks to ([SETTINGS_TAB_SERVER]); the caller holds [tab], so the header's sync pill can open the server's.
  * [email] is the signed-in user's: the access log names them when they ask for a backup restore (R-22).
  */
 @Composable
-fun SettingsScreen(email: String, modifier: Modifier = Modifier) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+fun SettingsScreen(email: String, tab: Int, onTabChange: (Int) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.widthIn(max = 560.dp)) {
         SecondaryTabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 16.dp)) {
             listOf(Res.string.settings_tab_general, Res.string.settings_tab_server).forEachIndexed { index, title ->
-                Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(title)) })
+                Tab(selected = tab == index, onClick = { onTabChange(index) }, text = { Text(stringResource(title)) })
             }
         }
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(32.dp),
         ) {
-            if (tab == 0) {
+            if (tab == SETTINGS_TAB_GENERAL) {
                 GeneralSettings()
                 // Only language and style live on this computer; the Servidor tab decides where the data goes.
                 Text(
@@ -45,6 +45,9 @@ fun SettingsScreen(email: String, modifier: Modifier = Modifier) {
         }
     }
 }
+
+const val SETTINGS_TAB_GENERAL = 0
+const val SETTINGS_TAB_SERVER = 1
 
 /** Language and look. Every change applies at once and is saved. */
 @Composable

@@ -108,7 +108,7 @@ internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone", "typolog
 internal val PATIENT_FIELDS = listOf(
     "document",
     "firstSurname", "secondSurname", "firstName", "middleName", "birthDate", "sex", "phone", "email", "address", "emergencyName", "emergencyRelation", "emergencyPhone",
-    "bloodType", "allergies", "conditions", "medications", "documentType",
+    "bloodType", "allergies", "noKnownAllergies", "conditions", "medications", "documentType",
     "legallyIncapable", "representativeName", "representativeDocument", "representativeRelation", "representativePhone", "representativeDocumentType",
     "catastrophic",
 )
@@ -625,7 +625,8 @@ class SyncEngine(
             SyncKind.PATIENT -> {
                 val patient = side.patientsOf(clinicId).firstOrNull { it.uid == target.uid } ?: return
                 // A16: by the document this side has now; a corrected one goes in the body. Taken there (409): left as is.
-                val changed = patient.withFields(PatientSummary.serializer(), merged, fields)
+                // H17: an edit that recorded allergies and one that marked none, joined, keep the allergies (R-43).
+                val changed = patient.withFields(PatientSummary.serializer(), merged, fields).allergiesFirst()
                 var result = side.patients.update(side.token, clinicId, changed, patient.document, edited)
                 // A declared time the server refuses (clock skew, newer history) must not stop the whole sync; the
                 // edit then goes in the syncer's name, now.

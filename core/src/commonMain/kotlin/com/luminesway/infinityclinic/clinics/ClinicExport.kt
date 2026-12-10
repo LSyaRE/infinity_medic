@@ -98,6 +98,7 @@ data class ExportedClinicalVersion(
     val bloodType: String?, val allergies: String?, val conditions: String?, val medications: String?,
     val replacedBy: String, val replacedAt: Long,
     val catastrophic: Boolean = false, // R-08
+    val noKnownAllergies: Boolean = false, // H17
 )
 
 /** F8: an appointment as the clinic export's `citas.json` carries it (R-33): the row and its whole trail. */

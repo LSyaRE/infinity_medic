@@ -387,7 +387,6 @@
     <string name="sync_never">Not synced yet.</string>
     <string name="sync_pending_clinic">The clinic %1$s will sync once its administrator syncs it from this computer.</string>
     <string name="sync_last">Last sync: %1$s</string>
-    <string name="sync_offline_badge">No central server</string>
     <string name="sync_offline_hint">Working without the central server. What you save stays on this computer and syncs when it’s back.</string>
     <string name="sync_error_network">Couldn’t reach the server. It will retry.</string>
     <string name="sync_error_local">Your session on this computer ended. Sign in again.</string>
@@ -966,7 +965,7 @@
     <string name="chart_open">Pending</string>
     <string name="chart_no_show">No-shows</string>
     <string name="chart_cancelled">Cancelled</string>
-    <string name="chart_summary">%1$d appointments from %2$s to %3$s: %4$d completed, %5$d pending, %6$d no-shows and %7$d cancelled.</string>
+    <string name="chart_summary">%1$d appointments from %2$s to %3$s: %4$d completed, %5$d pending, %6$d no-shows and %7$d cancelled. Each day’s numbers are in the table below.</string>
     <string name="chart_empty_title">No appointments in these dates</string>
     <string name="chart_empty_body">Once the Agenda has appointments, you’ll see here how many there were each day.</string>
     <string name="professionals_title">By professional</string>
@@ -1047,4 +1046,27 @@
     <string name="documents_load_failed">Prescriptions, certificates or consents couldn’t be loaded: some may be missing. Retry before issuing a new one.</string>
     <string name="draft_found">You have a draft from %1$s</string>
     <string name="draft_recover">Recover</string>
+    <!-- Harden batch 2 (H6, H12-H15, H17) -->
+    <string name="allergies_none_known">No known allergies</string>
+    <string name="server_local_down_badge">No local server</string>
+    <string name="sync_status_connect">Connect sync</string>
+    <string name="sync_status_connect_hint">When the app opens, sync asks for your server password again. Meanwhile, what you save stays on this computer.</string>
+    <string name="sync_status_running">Syncing</string>
+    <string name="sync_status_failed">Not synced</string>
+    <string name="sync_status_synced">Synced</string>
+    <string name="sync_status_last">Last time: %1$s</string>
+    <string name="sync_status_conflicts_hint">The data differs on this computer and on the server. Open them to choose what stays.</string>
+    <string name="sync_status_pending_hint">They will sync once their administrator syncs them from this computer: %1$s</string>
+    <plurals name="sync_status_conflicts">
+        <item quantity="one">%1$d conflict</item>
+        <item quantity="other">%1$d conflicts</item>
+    </plurals>
+    <plurals name="sync_status_pending">
+        <item quantity="one">%1$d pending</item>
+        <item quantity="other">%1$d pending</item>
+    </plurals>
+    <string name="search_close">Close search</string>
+    <string name="auth_mfa_restart">The server didn’t accept this step. Type your password again.</string>
+    <string name="consent_revoke_needs_representative">The revocation is signed by the patient’s legal representative (a minor or incapable patient), and their record has none yet. Add one in the patient’s personal data and revoke again.</string>
+    <string name="consent_add_representative">Add representative</string>
 </resources>

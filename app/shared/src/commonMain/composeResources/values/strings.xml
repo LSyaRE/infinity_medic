@@ -388,7 +388,6 @@
     <string name="sync_never">Aún no se ha sincronizado.</string>
     <string name="sync_pending_clinic">La clínica %1$s se sincronizará cuando su administrador la sincronice desde esta computadora.</string>
     <string name="sync_last">Última sincronización: %1$s</string>
-    <string name="sync_offline_badge">Sin servidor central</string>
     <string name="sync_offline_hint">Trabajando sin el servidor central. Lo que guardes queda en esta computadora y se sincroniza cuando vuelva.</string>
     <string name="sync_error_network">No se pudo llegar al servidor. Se reintentará.</string>
     <string name="sync_error_local">Tu sesión en esta computadora terminó. Vuelve a iniciar sesión.</string>
@@ -967,7 +966,7 @@
     <string name="chart_open">Pendientes</string>
     <string name="chart_no_show">Inasistencias</string>
     <string name="chart_cancelled">Canceladas</string>
-    <string name="chart_summary">%1$d citas del %2$s al %3$s: %4$d completadas, %5$d pendientes, %6$d inasistencias y %7$d canceladas.</string>
+    <string name="chart_summary">%1$d citas del %2$s al %3$s: %4$d completadas, %5$d pendientes, %6$d inasistencias y %7$d canceladas. Los números de cada día están en la tabla de abajo.</string>
     <string name="chart_empty_title">Sin citas en estas fechas</string>
     <string name="chart_empty_body">Cuando haya citas en la Agenda, aquí verás cuántas hubo cada día.</string>
     <string name="professionals_title">Por profesional</string>
@@ -1048,4 +1047,27 @@
     <string name="documents_load_failed">No se pudieron cargar las recetas, los certificados o los consentimientos: puede faltar alguno. Reinténtalo antes de emitir uno nuevo.</string>
     <string name="draft_found">Tienes un borrador de las %1$s</string>
     <string name="draft_recover">Recuperar</string>
+    <!-- Harden batch 2 (H6, H12-H15, H17) -->
+    <string name="allergies_none_known">Sin alergias conocidas</string>
+    <string name="server_local_down_badge">Sin servidor local</string>
+    <string name="sync_status_connect">Conectar sincronización</string>
+    <string name="sync_status_connect_hint">Al abrir la app, la sincronización pide de nuevo tu contraseña del servidor. Mientras tanto, lo que guardes queda en esta computadora.</string>
+    <string name="sync_status_running">Sincronizando</string>
+    <string name="sync_status_failed">Sin sincronizar</string>
+    <string name="sync_status_synced">Sincronizado</string>
+    <string name="sync_status_last">Última vez: %1$s</string>
+    <string name="sync_status_conflicts_hint">Hay datos distintos en esta computadora y en el servidor. Ábrelos para elegir cuáles se quedan.</string>
+    <string name="sync_status_pending_hint">Se sincronizarán cuando su administrador las sincronice desde esta computadora: %1$s</string>
+    <plurals name="sync_status_conflicts">
+        <item quantity="one">%1$d conflicto</item>
+        <item quantity="other">%1$d conflictos</item>
+    </plurals>
+    <plurals name="sync_status_pending">
+        <item quantity="one">%1$d pendiente</item>
+        <item quantity="other">%1$d pendientes</item>
+    </plurals>
+    <string name="search_close">Cerrar búsqueda</string>
+    <string name="auth_mfa_restart">El servidor no aceptó este paso. Vuelve a escribir tu contraseña.</string>
+    <string name="consent_revoke_needs_representative">La revocatoria la firma el representante legal del paciente (es menor o incapaz) y su ficha aún no tiene uno. Agrégalo en los datos personales del paciente y vuelve a revocar.</string>
+    <string name="consent_add_representative">Agregar representante</string>
 </resources>

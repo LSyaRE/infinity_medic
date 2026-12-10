@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -12,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -34,6 +36,7 @@ import org.jetbrains.compose.resources.stringResource
  * @param supportingText the hint or error under the field. null leaves no space for it. Pass ""
  *   to keep the space when an error may appear later, so the form doesn't jump.
  * @param isError draws the field and [supportingText] in the error color.
+ * @param onDone runs on the keyboard's Done key or Enter, e.g. to submit the form; null leaves the default key.
  */
 @Composable
 fun PasswordField(
@@ -43,6 +46,7 @@ fun PasswordField(
     modifier: Modifier = Modifier,
     supportingText: String? = null,
     isError: Boolean = false,
+    onDone: (() -> Unit)? = null,
 ) {
     var visible by remember { mutableStateOf(false) }
     OutlinedTextField(
@@ -53,7 +57,8 @@ fun PasswordField(
         isError = isError,
         singleLine = true,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
+        keyboardActions = KeyboardActions(onDone = onDone?.let { { it() } }),
         trailingIcon = {
             val action = stringResource(if (visible) Res.string.password_hide else Res.string.password_show)
             WithTooltip(action) {

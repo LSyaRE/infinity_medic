@@ -200,7 +200,8 @@ class PrescriptionService(private val db: Database) {
             field("Historia clínica n.º", patient.document) // R-03: the document is the record number
             // R-43: the age when prescribed, in years and months under 5 (AM 0031‑2020 art. 6 ⚠️).
             field("Edad", ageText(patient.birthDate, Instant.ofEpochMilli(p.issuedAt).atZone(zone).toLocalDate().toKotlinLocalDate()))
-            field("Alergias", patient.allergies ?: "no registradas") // never left out: the agreement asks for them
+            // Never left out: the agreement asks for them. H17: «none known» was asked; «no registradas» never was.
+            field("Alergias", patient.allergies ?: if (patient.noKnownAllergies) "Sin alergias conocidas" else "no registradas")
             // R-43: the CIE‑10 diagnosis on every prescription (AM 0031‑2020 art. 6 ⚠️; ACESS‑2022‑0046 for controlled ones).
             ConsultationDiagnoses.selectAll().where { ConsultationDiagnoses.consultationId eq p.consultationId }
                 .orderBy(ConsultationDiagnoses.position)

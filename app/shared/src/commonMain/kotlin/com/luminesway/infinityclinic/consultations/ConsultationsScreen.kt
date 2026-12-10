@@ -67,6 +67,7 @@ import kotlin.time.Clock
  *
  * @param newRequested «Nueva consulta», the page's main action, was asked: the form opens, then [onNewHandled] runs.
  * @param onOrderExams opens a new exam order on that consultation; null for staff who don't order exams.
+ * @param onAddRepresentative opens the patient's form on the representative step (R-06, H13); null if it can't be edited.
  */
 @Composable
 fun ConsultationsScreen(
@@ -83,11 +84,13 @@ fun ConsultationsScreen(
     missingRepresentative: Boolean = false,
     documentType: DocumentType? = null,
     allergies: String? = null,
+    noKnownAllergies: Boolean = false,
     issuerGaps: Set<IssuerGap> = emptySet(),
     onOpenProfile: () -> Unit = {},
     newRequested: Boolean = false,
     onNewHandled: () -> Unit = {},
     onOrderExams: ((consultationId: Long) -> Unit)? = null,
+    onAddRepresentative: (() -> Unit)? = null,
 ) {
     val clinicId = clinic.id
     val canIssue = issuerGaps.isEmpty()
@@ -231,12 +234,12 @@ fun ConsultationsScreen(
                                 PrescriptionSection(
                                     token, clinicId, document, documentType, prescriptions, ids, current.id,
                                     current.diagnoses.isNotEmpty(), canPrescribe, myEmail, clinic.isAdmin, snackbar, onChanged = { reload++ }, onSessionExpired,
-                                    expanded = documentsOpen, newRequests = prescribeRequests, allergies = allergies, canIssue = canIssue,
+                                    expanded = documentsOpen, newRequests = prescribeRequests, allergies = allergies, noKnownAllergies = noKnownAllergies, canIssue = canIssue,
                                 )
                                 ConsentSection(
                                     token, clinicId, document, consents, ids, current.id,
                                     clinic.myStaffType.recordsConsents, missingRepresentative, snackbar, onChanged = { reload++ }, onSessionExpired,
-                                    expanded = documentsOpen, newRequests = consentRequests,
+                                    expanded = documentsOpen, newRequests = consentRequests, onAddRepresentative = onAddRepresentative,
                                 )
                             }
                         }
@@ -252,6 +255,7 @@ fun ConsultationsScreen(
         ConsultationDialog(
             initial = initial,
             allergies = allergies,
+            noKnownAllergies = noKnownAllergies,
             saving = saving,
             error = saveError,
             draftKey = key,
@@ -488,6 +492,7 @@ private val ConsultationError.message get() = when (this) {
 private fun ConsultationDialog(
     initial: ConsultationDraft,
     allergies: String?,
+    noKnownAllergies: Boolean,
     saving: Boolean,
     error: String?,
     draftKey: String?,
@@ -523,7 +528,7 @@ private fun ConsultationDialog(
         onCancel = cancel,
         onSave = { onSave(d.toConsultation()) },
         review = true,
-        header = { AllergyStrip(allergies, Modifier.padding(bottom = 8.dp)) }, // R-43: in sight on every step
+        header = { AllergyStrip(allergies, noKnownAllergies, Modifier.padding(bottom = 8.dp)) }, // R-43: in sight on every step
     ) {
         // R-12: say up front that the original is kept.
         if (initial.replaces != null && step != ConsultationStep.REVIEW) {

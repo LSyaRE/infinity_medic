@@ -71,6 +71,7 @@ internal fun PrescriptionSection(
     expanded: Boolean,
     newRequests: Int,
     allergies: String?,
+    noKnownAllergies: Boolean,
     canIssue: Boolean = true,
 ) {
     val api = remember { PrescriptionApi() }
@@ -134,7 +135,7 @@ internal fun PrescriptionSection(
 
     draft?.let { initial ->
         PrescriptionDialog(
-            initial, documentType, hasDiagnosis, allergies, saving, saveError,
+            initial, documentType, hasDiagnosis, allergies, noKnownAllergies, saving, saveError,
             draftKey = newDraftKey.takeIf { initial.replaces == null },
             onDismiss = { draft = null; saveError = null }, onSave = { send(it, Res.string.prescription_issued) },
         )
@@ -266,6 +267,7 @@ private fun PrescriptionDialog(
     documentType: DocumentType?,
     hasDiagnosis: Boolean,
     allergies: String?,
+    noKnownAllergies: Boolean,
     saving: Boolean,
     error: String?,
     draftKey: String?,
@@ -307,7 +309,7 @@ private fun PrescriptionDialog(
         onSave = { onSave(d.toPrescription()) },
         error = error,
         review = true,
-        header = { AllergyStrip(allergies, Modifier.padding(bottom = 8.dp)) }, // R-43: in sight on every step
+        header = { AllergyStrip(allergies, noKnownAllergies, Modifier.padding(bottom = 8.dp)) }, // R-43: in sight on every step
     ) {
         when (flow.step) {
             PrescriptionStep.MEDICINES -> {

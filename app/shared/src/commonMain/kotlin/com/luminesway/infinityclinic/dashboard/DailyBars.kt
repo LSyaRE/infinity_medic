@@ -1,9 +1,8 @@
 package com.luminesway.infinityclinic.dashboard
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,9 +11,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -40,11 +41,47 @@ internal fun barHeights(days: List<DayCount>, maxHeight: Float): List<Float> {
 /** A no-show rate as a whole percentage ("25 %"), or «—» when there is none: never 0 % for "no data". */
 internal fun formatRate(rate: Double?): String = rate?.let { "${(it * 100).roundToInt()} %" } ?: "—"
 
+/** H15: the chart's series colors, from the theme. */
+internal data class ChartColors(val completed: Color, val open: Color, val openOutline: Color, val noShow: Color, val hatch: Color)
+
 /**
- * The appointments of each day of a report as stacked bars (completed in `primary`, open in `secondary`, missed in
- * `error`, dataviz: one color per job), a legend, and the busiest day's count as the scale. The screen reader gets
- * one summary of the range; the day-by-day numbers are in the table the dashboard always draws below. With no
- * appointment at all it shows an [EmptyState] instead of an empty frame.
+ * H15: series told apart without hue: completed `primary` (dark in light theme), open `primaryContainer` (light) with
+ * an `outline` edge, since its fill alone is too close to the surface, and no-shows `error` with a surface hatch, so
+ * they don't read as completed where primary and error have the same lightness. Checked at 3:1 by DailyBarsTest.
+ */
+internal fun chartColors(scheme: ColorScheme) =
+    ChartColors(scheme.primary, scheme.primaryContainer, scheme.outline, scheme.error, scheme.surface)
+
+private enum class Series { COMPLETED, OPEN, NO_SHOW }
+
+/** One segment (or legend swatch) of [series] in [path]: its fill, then the open ones' edge or the no-shows' hatch. */
+private fun DrawScope.drawSegment(path: Path, series: Series, colors: ChartColors) {
+    when (series) {
+        Series.COMPLETED -> drawPath(path, colors.completed)
+        Series.OPEN -> {
+            drawPath(path, colors.open)
+            drawPath(path, colors.openOutline, style = Stroke(1.dp.toPx()))
+        }
+        Series.NO_SHOW -> {
+            drawPath(path, colors.noShow)
+            val bounds = path.getBounds()
+            val step = 5.dp.toPx()
+            clipPath(path) {
+                var x = bounds.left - bounds.height
+                while (x < bounds.right) {
+                    drawLine(colors.hatch, Offset(x, bounds.bottom), Offset(x + bounds.height, bounds.top), strokeWidth = 1.dp.toPx())
+                    x += step
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The appointments of each day of a report as stacked bars (completed, open, missed; [chartColors]: lightness and a
+ * hatch tell them apart, not hue alone), a legend, and the busiest day's count as the scale. The screen reader gets
+ * one summary of the range that points to the table the dashboard always draws below, with each day's numbers. With
+ * no appointment at all it shows an [EmptyState] instead of an empty frame.
  */
 @Composable
 internal fun DailyBars(days: List<DayCount>, modifier: Modifier = Modifier) {
@@ -55,9 +92,7 @@ internal fun DailyBars(days: List<DayCount>, modifier: Modifier = Modifier) {
         return
     }
     val colors = MaterialTheme.colorScheme
-    val completedColor = colors.primary
-    val openColor = colors.secondary
-    val missedColor = colors.error
+    val series = chartColors(colors)
     val grid = colors.outlineVariant
     val summary = stringResource(
         Res.string.chart_summary, days.sumOf { it.total }, days.first().date.display(), days.last().date.display(),
@@ -65,9 +100,9 @@ internal fun DailyBars(days: List<DayCount>, modifier: Modifier = Modifier) {
     )
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            LegendItem(completedColor, stringResource(Res.string.chart_completed))
-            LegendItem(openColor, stringResource(Res.string.chart_open))
-            LegendItem(missedColor, stringResource(Res.string.chart_no_show))
+            LegendItem(Series.COMPLETED, series, stringResource(Res.string.chart_completed))
+            LegendItem(Series.OPEN, series, stringResource(Res.string.chart_open))
+            LegendItem(Series.NO_SHOW, series, stringResource(Res.string.chart_no_show))
         }
         Text(
             "${days.maxOf { it.drawn }}",
@@ -86,20 +121,17 @@ internal fun DailyBars(days: List<DayCount>, modifier: Modifier = Modifier) {
                 val unit = height / day.drawn
                 val left = i * slot + (slot - barWidth) / 2
                 var bottom = size.height
-                val segments = listOf(day.completed to completedColor, day.scheduled to openColor, day.noShow to missedColor).filter { it.first > 0 }
-                segments.forEachIndexed { s, (count, color) ->
+                val segments = listOf(day.completed to Series.COMPLETED, day.scheduled to Series.OPEN, day.noShow to Series.NO_SHOW).filter { it.first > 0 }
+                segments.forEachIndexed { s, (count, kind) ->
                     val top = bottom - count * unit
                     val last = s == segments.lastIndex
                     val segmentTop = if (last) top else top + gap / 2 // a 2dp surface gap between stacked segments
-                    if (last) {
-                        // Rounded data end, square at the baseline.
-                        val path = Path().apply {
-                            addRoundRect(RoundRect(left, segmentTop, left + barWidth, bottom, radius, radius, CornerRadius.Zero, CornerRadius.Zero))
-                        }
-                        drawPath(path, color)
-                    } else {
-                        drawRect(color, Offset(left, segmentTop), Size(barWidth, (bottom - segmentTop).coerceAtLeast(0f)))
+                    // The last one has the rounded data end, square at the baseline.
+                    val end = if (last) radius else CornerRadius.Zero
+                    val path = Path().apply {
+                        addRoundRect(RoundRect(left, segmentTop, left + barWidth, bottom.coerceAtLeast(segmentTop), end, end, CornerRadius.Zero, CornerRadius.Zero))
                     }
+                    drawSegment(path, kind, series)
                     bottom = top - gap / 2
                 }
             }
@@ -113,9 +145,11 @@ internal fun DailyBars(days: List<DayCount>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun LegendItem(color: Color, label: String) {
+private fun LegendItem(kind: Series, colors: ChartColors, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(10.dp).background(color, RoundedCornerShape(2.dp)))
+        Canvas(Modifier.size(12.dp)) {
+            drawSegment(Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(2.dp.toPx()))) }, kind, colors)
+        }
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

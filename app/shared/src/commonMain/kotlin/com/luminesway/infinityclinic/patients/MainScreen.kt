@@ -2,6 +2,9 @@ package com.luminesway.infinityclinic.patients
 
 import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.settings.SettingsScreen
+import com.luminesway.infinityclinic.settings.SETTINGS_TAB_GENERAL
+import com.luminesway.infinityclinic.settings.SETTINGS_TAB_SERVER
+import com.luminesway.infinityclinic.sync.SyncStatusPill
 import com.luminesway.infinityclinic.isAppShortcut
 import com.luminesway.infinityclinic.ui.focusRing
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -25,8 +29,6 @@ import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.AppDrawerSheet
 import com.luminesway.infinityclinic.AppNavigationRail
 import com.luminesway.infinityclinic.getPlatform
-import com.luminesway.infinityclinic.serverUp
-import com.luminesway.infinityclinic.clientOutdated
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DiscardDialog
 import androidx.compose.ui.focus.onFocusChanged
@@ -71,7 +73,6 @@ import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.RoleTag
 import androidx.compose.ui.text.style.TextOverflow
 import com.luminesway.infinityclinic.resources.*
-import com.luminesway.infinityclinic.sync.LocalSync
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.DrawableResource
 import com.luminesway.infinityclinic.ui.LoadingButton
@@ -157,6 +158,7 @@ fun MainScreen(
     var newPatientName by remember { mutableStateOf<String?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf(Destination.DASHBOARD) }
+    var settingsTab by rememberSaveable { mutableIntStateOf(SETTINGS_TAB_GENERAL) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     var selectedPatient by remember { mutableStateOf<PatientSummary?>(null) }
     // The open section replaces the patient's overview; another patient starts on the overview.
@@ -512,7 +514,7 @@ fun MainScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= WideLayout
         val rail = maxWidth >= RailLayout
-        Row(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().searchModalBackground(searchOpen)) { // H14: hidden from screen readers under the palette
         if (rail) AppNavigationRail(destination, destinationsFor(clinic), ::goTo)
         Scaffold(
             modifier = Modifier.weight(1f),
@@ -534,6 +536,7 @@ fun MainScreen(
                         // H4: unsaved edits in the clinic editor or the profile ask before signing out drops them.
                         onLogout = { guarded(onLogout) },
                         onOpenProfile = { goTo(Destination.PROFILE) },
+                        onOpenServerSettings = { goTo(Destination.SETTINGS); settingsTab = SETTINGS_TAB_SERVER },
                     )
                     IncidentNotice(session.token, clinic) // R-25: under the header, on every page
                 }
@@ -622,7 +625,7 @@ fun MainScreen(
                 }
                 val patient = current
                 if (destination == Destination.SETTINGS) {
-                    SettingsScreen(session.email)
+                    SettingsScreen(session.email, settingsTab, onTabChange = { settingsTab = it })
                 } else if (destination == Destination.PROFILE) {
                     ProfileScreen(
                         session, clinic, profile, profileFailed,
@@ -697,6 +700,8 @@ fun MainScreen(
                         missingRepresentative = patient.missingRepresentative(today()),
                         documentType = patient.documentType,
                         allergies = patient.allergies,
+                        noKnownAllergies = patient.noKnownAllergies,
+                        onAddRepresentative = if (editable) ({ editPatient(patient, NewPatientStep.REPRESENTATIVE) }) else null,
                         // R-42 (F3): until the profile loads, assume it's incomplete; the server checks anyway.
                         issuerGaps = profile?.issuerGaps() ?: IssuerGap.entries.toSet(),
                         onOpenProfile = { goTo(Destination.PROFILE) },
@@ -920,6 +925,7 @@ private fun SharedTransitionScope.ClinicTopBar(
     onShowShortcuts: () -> Unit,
     onLogout: () -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenServerSettings: () -> Unit,
 ) {
     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         ContentColumn {
@@ -953,17 +959,9 @@ private fun SharedTransitionScope.ClinicTopBar(
                     Spacer(Modifier.weight(0.01f))
                     SearchIconTrigger(searchOpen, onSearchClick)
                 }
-                // A06: an outdated app is not offline: the server is there, but refuses it until updated.
-                if (clientOutdated) {
-                    OfflineBadge(Res.string.client_outdated_badge, Res.string.client_outdated, showLabel = wide)
-                    Spacer(Modifier.width(8.dp))
-                } else if (serverUp == false) {
-                    OfflineBadge(Res.string.server_offline_badge, Res.string.server_disconnected, showLabel = wide)
-                    Spacer(Modifier.width(8.dp))
-                } else if (LocalSync.current?.offline == true) {
-                    OfflineBadge(Res.string.sync_offline_badge, Res.string.sync_offline_hint, showLabel = wide)
-                    Spacer(Modifier.width(8.dp))
-                }
+                // H6: one control for the connection and the sync (outdated app, no server, sync state).
+                SyncStatusPill(wide, onOpenServerSettings)
+                Spacer(Modifier.width(4.dp))
                 AccountAction(profile, clinic.role, onOpenProfile, onShowShortcuts, onLogout)
             }
         }
@@ -1010,32 +1008,6 @@ private fun AccountAction(profile: Profile, role: Role, onOpenProfile: () -> Uni
                 text = { Text(stringResource(Res.string.auth_logout)) },
                 onClick = { menuOpen = false; onLogout() },
             )
-        }
-    }
-}
-
-/**
- * Shown while a server can't be reached, to keep the state in sight: the app's own server (the snackbar has the
- * retry) or, on desktop, the central sync server while the app keeps working locally (R-26).
- */
-@Composable
-private fun OfflineBadge(label: StringResource, tooltip: StringResource, showLabel: Boolean) {
-    val text = stringResource(label)
-    WithTooltip(stringResource(tooltip)) {
-        Row(
-            Modifier.background(MaterialTheme.colorScheme.errorContainer, CircleShape)
-                .semantics(mergeDescendants = true) { contentDescription = text }
-                .padding(horizontal = if (showLabel) 12.dp else 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painterResource(Res.drawable.ic_cloud_off), contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp),
-            )
-            if (showLabel) {
-                Spacer(Modifier.width(6.dp))
-                Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-            }
         }
     }
 }

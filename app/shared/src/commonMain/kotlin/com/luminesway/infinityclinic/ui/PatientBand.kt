@@ -69,7 +69,7 @@ fun PatientBand(
             }
             actions()
         }
-        if (showClinical) AllergyStrip(patient.allergies, Modifier.padding(top = 12.dp))
+        if (showClinical) AllergyStrip(patient.allergies, patient.noKnownAllergies, Modifier.padding(top = 12.dp))
     }
 }
 

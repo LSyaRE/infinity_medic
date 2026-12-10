@@ -74,7 +74,8 @@ fun SyncHost(session: AuthResponse, snackbar: SnackbarHostState, content: @Compo
     CompositionLocalProvider(LocalSync provides sync, LocalOpenConflicts provides { resolving = true }, content = content)
 }
 
-private val LocalOpenConflicts = staticCompositionLocalOf<() -> Unit> { {} }
+/** Opens the conflict dialog of [SyncHost]: from Configuración › Servidor and the header's [SyncStatusPill]. */
+internal val LocalOpenConflicts = staticCompositionLocalOf<() -> Unit> { {} }
 
 /** Status and actions of the sync, for Settings › Server on desktop. Nothing until a sync server is saved. */
 @Composable
@@ -131,7 +132,7 @@ fun SyncSection(modifier: Modifier = Modifier) {
  * for the second factor (F4, R-24), a code field appears below and the password stays typed.
  */
 @Composable
-private fun SyncPasswordDialog(sync: SyncController, onDismiss: () -> Unit) {
+internal fun SyncPasswordDialog(sync: SyncController, onDismiss: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var askCode by remember { mutableStateOf(false) }
@@ -247,7 +248,7 @@ internal fun displayValue(field: String, value: JsonElement): String {
     return when {
         value is JsonNull || primitive?.content.isNullOrEmpty() -> stringResource(Res.string.sync_empty)
         field == "photo" || field == "logoHash" -> stringResource(Res.string.sync_image)
-        field in setOf("sharePatients", "legallyIncapable", "catastrophic") ->
+        field in setOf("sharePatients", "legallyIncapable", "catastrophic", "noKnownAllergies") ->
             stringResource(if (primitive?.booleanOrNull == true) Res.string.sync_yes else Res.string.sync_no)
         field == "documentType" -> DocumentType.entries.firstOrNull { it.name == primitive?.content }?.let { stringResource(it.label) } ?: primitive!!.content
         field == "province" -> Province.entries.firstOrNull { it.name == primitive?.content }?.label ?: primitive!!.content
@@ -264,7 +265,7 @@ internal fun displayTime(epochMillis: Long): String {
     return "${t.date.display()} ${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
 }
 
-private val SyncError.message: StringResource get() = when (this) {
+internal val SyncError.message: StringResource get() = when (this) {
     SyncError.NETWORK -> Res.string.sync_error_network
     SyncError.LOCAL_SESSION -> Res.string.sync_error_local
     SyncError.REMOTE_SESSION -> Res.string.sync_error_remote
@@ -317,6 +318,7 @@ internal fun fieldLabel(field: String): StringResource = when (field) {
     "representativePhone" -> Res.string.sync_field_representativePhone
     "bloodType" -> Res.string.sync_field_bloodType
     "allergies" -> Res.string.sync_field_allergies
+    "noKnownAllergies" -> Res.string.allergies_none_known
     "conditions" -> Res.string.sync_field_conditions
     "typology" -> Res.string.sync_field_typology
     "province" -> Res.string.sync_field_province

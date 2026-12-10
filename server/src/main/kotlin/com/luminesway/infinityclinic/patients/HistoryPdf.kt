@@ -79,7 +79,7 @@ class HistoryPdfService(private val db: Database) {
             heading("Datos clínicos")
             if (!patient.hasClinical) text("Sin datos registrados.")
             field("Grupo sanguíneo", patient.bloodType)
-            field("Alergias", patient.allergies)
+            field("Alergias", patient.allergies ?: "Sin alergias conocidas".takeIf { patient.noKnownAllergies }) // H17
             field("Antecedentes", patient.conditions)
             field("Medicación", patient.medications)
             heading("Consultas")
