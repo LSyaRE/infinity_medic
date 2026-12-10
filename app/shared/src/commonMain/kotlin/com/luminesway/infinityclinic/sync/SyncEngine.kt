@@ -4,6 +4,8 @@ import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.clientOutdated
 import com.luminesway.infinityclinic.currentServerUrl
 import com.luminesway.infinityclinic.serverEpoch
+import com.luminesway.infinityclinic.audit.ACCESS_LOG_BATCH
+import com.luminesway.infinityclinic.audit.AccessLogImport
 import com.luminesway.infinityclinic.auth.AuthApi
 import com.luminesway.infinityclinic.auth.AuthResult
 import com.luminesway.infinityclinic.auth.Profile
@@ -33,6 +35,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 enum class SyncKind { PROFILE, CLINIC, BRANCH, PATIENT }
 
@@ -70,6 +74,10 @@ data class SyncState(
     val epochs: Map<String, String> = emptyMap(),
     /** A09: likewise for [clinics] and [branches], kept with them in the server's file, so one reset serves every account. */
     val mapEpochs: Map<String, String> = emptyMap(),
+    /** This computer's id, the same for every account: tells the central server whose access log it gets (A04, A12). */
+    val nodeId: String = "",
+    /** A04: per local clinic, the hash of the last access-log line the central server took. Kept with [clinics]. */
+    val logCursors: Map<Long, String> = emptyMap(),
 )
 
 /** Why a sync stopped. Everything uploaded before it is kept, so the next one picks up from there. */
@@ -179,9 +187,13 @@ class SyncEngine(
     private var pending = initial.pending
     private var epochs = initial.epochs
     private var mapEpochs = initial.mapEpochs
+    @OptIn(ExperimentalUuidApi::class)
+    private val nodeId = initial.nodeId.ifEmpty { Uuid.random().toString() }
+    private val logCursors = initial.logCursors.toMutableMap()
 
     /** Everything done so far, also after a failure: saving it keeps what was uploaded. */
-    val state: SyncState get() = SyncState(clinicMap, branchMap, base, conflicts.toList(), lastSync, pending, epochs, mapEpochs)
+    val state: SyncState get() =
+        SyncState(clinicMap, branchMap, base, conflicts.toList(), lastSync, pending, epochs, mapEpochs, nodeId, logCursors.toMap())
 
     private class Side(url: () -> String, val token: String, val remote: Boolean) {
         val auth = AuthApi(server = url)
@@ -257,6 +269,7 @@ class SyncEngine(
         if (changed(mapEpochs)) {
             clinicMap.clear()
             branchMap.clear()
+            logCursors.clear() // A04: the central server may have lost lines it took; it skips the ones it still has
         }
         epochs += now
         mapEpochs += now
@@ -276,7 +289,24 @@ class SyncEngine(
         val here = syncBranches(lc, rc.id) // first, so the clinic's base has the branches that came down
         syncRecord(SyncTarget(SyncKind.CLINIC, lc.id), here.name, encode(Clinic.serializer(), here), encode(Clinic.serializer(), rc))
         syncMembers(lc.id, rc.id)
-        return syncPatients(lc.id, rc.id, progress = progress)
+        val done = syncPatients(lc.id, rc.id, progress = progress)
+        uploadAccessLog(lc.id, rc.id)
+        return done
+    }
+
+    /**
+     * R-22 (A04): this computer's access-log lines of the clinic, every account's, go to the central server in
+     * batches; the cursor moves only with its answer, so a cut-off upload resumes where it stopped. Administrator
+     * only (members don't read the log), so it runs for the clinics this account owns. Reading the lines logs nothing,
+     * so the loop ends.
+     */
+    private suspend fun uploadAccessLog(lid: Long, rid: Long) {
+        while (true) {
+            val lines = local.clinics.accessLogLines(localToken, lid, logCursors[lid]).ok(false)
+            if (lines.isEmpty()) return
+            logCursors[lid] = remote.clinics.importAccessLog(remoteToken, rid, AccessLogImport(nodeId, lines)).ok(true).lastHash ?: return
+            if (lines.size < ACCESS_LOG_BATCH) return
+        }
     }
 
     /** Returns the local clinic as it is afterwards. */
