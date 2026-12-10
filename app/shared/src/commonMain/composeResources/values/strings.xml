@@ -512,6 +512,8 @@
     <string name="discard_profile_body">Lo que cambiaste en tu perfil no se guardará.</string>
     <string name="incident_label">Aviso de seguridad de Infinity Clinic</string>
     <string name="incident_ack">Entendido</string>
+    <string name="local_port_taken_title">El puerto %1$d está ocupado</string>
+    <string name="local_port_taken_body">Otro programa usa el puerto que necesita Infinity Clinic. Ciérralo y abre la app de nuevo.</string>
     <string name="local_key_error_title">No se puede abrir Infinity Clinic</string>
     <string name="local_key_error_body">No se pudo obtener la clave que cifra los datos de este equipo. Infinity Clinic la guarda en el almacén seguro del sistema (Windows, llavero de macOS o Secret Service en Linux, por ejemplo gnome-keyring). Revisa que esté disponible y desbloqueado.\n\nDetalle: %1$s</string>
     <string name="backup_title">Respaldos</string>

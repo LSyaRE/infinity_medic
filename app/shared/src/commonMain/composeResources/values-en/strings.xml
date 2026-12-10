@@ -511,6 +511,8 @@
     <string name="discard_profile_body">What you changed in your profile won’t be saved.</string>
     <string name="incident_label">Security notice from Infinity Clinic</string>
     <string name="incident_ack">Understood</string>
+    <string name="local_port_taken_title">Port %1$d is in use</string>
+    <string name="local_port_taken_body">Another program is using the port Infinity Clinic needs. Close it and open the app again.</string>
     <string name="local_key_error_title">Infinity Clinic can’t open</string>
     <string name="local_key_error_body">The key that encrypts this computer’s data could not be obtained. Infinity Clinic keeps it in the system’s secure store (Windows, the macOS keychain, or Secret Service on Linux, e.g. gnome-keyring). Check that it is available and unlocked.\n\nDetails: %1$s</string>
     <string name="backup_title">Backups</string>

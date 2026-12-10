@@ -11,6 +11,18 @@ import kotlin.test.*
 class ApplicationTest {
 
     @Test
+    fun centralServerHasNoLocalIdentityRoute() = testApplication {
+        application { module(testDatabase()) }
+        assertEquals(HttpStatusCode.NotFound, client.get(LOCAL_IDENTITY_PATH).status)
+    }
+
+    @Test
+    fun localServerAnswersItsIdentity() = testApplication {
+        application { module(testDatabase(), localIdentity = "secreto") }
+        assertEquals("secreto", client.get(LOCAL_IDENTITY_PATH).bodyAsText())
+    }
+
+    @Test
     fun testRoot() = testApplication {
         application {
             module(testDatabase())

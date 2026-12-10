@@ -8,6 +8,8 @@ import com.luminesway.infinityclinic.resources.backup_restore_failed_body
 import com.luminesway.infinityclinic.resources.backup_restore_failed_title
 import com.luminesway.infinityclinic.resources.local_key_error_body
 import com.luminesway.infinityclinic.resources.local_key_error_title
+import com.luminesway.infinityclinic.resources.local_port_taken_body
+import com.luminesway.infinityclinic.resources.local_port_taken_title
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.getString
 import java.io.File
@@ -85,6 +87,11 @@ fun localDatabaseKey(canCreate: Boolean): String {
 /** The localized text that tells the user why [localDatabaseKey] failed, for a dialog before the window opens. */
 fun keyErrorMessage(e: Throwable): Pair<String, String> = runBlocking {
     getString(Res.string.local_key_error_title) to getString(Res.string.local_key_error_body, e.message.orEmpty())
+}
+
+/** F1 T8, R-23: the localized text for when another program holds [SERVER_PORT], for a dialog before quitting. */
+fun localPortTakenMessage(): Pair<String, String> = runBlocking {
+    getString(Res.string.local_port_taken_title, SERVER_PORT) to getString(Res.string.local_port_taken_body)
 }
 
 private const val KEY_SERVICE = "InfinityClinic"

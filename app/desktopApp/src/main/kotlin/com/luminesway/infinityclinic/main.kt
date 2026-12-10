@@ -34,8 +34,21 @@ fun main() {
     }
     desktopBackups = backups
     desktopSyncKey = key // R-23: the sync state is encrypted with a key derived from it (F1 T7)
-    // false: something already serves the port, the app uses it. A07, R-23: a schema migration waits for a verified backup.
-    startLocalServer(db.path, key = key, beforeMigrating = { backups.backUp().error?.let { error("Backup before migrating failed: $it") } })
+    // A07, R-23: a schema migration waits for a verified backup.
+    val identity = newLocalIdentity()
+    val started = startLocalServer(
+        db.path, key = key, identity = identity,
+        beforeMigrating = { backups.backUp().error?.let { error("Backup before migrating failed: $it") } },
+    )
+    // F1 T8, R-23: written only once this window's server holds the port. If something else holds it, the app uses it
+    // only if it is another window of the app; anything else would get the password and the patients.
+    if (started) {
+        saveLocalIdentity(localDataDir, identity)
+    } else if (!isOwnLocalServer(localDataDir, SERVER_PORT, ::httpGet)) {
+        val (title, body) = localPortTakenMessage()
+        JOptionPane.showMessageDialog(null, body, title, JOptionPane.ERROR_MESSAGE)
+        exitProcess(1)
+    }
     runApp()
 }
 

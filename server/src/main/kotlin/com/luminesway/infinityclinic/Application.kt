@@ -73,6 +73,7 @@ internal fun serverPort(env: String?): Int = env?.trim()?.toIntOrNull() ?: SERVE
  * e.g. by another open window or `gradlew :server:run`. The database opens first, so a wrong key fails here, loudly.
  * Apps older than [minClientVersion] get 426 (A06, R-12; tests raise it to play an outdated desktop).
  * [beforeMigrating] runs before a schema migration (A07, R-23: the desktop backs up there, see [connectDatabase]).
+ * [identity] is answered at [LOCAL_IDENTITY_PATH] (F1 T8, R-23), so another window can tell this server is the app's.
  */
 fun startLocalServer(
     dbPath: String,
@@ -80,10 +81,11 @@ fun startLocalServer(
     key: String? = null,
     minClientVersion: String = MIN_CLIENT_VERSION,
     beforeMigrating: () -> Unit = {},
+    identity: String? = null,
 ): Boolean = try {
     val db = connectDatabase(dbPath, key, beforeMigrating = beforeMigrating)
     embeddedServer(Netty, port = port, host = "127.0.0.1") {
-        module(db, metricsToken = null) // the desktop never exposes metrics, whatever its environment says
+        module(db, metricsToken = null, localIdentity = identity) // the desktop never exposes metrics, whatever its environment says
         requireClientVersion(minClientVersion)
     }.start(wait = false)
     true
@@ -91,11 +93,15 @@ fun startLocalServer(
     false
 }
 
-/** [metricsToken]: `/metrics` exists only with it (A12, see [installMetrics]); the desktop passes null. */
+/**
+ * [metricsToken]: `/metrics` exists only with it (A12, see [installMetrics]); the desktop passes null.
+ * [localIdentity]: `GET` [LOCAL_IDENTITY_PATH] exists only with it, on the desktop's local server (F1 T8, R-23).
+ */
 fun Application.module(
     db: Database = connectDatabase(),
     operatorToken: String? = System.getenv("OPERATOR_TOKEN"),
     metricsToken: String? = System.getenv("METRICS_TOKEN"),
+    localIdentity: String? = null,
 ) {
     val authService = AuthService(db)
     metricsToken?.takeIf { it.isNotBlank() }?.let { installMetrics(it) }
@@ -130,6 +136,7 @@ fun Application.module(
             call.respond(HealthResponse(SERVICE_NAME, APP_VERSION, databaseEpoch(db)))
         }
         // A12, R-23: the process is up / it also reaches its database. Exempt from requireClientVersion like /health.
+        localIdentity?.let { identity -> get(LOCAL_IDENTITY_PATH) { call.respondText(identity) } }
         get("/health/live") { call.respond(HttpStatusCode.OK) }
         get("/health/ready") { call.respond(if (databaseReady(db)) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable) }
         authRoutes(authService)
