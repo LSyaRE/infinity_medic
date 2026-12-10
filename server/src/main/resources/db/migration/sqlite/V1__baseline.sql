@@ -35,3 +35,5 @@ CREATE INDEX erasure_requests_clinic_id ON erasure_requests (clinic_id);
 CREATE TABLE IF NOT EXISTS clinic_exports (id INTEGER PRIMARY KEY AUTOINCREMENT, clinic_id BIGINT NOT NULL, created_at BIGINT NOT NULL, zip BLOB NOT NULL);
 CREATE INDEX clinic_exports_clinic_id ON clinic_exports (clinic_id);
 CREATE TABLE IF NOT EXISTS server_meta ("key" VARCHAR(40) NOT NULL PRIMARY KEY, "value" TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (token_hash VARCHAR(64) PRIMARY KEY, email VARCHAR(320) NOT NULL, created_at BIGINT NOT NULL, last_seen_at BIGINT NOT NULL);
+CREATE INDEX sessions_email ON sessions (email);
