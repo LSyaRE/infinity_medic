@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.auth.AuthService
 import com.luminesway.infinityclinic.auth.authRoutes
 import com.luminesway.infinityclinic.auth.installBearer
@@ -16,6 +17,14 @@ import com.luminesway.infinityclinic.consultations.prescriptionRoutes
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.MemberService
 import com.luminesway.infinityclinic.clinics.clinicRoutes
+import com.luminesway.infinityclinic.clinics.clinicEditRoutes
+import com.luminesway.infinityclinic.clinics.clinicScope
+import com.luminesway.infinityclinic.clinics.clinical
+import com.luminesway.infinityclinic.clinics.memberRoutes
+import com.luminesway.infinityclinic.clinics.patientExportRoute
+import com.luminesway.infinityclinic.patients.patientRoutes
+import com.luminesway.infinityclinic.consultations.consultationRoutes
+import com.luminesway.infinityclinic.incidents.clinicIncidentRoutes
 import com.luminesway.infinityclinic.clinics.ExportService
 import com.luminesway.infinityclinic.clinics.exportRoutes
 import com.luminesway.infinityclinic.incidents.IncidentService
@@ -112,6 +121,7 @@ fun Application.module(
         allowHeader(CLIENT_VERSION_HEADER)
     }
     install(Authentication) { installBearer(authService) }
+    val clinics = ClinicService(db) // the one instance (A11): clinicScope resolves every clinic call through it
     routing {
         get("/") {
             call.respondText(sayHello("Ktor"))
@@ -123,13 +133,33 @@ fun Application.module(
         get("/health/live") { call.respond(HttpStatusCode.OK) }
         get("/health/ready") { call.respond(if (databaseReady(db)) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable) }
         authRoutes(authService)
-        clinicRoutes(ClinicService(db), PatientService(db), MemberService(db), ConsultationService(db))
-        incidentRoutes(IncidentService(db), ClinicService(db), operatorToken)
-        exportRoutes(ExportService(db), ClinicService(db))
-        historyPdfRoutes(HistoryPdfService(db), ClinicService(db))
-        restCertificateRoutes(RestCertificateService(db), ClinicService(db))
-        prescriptionRoutes(PrescriptionService(db), ClinicService(db))
-        consentRoutes(ConsentService(db), ClinicService(db))
+        val incidents = IncidentService(db)
+        incidentRoutes(incidents, operatorToken) // operator only, no account: outside authenticate
+        val exports = ExportService(db)
+        authenticate(AUTH_BEARER) {
+            clinicRoutes(clinics)
+            // A11, R-21, R-24: the clinic is resolved once for every route below (404 to outsiders), and the clinical
+            // ones answer 403 to staff outside the health chain. A new clinical route goes inside clinical { }.
+            route("/clinics/{id}") {
+                clinicScope(clinics) {
+                    clinicEditRoutes(clinics)
+                    patientRoutes(PatientService(db))
+                    memberRoutes(MemberService(db), clinics)
+                    clinicIncidentRoutes(incidents)
+                    exportRoutes(exports)
+                    clinical {
+                        route("/patients/{document}") {
+                            consultationRoutes(ConsultationService(db))
+                            prescriptionRoutes(PrescriptionService(db))
+                            restCertificateRoutes(RestCertificateService(db))
+                            consentRoutes(ConsentService(db))
+                            historyPdfRoutes(HistoryPdfService(db))
+                            patientExportRoute(exports)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

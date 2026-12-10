@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.clinics.clinic
+import com.luminesway.infinityclinic.clinics.visibleClinics
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.Consultations
@@ -10,16 +12,13 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logRead
 import com.luminesway.infinityclinic.audit.logSyncPull
-import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.clinics.Clinic
-import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.clinics.owner
 import com.luminesway.infinityclinic.numberToSpanishWords
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.documentLabel
 import com.luminesway.infinityclinic.patients.establishment
-import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.pdf.branchZone
 import com.luminesway.infinityclinic.pdf.confidentialPdf
 import com.luminesway.infinityclinic.pdf.GALAPAGOS_ZONE
@@ -256,45 +255,40 @@ private fun day(d: LocalDate): String = d.toJavaLocalDate().format(DateTimeForma
 
 /**
  * `GET|POST /clinics/{id}/patients/{document}/rest-certificates` and `GET …/{certificateId}/pdf` (R-44). R-12: no PUT
- * or DELETE. R-21: clinical data, so staff who don't see it get 403; so does anyone who can't issue certificates
+ * or DELETE. R-21: clinical data, mounted inside [clinical] (403 to staff who don't see it); so does anyone who can't issue certificates
  * ([maxRestDays] null) on POST. A clinic the account isn't in, or a patient it doesn't see, 404.
  */
-fun Route.restCertificateRoutes(service: RestCertificateService, clinics: ClinicService) {
-    authenticate(AUTH_BEARER) {
-        route("/clinics/{id}/patients/{document}/rest-certificates") {
-            val scope = { call: ApplicationCall ->
-                call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }?.let { it to clinics.visibleIds(it) }
+fun Route.restCertificateRoutes(service: RestCertificateService) {
+    route("/rest-certificates") {
+        get {
+            val clinic = call.clinic
+            val visible = call.visibleClinics
+            call.respond(service.list(visible, call.parameters["document"].orEmpty(), call.owner, call.syncPull) ?: return@get call.respond(HttpStatusCode.NotFound))
+        }
+        post {
+            val clinic = call.clinic
+            val visible = call.visibleClinics
+            val sent = call.receive<RestCertificate>().cleaned()
+            val syncedAt = call.syncedCreatedAt(sent.authorEmail)
+            when (val outcome = service.create(clinic, visible, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt)) {
+                is RestCertificateService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.certificate)
+                RestCertificateService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
+                RestCertificateService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
+                is RestCertificateService.Outcome.Invalid -> call.respond(
+                    if (RestCertificateError.NOT_ALLOWED in outcome.errors) HttpStatusCode.Forbidden else HttpStatusCode.BadRequest,
+                    outcome.errors.map { it.name },
+                )
+                RestCertificateService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
+                RestCertificateService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
             }
-            get {
-                val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-                if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                call.respond(service.list(visible, call.parameters["document"].orEmpty(), call.owner, call.syncPull) ?: return@get call.respond(HttpStatusCode.NotFound))
-            }
-            post {
-                val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
-                if (!clinic.seesClinical) return@post call.respond(HttpStatusCode.Forbidden)
-                val sent = call.receive<RestCertificate>().cleaned()
-                val syncedAt = call.syncedCreatedAt(sent.authorEmail)
-                when (val outcome = service.create(clinic, visible, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt)) {
-                    is RestCertificateService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.certificate)
-                    RestCertificateService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
-                    RestCertificateService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
-                    is RestCertificateService.Outcome.Invalid -> call.respond(
-                        if (RestCertificateError.NOT_ALLOWED in outcome.errors) HttpStatusCode.Forbidden else HttpStatusCode.BadRequest,
-                        outcome.errors.map { it.name },
-                    )
-                    RestCertificateService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
-                    RestCertificateService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
-                }
-            }
-            get("/{certificateId}/pdf") {
-                val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-                if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                val id = call.parameters["certificateId"]?.toLongOrNull() ?: return@get call.respond(HttpStatusCode.NotFound)
-                val pdf = service.pdf(visible, call.parameters["document"].orEmpty(), id, call.owner)
-                    ?: return@get call.respond(HttpStatusCode.NotFound)
-                call.respondPdf(pdf, "certificado")
-            }
+        }
+        get("/{certificateId}/pdf") {
+            val clinic = call.clinic
+            val visible = call.visibleClinics
+            val id = call.parameters["certificateId"]?.toLongOrNull() ?: return@get call.respond(HttpStatusCode.NotFound)
+            val pdf = service.pdf(visible, call.parameters["document"].orEmpty(), id, call.owner)
+                ?: return@get call.respond(HttpStatusCode.NotFound)
+            call.respondPdf(pdf, "certificado")
         }
     }
 }

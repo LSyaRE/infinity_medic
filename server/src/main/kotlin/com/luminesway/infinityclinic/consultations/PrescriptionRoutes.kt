@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.clinics.clinic
+import com.luminesway.infinityclinic.clinics.visibleClinics
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.ConsultationDiagnoses
 import com.luminesway.infinityclinic.Consultations
@@ -10,14 +12,11 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logRead
 import com.luminesway.infinityclinic.audit.logSyncPull
-import com.luminesway.infinityclinic.auth.AUTH_BEARER
-import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.owner
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.documentLabel
 import com.luminesway.infinityclinic.patients.establishment
-import com.luminesway.infinityclinic.patients.seesClinical
 import com.luminesway.infinityclinic.pdf.branchZone
 import com.luminesway.infinityclinic.pdf.confidentialPdf
 import com.luminesway.infinityclinic.pdf.respondPdf
@@ -217,51 +216,42 @@ internal fun toPrescriptions(rows: List<ResultRow>): List<Prescription> {
 /**
  * `GET|POST /clinics/{id}/patients/{document}/prescriptions` and `GET …/prescriptions/{pid}/pdf` (R-43). R-12: no
  * update or delete. R-21: reading and printing need clinical access; issuing or reissuing needs a prescribing staff type
- * (LOS art. 168, [prescribes]), else 403. R-43: voiding or reissuing is for the original's author or the clinic's
+ * (LOS art. 168, [prescribes]), else 403. Mounted inside [clinical]. R-43: voiding or reissuing is for the original's author or the clinic's
  * administrator (who still needs clinical access to void), others get 403; a controlled prescription for a patient
  * stored as [DocumentType.SIN_DOCUMENTO] (R-02; by type, not by the number) is a 400 CONTROLLED_NO_DOCUMENT. A clinic the account isn't in, or a patient it doesn't see, 404.
  * R-46: nothing here sends the prescription to the patient.
  */
-fun Route.prescriptionRoutes(service: PrescriptionService, clinics: ClinicService) {
-    authenticate(AUTH_BEARER) {
-        route("/clinics/{id}/patients/{document}/prescriptions") {
-            val clinicOf = { call: ApplicationCall ->
-                call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
+fun Route.prescriptionRoutes(service: PrescriptionService) {
+    route("/prescriptions") {
+        get {
+            val list = service.list(call.visibleClinics, call.parameters["document"].orEmpty(), call.owner, call.syncPull)
+                ?: return@get call.respond(HttpStatusCode.NotFound)
+            call.respond(list)
+        }
+        post {
+            val clinic = call.clinic
+            val sent = call.receive<Prescription>().cleaned()
+            val voiding = sent.status == PrescriptionStatus.ANULADA
+            if (!voiding && !clinic.myStaffType.prescribes) return@post call.respond(HttpStatusCode.Forbidden)
+            val syncedAt = call.syncedCreatedAt(sent.authorEmail)
+            val document = call.parameters["document"].orEmpty()
+            val errors = sent.validate(service.documentType(call.visibleClinics, document))
+            if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
+            when (val outcome = service.create(call.visibleClinics, document, sent, call.owner, syncedAt, clinic.isAdmin)) {
+                is PrescriptionService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.prescription)
+                PrescriptionService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
+                PrescriptionService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
+                PrescriptionService.Outcome.NoDiagnosis -> call.respond(HttpStatusCode.BadRequest, listOf("DIAGNOSIS_REQUIRED"))
+                PrescriptionService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
+                PrescriptionService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
+                PrescriptionService.Outcome.NotAllowed -> call.respond(HttpStatusCode.Forbidden)
             }
-            get {
-                val clinic = clinicOf(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-                if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                val list = service.list(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), call.owner, call.syncPull)
-                    ?: return@get call.respond(HttpStatusCode.NotFound)
-                call.respond(list)
-            }
-            post {
-                val clinic = clinicOf(call) ?: return@post call.respond(HttpStatusCode.NotFound)
-                val sent = call.receive<Prescription>().cleaned()
-                val voiding = sent.status == PrescriptionStatus.ANULADA
-                if (!clinic.seesClinical || (!voiding && !clinic.myStaffType.prescribes)) return@post call.respond(HttpStatusCode.Forbidden)
-                val syncedAt = call.syncedCreatedAt(sent.authorEmail)
-                val document = call.parameters["document"].orEmpty()
-                val errors = sent.validate(service.documentType(clinics.visibleIds(clinic), document))
-                if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-                when (val outcome = service.create(clinics.visibleIds(clinic), document, sent, call.owner, syncedAt, clinic.isAdmin)) {
-                    is PrescriptionService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.prescription)
-                    PrescriptionService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
-                    PrescriptionService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
-                    PrescriptionService.Outcome.NoDiagnosis -> call.respond(HttpStatusCode.BadRequest, listOf("DIAGNOSIS_REQUIRED"))
-                    PrescriptionService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
-                    PrescriptionService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
-                    PrescriptionService.Outcome.NotAllowed -> call.respond(HttpStatusCode.Forbidden)
-                }
-            }
-            get("/{pid}/pdf") {
-                val clinic = clinicOf(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-                if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                val id = call.parameters["pid"]?.toLongOrNull() ?: return@get call.respond(HttpStatusCode.NotFound)
-                val pdf = service.pdf(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), id, call.owner)
-                    ?: return@get call.respond(HttpStatusCode.NotFound)
-                call.respondPdf(pdf, "receta")
-            }
+        }
+        get("/{pid}/pdf") {
+            val id = call.parameters["pid"]?.toLongOrNull() ?: return@get call.respond(HttpStatusCode.NotFound)
+            val pdf = service.pdf(call.visibleClinics, call.parameters["document"].orEmpty(), id, call.owner)
+                ?: return@get call.respond(HttpStatusCode.NotFound)
+            call.respondPdf(pdf, "receta")
         }
     }
 }
