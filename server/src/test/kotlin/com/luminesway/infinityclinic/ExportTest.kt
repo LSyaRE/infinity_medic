@@ -2,7 +2,9 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.AccessLogLine
 import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.audit.chainIntact
 import com.luminesway.infinityclinic.audit.verifyAccessLog
 import com.luminesway.infinityclinic.auth.PasswordConfirmation
 import com.luminesway.infinityclinic.clinics.Branch
@@ -104,7 +106,7 @@ class ExportTest {
         assertTrue(Regex("""infinity-clinic-export-\d{4}-\d{2}-\d{2}\.zip""").containsMatchIn(disposition), disposition)
         val files = unzip(response.body<ByteArray>())
         assertEquals(
-            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "bitacora.json"),
+            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "bitacora.json", "bitacora-cadena.json"),
             files.keys,
         )
         val json = Json { ignoreUnknownKeys = true }
@@ -132,6 +134,13 @@ class ExportTest {
         val log = json.decodeFromString<AccessLog>(files.getValue("bitacora.json"))
         assertTrue(log.intact)
         assertTrue(AccessAction.CREATE in log.entries.map { it.action })
+        // R-33, R-22 (A03): the clinic's chain, verifiable without the database.
+        val chain = json.decodeFromString<List<AccessLogLine>>(files.getValue("bitacora-cadena.json"))
+        assertEquals(log.entries.reversed(), chain.map { it.entry })
+        assertTrue(chain.all { it.version == 2 && it.entry.clinicId == clinic.id })
+        assertTrue(chainIntact(chain))
+        assertFalse(chainIntact(chain.mapIndexed { i, l -> if (i == 0) l.copy(entry = l.entry.copy(email = "x@y.z")) else l }))
+        assertTrue(files.getValue("LEEME.txt").contains("bitacora-cadena.json"))
         assertTrue(files.getValue("LEEME.txt").contains("consultas.json"))
         val exportedConsent = json.decodeFromString<List<Consent>>(files.getValue("consentimientos.json")).single()
         assertTrue(exportedConsent.hasAttachment)
@@ -256,7 +265,7 @@ class ExportTest {
 
         assertTrue(verifyAccessLog(db))
         assertEquals(surLog, other.get("/clinics/${sur.id}/access-log").body<AccessLog>())
-        // Only the termination line is left of Norte: it marks where the chain was relinked.
+        // Only the termination line is left of Norte, starting its chain again (A03).
         assertEquals(listOf(AccessAction.DELETE), accessLogOf(db, norte.id).entries.map { it.action })
     }
 

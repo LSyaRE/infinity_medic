@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.audit
 
+import com.luminesway.infinityclinic.AccessLogHeads
 import com.luminesway.infinityclinic.AccessLogTable
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.pdf.PDF_ZONE
@@ -12,6 +13,7 @@ import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
@@ -21,21 +23,30 @@ import java.time.Instant
 
 /*
  * R-22: the access log only grows. The one exception is [eraseAccessLogOf], when a clinic's contract ends (R-33);
- * the account purge doesn't touch it. Each row's hash covers the previous row's hash plus its own content, so changing or removing any row
- * breaks the chain from there on, which [verifyAccessLog] detects.
+ * the account purge doesn't touch it. Each clinic has its own chain (A03): a row's hash covers the hash of the
+ * clinic's previous row plus its own content, starting from "", and [AccessLogHeads] keeps the clinic's newest hash.
+ * Changing or removing any row breaks the chain from there on, which [verifyAccessLog] detects; terminating a clinic
+ * erases its chain and touches no other (R-33).
  */
 
+/** [AccessLogTable.hashVersion] of a SHA-256 line chained per clinic (A03). F6 adds 3 (keyed) next to it. */
+internal const val PER_CLINIC = 2
+
 /**
- * Appends one line. Must run inside the caller's transaction, so the action and its log line commit together.
- * [member] is the team member a MEMBER_ action is about (see [AccessEntry.member]), [change] what it gave them (R-21).
+ * Appends one line to [clinicId]'s chain. Must run inside the caller's transaction, so the action and its log line
+ * commit together. [member] is the team member a MEMBER_ action is about (see [AccessEntry.member]), [change] what it
+ * gave them (R-21).
  */
 fun logAccess(
     email: String, clinicId: Long, document: String, action: AccessAction,
     at: Long = System.currentTimeMillis(), member: String? = null, change: MemberChange? = null,
 ) {
-    val prev = AccessLogTable.selectAll().orderBy(AccessLogTable.id, SortOrder.DESC).limit(1).singleOrNull()
-        ?.get(AccessLogTable.hash).orEmpty()
+    // A03: two first lines of one clinic at once don't collide on the head row; FOR UPDATE then makes the second
+    // writer wait for the first (SQLite has one writer anyway).
+    AccessLogHeads.insertIgnore { it[AccessLogHeads.clinicId] = clinicId; it[lastHash] = "" }
+    val prev = AccessLogHeads.selectAll().where { AccessLogHeads.clinicId eq clinicId }.forUpdate().single()[AccessLogHeads.lastHash]
     val entry = AccessEntry(at, email, clinicId, document, action, member, change)
+    val hash = hashOf(prev, entry)
     AccessLogTable.insert {
         it[AccessLogTable.at] = at
         it[AccessLogTable.email] = email
@@ -44,9 +55,11 @@ fun logAccess(
         it[AccessLogTable.action] = action.name
         it[AccessLogTable.member] = member
         it[AccessLogTable.change] = change?.let { c -> Json.encodeToString(c) }
+        it[hashVersion] = PER_CLINIC
         it[prevHash] = prev
-        it[hash] = hashOf(prev, entry)
+        it[AccessLogTable.hash] = hash
     }
+    AccessLogHeads.update({ AccessLogHeads.clinicId eq clinicId }) { it[lastHash] = hash }
 }
 
 /**
@@ -79,13 +92,13 @@ fun logRead(by: String, clinicId: Long, document: String, syncPull: Boolean) =
  * again) nor goes unseen.
  *
  * A line counts as present when its hash is in [db], or a line of [db] has the same content (time, who, clinic,
- * document, action, member), each line of [db] matching one line of [current] only. The hash alone isn't enough: a
- * termination after the backup relinks every later line (see [eraseAccessLogOf]), so their hashes no longer match the
- * backup's and they would be appended twice (C28); the content is what a relink keeps. The hash still counts, so a
- * line tampered with after the backup isn't carried as a new one (the LOG_BROKEN line below records the tamper).
- * The backup's log is normally a prefix of the current one, so the carried lines link to it and get back the very
- * hashes they had; otherwise (a backup from another history, or one relinked since) they are chained again after
- * [db]'s own lines, keeping their time. Either way [verifyAccessLog] passes.
+ * document, action, member), each line of [db] matching one line of [current] only. The hash alone isn't enough when
+ * a clinic's chain in [db] took another path than in [current] (a backup from another history): the same line then
+ * has another hash and would be appended twice (C28). The hash still counts, so a line tampered with after the backup
+ * isn't carried as a new one (the LOG_BROKEN line below records the tamper). Each clinic's log in the backup is
+ * normally a prefix of its current one, so the carried lines link to it and get back the very hashes they had (A03: a
+ * termination no longer rewrites other clinics' lines); otherwise they are chained again after [db]'s own lines of
+ * that clinic, keeping their time. Either way [verifyAccessLog] passes.
  *
  * A [current] log that was already tampered with would come out re-chained clean, so the caller passes [brokenCopy]
  * (what tells apart the copy that keeps the database it replaced; it must fit [AccessLogTable.document]) when
@@ -128,25 +141,44 @@ fun terminatedSince(current: List<ResultRow>): List<Long> {
 /** The line [com.luminesway.infinityclinic.clinics.ExportService.terminate] logs last: a clinic-wide DELETE (R-33). */
 private val AccessEntry.endsClinic get() = action == AccessAction.DELETE && document.isEmpty()
 
-/** Whether every row still matches its hash and links to the one before it (R-22). */
-fun verifyAccessLog(db: Database): Boolean = transaction(db) {
-    var prev = ""
-    AccessLogTable.selectAll().orderBy(AccessLogTable.id, SortOrder.ASC).all { r ->
-        val ok = r[AccessLogTable.prevHash] == prev && r[AccessLogTable.hash] == hashOf(prev, toEntry(r))
-        prev = r[AccessLogTable.hash]
-        ok
-    }
+/**
+ * Whether [lines], in stored order, each match their hash and link to the one before, from [genesis] (R-22). Pure,
+ * so a clinic's exported `bitacora-cadena.json` (R-33) or a desktop's upload (A04) is checked without a database.
+ */
+fun chainIntact(lines: List<AccessLogLine>, genesis: String = ""): Boolean {
+    var prev = genesis
+    return lines.all { l -> (l.prevHash == prev && l.hash == hashOf(prev, l.entry)).also { prev = l.hash } }
 }
 
 /**
- * [clinicId]'s log, newest first, with whether the whole chain is intact.
- * ponytail: verifies and returns every row on each call; page it and checkpoint the verification past ~100k rows.
+ * Whether the access log of [clinicId], or of every clinic when null, is intact (R-22, A03): each clinic's lines
+ * chain from "" in stored order, and its [AccessLogHeads] row holds its newest line's hash, so removing the newest
+ * lines is seen too. A head without lines, or lines without a head, is a break as well.
+ */
+fun verifyAccessLog(db: Database, clinicId: Long? = null): Boolean = transaction(db) {
+    val lines = AccessLogTable.selectAll().let { q -> clinicId?.let { c -> q.where { AccessLogTable.clinicId eq c } } ?: q }
+        .orderBy(AccessLogTable.id).map(::toLine).groupBy { it.entry.clinicId }
+    val heads = AccessLogHeads.selectAll().let { q -> clinicId?.let { c -> q.where { AccessLogHeads.clinicId eq c } } ?: q }
+        .associate { it[AccessLogHeads.clinicId] to it[AccessLogHeads.lastHash] }
+    heads.keys == lines.keys && lines.all { (c, chain) -> chainIntact(chain) && heads[c] == chain.last().hash }
+}
+
+/**
+ * [clinicId]'s log, newest first, with whether its chain is intact.
+ * ponytail: verifies and returns every row of the clinic on each call; page it past ~100k rows (F6 Task 3).
  */
 fun accessLogOf(db: Database, clinicId: Long): AccessLog = transaction(db) {
     val entries = AccessLogTable.selectAll().where { AccessLogTable.clinicId eq clinicId }
         .orderBy(AccessLogTable.id, SortOrder.DESC).map(::toEntry)
-    AccessLog(verifyAccessLog(db), entries)
+    AccessLog(verifyAccessLog(db, clinicId), entries)
 }
+
+/** R-33 (A03): [clinicId]'s chain, oldest first, with its hashes, for the export. Runs in the caller's transaction. */
+fun accessChainOf(clinicId: Long): List<AccessLogLine> =
+    AccessLogTable.selectAll().where { AccessLogTable.clinicId eq clinicId }.orderBy(AccessLogTable.id).map(::toLine)
+
+private fun toLine(r: ResultRow) =
+    AccessLogLine(toEntry(r), r[AccessLogTable.prevHash], r[AccessLogTable.hash], r[AccessLogTable.hashVersion])
 
 private fun toEntry(r: ResultRow) = AccessEntry(
     at = r[AccessLogTable.at],
@@ -162,7 +194,7 @@ private fun toEntry(r: ResultRow) = AccessEntry(
 // [AccessEntry.member] and [AccessEntry.change] are added only when set: lines stored before they existed keep the
 // hash they were stored with (R-22). The change is hashed field by field, not as its JSON, so the JSON format can't
 // break the chain.
-private fun hashOf(prev: String, e: AccessEntry): String =
+internal fun hashOf(prev: String, e: AccessEntry): String =
     MessageDigest.getInstance("SHA-256")
         .digest(
             (listOf(prev, e.at, e.email, e.clinicId, e.document, e.action.name) + listOfNotNull(e.member) +
@@ -172,33 +204,11 @@ private fun hashOf(prev: String, e: AccessEntry): String =
         .joinToString("") { "%02x".format(it) }
 
 /**
- * R-33, R-22 (C20): erases [clinicId]'s lines when its contract ends; they went to the clinic in its export first.
- * Runs in the caller's transaction, which logs the termination right after: that line marks where the chain was relinked.
- *
- * The chain runs across clinics, so every line after the first erased one is linked again to the line kept before
- * it, with the same content and order, and [verifyAccessLog] still passes for the other clinics. Only lines that
- * verified are relinked: one already broken (tampered with) is left as it was, so erasing never hides it.
- * ponytail: rewrites every later line in one transaction; fine for the thousands, batch it past ~100k lines.
+ * R-33, R-22 (C20, A03): erases [clinicId]'s chain and its head when its contract ends; its lines went to the clinic
+ * in its export first. No other clinic's line is touched, so no hash is ever rewritten. Runs in the caller's
+ * transaction, which logs the termination right after: that DELETE line starts the clinic's chain again from "".
  */
 fun eraseAccessLogOf(clinicId: Long) {
-    val rows = AccessLogTable.selectAll().orderBy(AccessLogTable.id, SortOrder.ASC).toList()
     AccessLogTable.deleteWhere { AccessLogTable.clinicId eq clinicId }
-    var stored = "" // the stored hash of the line before, erased or not
-    var kept = "" // the hash, after relinking, of the last line kept
-    for (r in rows) {
-        val hash = r[AccessLogTable.hash]
-        if (r[AccessLogTable.clinicId] != clinicId) {
-            val entry = toEntry(r)
-            val valid = r[AccessLogTable.prevHash] == stored && hash == hashOf(stored, entry)
-            val relinked = if (valid) hashOf(kept, entry) else hash
-            if (relinked != hash) {
-                AccessLogTable.update({ AccessLogTable.id eq r[AccessLogTable.id] }) {
-                    it[prevHash] = kept
-                    it[AccessLogTable.hash] = relinked
-                }
-            }
-            kept = relinked
-        }
-        stored = hash
-    }
+    AccessLogHeads.deleteWhere { AccessLogHeads.clinicId eq clinicId }
 }

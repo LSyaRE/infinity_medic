@@ -64,6 +64,13 @@ data class MemberChange(
     val oldStaffType: StaffType? = null,
 )
 
+/**
+ * One stored access-log line with its chain fields, as the clinic export carries it (R-33) and as a desktop uploads
+ * it (A04). [hash] covers [prevHash] and [entry]; [version] is how: 2 = SHA-256, one chain per clinic (A03).
+ */
+@Serializable
+data class AccessLogLine(val entry: AccessEntry, val prevHash: String, val hash: String, val version: Int)
+
 /** A clinic's access log, newest first. [intact] is false when any stored line was altered or removed (R-22). */
 @Serializable
 data class AccessLog(val intact: Boolean, val entries: List<AccessEntry>)
