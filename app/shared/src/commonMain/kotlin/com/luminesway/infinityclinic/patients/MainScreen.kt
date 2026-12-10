@@ -619,7 +619,7 @@ fun MainScreen(
                 onSave = { patient ->
                     saving = true
                     scope.launch {
-                        val result = api.update(session.token, clinic.id, patient)
+                        val result = api.update(session.token, clinic.id, patient, target.document)
                         saving = false
                         // On failure the dialog stays open with everything typed, so the user can just retry.
                         when (result) {
@@ -630,6 +630,8 @@ fun MainScreen(
                                 notify(getString(Res.string.patient_updated, result.value.displayLabel))
                             }
                             ApiResult.SessionExpired -> { editingPatient = null; sessionExpired() }
+                            // A16 (R-03): another patient has, or once had, the corrected document.
+                            ApiResult.Conflict -> notify(getString(Res.string.new_patient_document_taken))
                             else -> notify(getString(Res.string.new_patient_save_failed))
                         }
                     }

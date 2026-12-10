@@ -724,4 +724,6 @@
     <string name="consent_error_too_long">Algún texto es demasiado largo</string>
     <string name="consent_error_witness">Si el paciente se niega a firmar, firma un testigo: escribe su nombre y cédula</string>
     <string name="consent_error_representative">El paciente necesita un representante legal en su ficha (menor o incapaz) antes de firmar.</string>
+    <string name="patient_document_change_title">Corregir el documento</string>
+    <string name="patient_document_change_body">El documento anterior queda en el historial y en la bitácora. Las historias en papel con el número anterior siguen encontrando a este paciente.</string>
 </resources>
