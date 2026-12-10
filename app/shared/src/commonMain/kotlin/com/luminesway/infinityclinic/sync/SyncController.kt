@@ -23,8 +23,9 @@ class SyncController(
     private val localUrl: () -> String = { currentServerUrl },
 ) {
     private val lock = Mutex()
-    // Before [state]: load() reads them. The account's base and conflicts; the id maps go in the server's file,
-    // shared by every account of this computer, so members can sync clinics their administrator mapped.
+    // Before [state]: load() reads them. The account's base and conflicts; the id maps, the node id and the access-log
+    // cursors go in the server's file, shared by every account of this computer, so members can sync clinics their
+    // administrator mapped and the computer's log is one upload whoever administers it (A04).
     private val fileName = "sync-" + "$remoteUrl-$email".replace(Regex("[^A-Za-z0-9]"), "_") + ".json"
     private val idsFile = "sync-" + remoteUrl.replace(Regex("[^A-Za-z0-9]"), "_") + ".json"
 
@@ -50,12 +51,20 @@ class SyncController(
         fun read(name: String) = storage.read(name)?.let { runCatching { json.decodeFromString<SyncState>(it) }.getOrNull() } ?: SyncState()
         val account = read(fileName)
         val ids = read(idsFile)
-        return account.copy(clinics = account.clinics + ids.clinics, branches = account.branches + ids.branches, mapEpochs = ids.mapEpochs)
+        return account.copy(
+            clinics = account.clinics + ids.clinics, branches = account.branches + ids.branches, mapEpochs = ids.mapEpochs,
+            nodeId = ids.nodeId, logCursors = ids.logCursors,
+        )
     }
 
     private fun save() {
-        storage.write(idsFile, json.encodeToString(SyncState(clinics = state.clinics, branches = state.branches, mapEpochs = state.mapEpochs)))
-        storage.write(fileName, json.encodeToString(state.copy(clinics = emptyMap(), branches = emptyMap(), mapEpochs = emptyMap())))
+        storage.write(idsFile, json.encodeToString(SyncState(
+            clinics = state.clinics, branches = state.branches, mapEpochs = state.mapEpochs,
+            nodeId = state.nodeId, logCursors = state.logCursors,
+        )))
+        storage.write(fileName, json.encodeToString(state.copy(
+            clinics = emptyMap(), branches = emptyMap(), mapEpochs = emptyMap(), nodeId = "", logCursors = emptyMap(),
+        )))
     }
 
     /** Signs in to the server; false (with [error] set) if it failed. */

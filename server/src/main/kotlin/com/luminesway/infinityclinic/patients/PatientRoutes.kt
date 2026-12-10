@@ -7,8 +7,14 @@ import com.luminesway.infinityclinic.PatientClinicalVersions
 import com.luminesway.infinityclinic.PatientVersions
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.ACCESS_LOG_BATCH
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.AccessLogImport
+import com.luminesway.infinityclinic.audit.AccessLogImported
+import com.luminesway.infinityclinic.audit.AccessLogLine
+import com.luminesway.infinityclinic.audit.accessLinesAfter
 import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.audit.importAccessLines
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.clinics.Clinic
@@ -292,6 +298,13 @@ class PatientService(private val db: Database) {
     /** [clinicId]'s access log (R-22); who may read it is the route's call. */
     fun accessLog(clinicId: Long): AccessLog = accessLogOf(db, clinicId)
 
+    /** R-22 (A04): see [accessLinesAfter]. */
+    fun accessLines(clinicId: Long, after: String?): List<AccessLogLine> = transaction(db) { accessLinesAfter(clinicId, after) }
+
+    /** R-22 (A04): see [importAccessLines]. */
+    fun importAccessLog(clinicId: Long, batch: AccessLogImport): String? =
+        transaction(db) { importAccessLines(clinicId, batch.nodeId, batch.lines) }
+
     /** Patients with their branch and, joined from [PatientClinical], their clinical data (R-14). Also used by the export (R-33). */
     internal val patientRows
         get() = Patients.join(Branches, JoinType.LEFT, Patients.branchId, Branches.id)
@@ -462,6 +475,19 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
     get("/access-log") {
         val (clinic, _) = scope(call)?.takeIf { it.first.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
         call.respond(service.accessLog(clinic.id))
+    }
+    // R-22 (A04): the desktop sync reads its own log oldest first (reading it logs nothing) and uploads it to the
+    // central server; administrator only, like the log itself.
+    get("/access-log/lines") {
+        val (clinic, _) = scope(call)?.takeIf { it.first.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
+        call.respond(service.accessLines(clinic.id, call.request.queryParameters["after"]))
+    }
+    post("/access-log/import") {
+        val (clinic, _) = scope(call)?.takeIf { it.first.isAdmin } ?: return@post call.respond(HttpStatusCode.NotFound)
+        val sent = call.receive<AccessLogImport>()
+        if (runCatching { java.util.UUID.fromString(sent.nodeId) }.isFailure || sent.lines.size > ACCESS_LOG_BATCH)
+            return@post call.respond(HttpStatusCode.BadRequest)
+        call.respond(AccessLogImported(service.importAccessLog(clinic.id, sent)))
     }
     route("/patients") {
         // F1 T5: the list is a list view, without clinical data or catastrophic names (R-08, R-21), and each call leaves a

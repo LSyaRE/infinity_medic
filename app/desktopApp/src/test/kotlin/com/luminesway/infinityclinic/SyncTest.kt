@@ -252,8 +252,9 @@ class SyncTest {
         assertEquals("Única", centro.branches.single().name)
         assertEquals(listOf("1700000004"), patients.list(token, centro.id).value().map { it.document })
 
-        // Again: nothing new, nothing duplicated on either side.
-        assertEquals(state, sync(state).copy(lastSync = state.lastSync))
+        // Again: nothing new, nothing duplicated on either side. The lists read above are new log lines here, so only
+        // the access-log cursors move (A04).
+        assertEquals(state, sync(state).copy(lastSync = state.lastSync, logCursors = state.logCursors))
         assertEquals(2, clinics.list(token).value().size)
         assertEquals(2, rClinics.list(remoteToken).value().size)
         assertEquals(2, patients.list(token, clinic.id).value().size)
@@ -571,6 +572,37 @@ class SyncTest {
         assertEquals(remoteBefore, log(there, remoteToken, rid))
         assertTrue(localBefore.none { it.action == AccessAction.READ })
         assertEquals(1, localBefore.count { it.action == AccessAction.SYNC_PULL && it.document == "1700000001" })
-        assertEquals(1, remoteBefore.count { it.action == AccessAction.SYNC_PULL && it.document == "1700000001" })
+        // Its own and the desktop's, uploaded with the rest of its log (A04): two facts, on two servers.
+        assertEquals(2, remoteBefore.count { it.action == AccessAction.SYNC_PULL && it.document == "1700000001" })
+    }
+
+    /** R-22 (A04): what a member did on this computer reaches the central log once, with its author and time. */
+    @Test
+    fun theDesktopLogReachesTheCentralServerOnce() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinics = ClinicApi(server = { here })
+        val clinic = clinics.save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val branch = clinic.branches.single().id
+        clinics.addMember(token, clinic.id, Member("ayudante@clinica.com", Role.WORKER, branch, staffType = StaffType.MEDICINA)).value()
+        PatientApi(server = { here }).create(
+            token, clinic.id,
+            PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branch),
+        ).value()
+        val helper = (AuthApi(server = { here }).register("ayudante@clinica.com", "secreto123") as AuthResult.Success).session.token
+        PatientApi(server = { here }).get(helper, clinic.id, "1700000001").value()
+
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        var state = sync(SyncState())
+        val rid = ClinicApi(server = { there }).list(remoteToken).value().single().id
+        suspend fun central() = ClinicApi(server = { there }).accessLog(remoteToken, rid).value()
+        val read = clinics.accessLog(token, clinic.id).value().entries.single { it.email == "ayudante@clinica.com" }
+        assertEquals(1, central().entries.count { it == read.copy(clinicId = rid) }) // same author, patient, action and time
+        assertTrue(central().intact)
+        assertTrue(state.nodeId.isNotEmpty() && state.logCursors.containsKey(clinic.id))
+        state = sync(state)
+        assertEquals(1, central().entries.count { it == read.copy(clinicId = rid) }) // a second sync doesn't duplicate
     }
 }

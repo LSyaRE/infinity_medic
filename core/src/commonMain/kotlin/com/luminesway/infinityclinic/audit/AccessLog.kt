@@ -18,6 +18,8 @@ enum class AccessAction {
     LOG_BROKEN, SYNC_PULL,
     /** F1 T5 (R-22): opened the patient list; [AccessEntry.document] is empty. One line per call. */
     LIST,
+    /** A04 (R-22): a desktop's uploaded log didn't verify; [AccessEntry.document] is its node id without dashes. */
+    NODE_LOG_BROKEN,
 }
 
 /**
@@ -27,7 +29,8 @@ enum class AccessAction {
  */
 val AccessAction.changesData: Boolean get() = when (this) {
     AccessAction.CREATE, AccessAction.UPDATE, AccessAction.DELETE, AccessAction.RESTORE, AccessAction.ERASE_CONTACT,
-    AccessAction.MEMBER_ADD, AccessAction.MEMBER_UPDATE, AccessAction.MEMBER_REMOVE, AccessAction.LOG_BROKEN -> true
+    AccessAction.MEMBER_ADD, AccessAction.MEMBER_UPDATE, AccessAction.MEMBER_REMOVE, AccessAction.LOG_BROKEN,
+    AccessAction.NODE_LOG_BROKEN -> true
     AccessAction.READ, AccessAction.EXPORT, AccessAction.PRINT, AccessAction.REVEAL_NAME, AccessAction.SYNC_PULL,
     AccessAction.LIST -> false
 }
@@ -63,6 +66,24 @@ data class MemberChange(
     val oldBranch: String? = null,
     val oldStaffType: StaffType? = null,
 )
+
+/**
+ * One stored access-log line with its chain fields, as the clinic export carries it (R-33) and as a desktop uploads
+ * it (A04). [hash] covers [prevHash] and [entry]; [version] is how: 2 = SHA-256, one chain per clinic (A03).
+ */
+@Serializable
+data class AccessLogLine(val entry: AccessEntry, val prevHash: String, val hash: String, val version: Int)
+
+/** R-22 (A04): a batch of a desktop's access-log lines of one clinic, oldest first, sent by its administrator. */
+@Serializable
+data class AccessLogImport(val nodeId: String, val lines: List<AccessLogLine>)
+
+/** The hash of the batch's last line, which the desktop keeps as its cursor; null for an empty batch. */
+@Serializable
+data class AccessLogImported(val lastHash: String?)
+
+/** Most lines one [AccessLogImport] may carry. */
+const val ACCESS_LOG_BATCH = 1000
 
 /** A clinic's access log, newest first. [intact] is false when any stored line was altered or removed (R-22). */
 @Serializable

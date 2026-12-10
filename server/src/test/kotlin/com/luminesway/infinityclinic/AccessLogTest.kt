@@ -23,6 +23,8 @@ import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.io.File
@@ -137,31 +139,59 @@ class AccessLogTest {
         assertFalse(verifyAccessLog(db)) // the member is part of the hash
     }
 
-    /** R-33, R-22 (C20): erasing a terminated clinic's lines relinks the chain, but never hides an earlier tampering. */
+    /** R-22 (A03): each clinic has its own chain, from "", and its head follows its newest line. */
     @Test
-    fun erasingAClinicsLinesKeepsTheOthersVerifiableAndTamperingVisible() {
-        fun logWith(tamper: Boolean) = testDatabase().also { db ->
-            transaction(db) {
-                for ((clinic, document) in listOf(1L to "a1", 2L to "b1", 1L to "a2", 2L to "b2", 2L to "b3")) {
-                    logAccess("doc@clinica.com", clinic, document, AccessAction.READ)
-                }
-                if (tamper) exec("UPDATE access_log SET email = 'nadie@clinica.com' WHERE document = 'b3'")
-                eraseAccessLogOf(1)
-            }
-        }
-        val clean = logWith(tamper = false)
-        assertTrue(verifyAccessLog(clean))
-        assertEquals(listOf("b3", "b2", "b1"), accessLogOf(clean, 2).entries.map { it.document })
-        assertEquals(emptyList(), accessLogOf(clean, 1).entries)
-        assertFalse(verifyAccessLog(logWith(tamper = true)))
+    fun linesChainPerClinic() {
+        val db = testDatabase()
+        transaction(db) { for ((c, d) in listOf(1L to "a1", 2L to "b1", 1L to "a2")) logAccess("doc@clinica.com", c, d, AccessAction.READ) }
+        val rows = transaction(db) { AccessLogTable.selectAll().orderBy(AccessLogTable.id).toList() }
+        assertEquals(listOf(2, 2, 2), rows.map { it[AccessLogTable.hashVersion] })
+        assertEquals("", rows[0][AccessLogTable.prevHash])
+        assertEquals("", rows[1][AccessLogTable.prevHash])                           // clinic 2 starts its own chain
+        assertEquals(rows[0][AccessLogTable.hash], rows[2][AccessLogTable.prevHash]) // a2 follows a1, not b1
+        assertTrue(verifyAccessLog(db))
+        for (c in 1L..3L) assertTrue(verifyAccessLog(db, c))
+        val head = { c: Long -> transaction(db) { AccessLogHeads.selectAll().where { AccessLogHeads.clinicId eq c }.single()[AccessLogHeads.lastHash] } }
+        assertEquals(rows[2][AccessLogTable.hash], head(1))
+        val before = head(2)
+        transaction(db) { logAccess("doc@clinica.com", 1, "a3", AccessAction.READ) }
+        assertEquals(before, head(2)) // writing in one clinic never touches another's head
+    }
+
+    /** R-22 (A03): removing a clinic's newest line is seen, because its head no longer matches. */
+    @Test
+    fun removingTheNewestLineIsDetectedByTheHead() {
+        val db = testDatabase()
+        transaction(db) { repeat(2) { logAccess("doc@clinica.com", 1, "a$it", AccessAction.READ) } }
+        assertTrue(verifyAccessLog(db, 1))
+        transaction(db) { exec("DELETE FROM access_log WHERE document = 'a1'") }
+        assertFalse(verifyAccessLog(db, 1))
+    }
+
+    /** R-33, R-22 (A03): terminating clinic 1 changes no row of the others; tampering in 2 doesn't touch 3's verdict. */
+    @Test
+    fun terminatingAClinicLeavesTheOtherChainsUntouched() {
+        val db = testDatabase()
+        transaction(db) { for ((c, d) in listOf(1L to "a1", 2L to "b1", 3L to "c1", 1L to "a2", 2L to "b2")) logAccess("doc@clinica.com", c, d, AccessAction.READ) }
+        val others = { transaction(db) { AccessLogTable.selectAll().where { AccessLogTable.clinicId neq 1L }.orderBy(AccessLogTable.id).map { Triple(it[AccessLogTable.id], it[AccessLogTable.prevHash], it[AccessLogTable.hash]) } } }
+        val before = others()
+        transaction(db) { eraseAccessLogOf(1); logAccess("admin@clinica.com", 1, "", AccessAction.DELETE) }
+        assertEquals(before, others())
+        assertTrue(verifyAccessLog(db))
+        assertEquals(listOf(""), accessLogOf(db, 1).entries.map { it.document })
+        assertEquals(listOf("b2", "b1"), accessLogOf(db, 2).entries.map { it.document })
+        transaction(db) { exec("UPDATE access_log SET email = 'nadie@clinica.com' WHERE document = 'b1'") }
+        assertFalse(verifyAccessLog(db, 2))
+        assertTrue(verifyAccessLog(db, 3))
+        assertFalse(verifyAccessLog(db))
     }
 
     /**
-     * C28 (R-22, R-33): a termination after the backup relinks the lines it keeps, so their hashes change; carrying the
-     * log over matches them by content and doesn't append them twice, nor logs a RESTORE for the terminated clinic.
+     * C28 (R-22, R-33): a termination after the backup doesn't make carrying the log over append the kept lines twice,
+     * nor log a RESTORE for the terminated clinic.
      */
     @Test
-    fun carryingOverRelinkedLinesDoesNotDuplicateThem() {
+    fun carryingOverAfterATerminationDoesNotDuplicateLines() {
         val backup = testDatabase()
         val current = testDatabase()
         for (db in listOf(backup, current)) transaction(db) {

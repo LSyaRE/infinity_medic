@@ -398,12 +398,36 @@ object AccessLogTable : Table("access_log") {
     val member = varchar("member", 320).nullable()
     /** What a MEMBER_ action gave them (R-21), as JSON of [com.luminesway.infinityclinic.audit.MemberChange]; null otherwise. */
     val change = text("member_change").nullable()
+    /** How [hash] is computed and chained (R-22): 2 = SHA-256, one chain per clinic (A03). F6 adds 3 (keyed). */
+    val hashVersion = integer("hash_version")
     val prevHash = varchar("prev_hash", 64)
     val hash = varchar("hash", 64)
+    /** A04: the desktop (node id) a line was uploaded from, its hash and chain version there; null for lines written here. */
+    val originNode = varchar("origin_node", 36).nullable()
+    val originHash = varchar("origin_hash", 64).nullable()
+    val originVersion = integer("origin_version").nullable()
+    /** A04: when an uploaded line reached this server ([at] stays the time it happened). */
+    val receivedAt = long("received_at").nullable()
     override val primaryKey = PrimaryKey(id)
 
-    // A02: the daily SYNC_PULL check looks lines up by clinic, patient and time.
-    init { index("access_log_clinic_document_at", false, clinicId, document, at) }
+    init {
+        // A02: the daily SYNC_PULL check looks lines up by clinic, patient and time.
+        index("access_log_clinic_document_at", false, clinicId, document, at)
+        // A04: a resent batch doesn't duplicate; several NULLs (lines written here) don't collide.
+        uniqueIndex("access_log_origin", originNode, originHash)
+    }
+}
+
+/**
+ * R-22 (A03): the newest hash of each clinic's access-log chain, rewritten in the transaction that adds a line.
+ * On PostgreSQL, SERIALIZABLE with retries (A07) keeps two writers of one clinic from forking its chain; the
+ * FOR UPDATE read makes the second one wait and keeps it right under READ COMMITTED too. Other clinics don't
+ * wait. Erased with the clinic's lines when it terminates (R-33).
+ */
+object AccessLogHeads : Table("access_log_head") {
+    val clinicId = long("clinic_id")
+    val lastHash = varchar("last_hash", 64)
+    override val primaryKey = PrimaryKey(clinicId)
 }
 
 /** Settings of this database itself, one row per [key]. A09: holds [databaseEpoch]. */
@@ -419,7 +443,7 @@ object ServerMeta : Table("server_meta") {
  */
 internal val ALL_TABLES: Array<Table> = arrayOf(
     Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
-    IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
+    IncidentAcks, AccessLogTable, AccessLogHeads, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
     ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions,
 )
 

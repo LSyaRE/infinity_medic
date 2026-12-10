@@ -3,6 +3,9 @@ package com.luminesway.infinityclinic.clinics
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.apiCall
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.AccessLogImport
+import com.luminesway.infinityclinic.audit.AccessLogImported
+import com.luminesway.infinityclinic.audit.AccessLogLine
 import com.luminesway.infinityclinic.defaultHttpClient
 import com.luminesway.infinityclinic.currentServerUrl
 import com.luminesway.infinityclinic.incidents.Incident
@@ -97,6 +100,16 @@ class ClinicApi(
     /** Who opened or changed which patient, newest first (R-22). Administrator only; anyone else gets a failure. */
     suspend fun accessLog(token: String, clinicId: Long): ApiResult<AccessLog> = apiCall {
         client.get("$baseUrl/clinics/$clinicId/access-log") { bearerAuth(token) }
+    }
+
+    /** R-22 (A04): this clinic's log lines after the one hashed [after], oldest first (administrator only). */
+    suspend fun accessLogLines(token: String, clinicId: Long, after: String?): ApiResult<List<AccessLogLine>> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/access-log/lines") { bearerAuth(token); after?.let { parameter("after", it) } }
+    }
+
+    /** R-22 (A04): uploads a batch of a desktop's log lines to the clinic on this server (administrator only). */
+    suspend fun importAccessLog(token: String, clinicId: Long, batch: AccessLogImport): ApiResult<AccessLogImported> = apiCall {
+        client.post("$baseUrl/clinics/$clinicId/access-log/import") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(batch) }
     }
 
     /** R-33: every record of the clinic as a ZIP (see the LEEME.txt inside). Administrator only; logged as EXPORT. */

@@ -21,6 +21,7 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessEntry
 import com.luminesway.infinityclinic.audit.changesData
 import com.luminesway.infinityclinic.confidentialFileName
+import com.luminesway.infinityclinic.audit.accessChainOf
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.eraseAccessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
@@ -97,14 +98,15 @@ class ExportService(private val db: Database) {
             "consentimientos.json" to json.encodeToString(exportedConsents(id)),
             "consentimientos-adjuntos.json" to json.encodeToString(exportedConsentAttachments(id)),
             "bitacora.json" to json.encodeToString(accessLogOf(db, id)),
+            "bitacora-cadena.json" to json.encodeToString(accessChainOf(id)), // R-33, R-22 (A03): verifiable on its own
         )
     }
 
     /**
      * Erases [clinic] and everything in it, physically: the only purge of clinical records there is, asked for by the
      * clinic itself after receiving its data (R-33). Needs [typedName] to be its name and an export at or after its
-     * last change. Its access-log lines go too (C20, R-22 vs R-33: they are in the export), relinking the chain for the
-     * other clinics (see [eraseAccessLogOf]); the DELETE line logged last is all that stays of it, and marks the relink.
+     * last change. Its access-log chain goes too (C20, R-22 vs R-33: it is in the export), without touching the other
+     * clinics' chains (A03, see [eraseAccessLogOf]); the DELETE line logged last is all that stays of it.
      */
     fun terminate(clinic: Clinic, typedName: String, by: String): Termination = transaction(db) {
         val id = clinic.id
@@ -266,13 +268,18 @@ class ExportService(private val db: Database) {
                                       si la cadena de verificación estaba íntegra al exportar. En los cambios del
                                       equipo, member es la persona y change lo que se le dio: rol (role), sucursal
                                       (branch) y tipo de personal (staffType), con el valor anterior en old… al editar.
+            bitacora-cadena.json      La misma bitácora, de la más antigua a la más reciente, con su cadena para
+                                      comprobarla sin el sistema: cada línea (entry) lleva prevHash, el hash de la
+                                      anterior (vacío en la primera), y hash, el SHA-256 en hexadecimal de prevHash,
+                                      at, email, clinicId, document y action (y member y los campos de change, si los
+                                      hay) unidos con el carácter U+0000. version 2 es esta forma de cálculo.
         """.trimIndent() + "\n"
     }
 }
 
 /**
  * R-33: physically erases clinic [id] and every copy the server keeps of it: its records, team, branches, the export
- * kept by the account purge and its access-log lines (relinking the chain, see [eraseAccessLogOf]). Runs in the
+ * kept by the account purge and its access-log chain (see [eraseAccessLogOf]). Runs in the
  * caller's transaction, which logs the termination right after. [ExportService.terminate] calls it, and so does a
  * restore of a backup older than the termination (C28), so the backup doesn't bring the clinic back.
  */
