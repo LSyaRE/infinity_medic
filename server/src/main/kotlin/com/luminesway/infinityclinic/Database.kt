@@ -20,6 +20,7 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
+import org.jetbrains.exposed.v1.jdbc.upsert
 import kotlin.time.Duration.Companion.days
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -414,13 +415,35 @@ object ServerMeta : Table("server_meta") {
 }
 
 /**
+ * A07/A12: results of operational checks (restore test, access-log verification), read by the metrics. One row per
+ * check, overwritten each run ([recordCheck]). No personal data: [name] is a fixed name, with a clinic id at most.
+ */
+object OpsChecks : Table("ops_checks") {
+    val name = varchar("name", 80)
+    val ok = bool("ok")
+    val at = long("at")
+    override val primaryKey = PrimaryKey(name)
+}
+
+/** Stores the outcome of the operational check [name] at [now] in [db], replacing the previous one (A07, A12). */
+fun recordCheck(db: Database, name: String, ok: Boolean, now: Long = System.currentTimeMillis()) {
+    transaction(db) {
+        OpsChecks.upsert {
+            it[OpsChecks.name] = name
+            it[OpsChecks.ok] = ok
+            it[at] = now
+        }
+    }
+}
+
+/**
  * Every table, parents before children. A07: each must match the Flyway migrations of both dialects (see SchemaTest);
  * a new table or column is a `V<n>__*.sql` in `db/migration/sqlite/` and in `db/migration/postgres/`.
  */
 internal val ALL_TABLES: Array<Table> = arrayOf(
     Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
     IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
-    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions,
+    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks,
 )
 
 private const val EPOCH = "epoch"

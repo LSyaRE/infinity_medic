@@ -40,8 +40,10 @@ import kotlin.time.Duration.Companion.days
  * :server:run) without it, on the SQLite file of [connectDatabase]. A wrong setting stops it with exit code 2.
  * F2 T2/T3 (R-23, D3): CORS only for CLINIC_WEB_ORIGINS ([webOrigins]); listens on HOST ([serverHost], loopback by
  * default) and trusts X-Forwarded-For only with TRUST_PROXY=true ([trustProxy]), behind Caddy or a tunnel.
+ * With [args], runs an operator command instead (`verify-restore`, `adopt-restore`: see [runOperatorCommand]).
  */
-fun main() {
+fun main(args: Array<String>) {
+    if (args.isNotEmpty()) runOperatorCommand(args.toList())
     val development = System.getProperty("io.ktor.development") == "true"
     val env = System.getenv()
     val (db, origins) = try {
