@@ -26,6 +26,15 @@ class ConsultationDraftTest {
         assertEquals(Vitals(systolic = 120, temperature = 38.5), ok.toConsultation().vitals)
     }
 
+    /** A08: a double click or a retry sends the same uid, so the server stores one consultation. */
+    @Test
+    fun sameDraftSavesWithTheSameUid() {
+        val d = ConsultationDraft(reason = "Tos")
+        assertTrue(isValidUid(d.toConsultation().uid!!))
+        assertEquals(d.toConsultation().uid, d.copy(plan = "Reposo").toConsultation().uid)
+        assertTrue(ConsultationDraft(reason = "Tos").uid != d.uid)
+    }
+
     @Test
     fun addsEachCatalogDiagnosisOnceAsPresumptive() {
         val entry = Cie10.find("J06.9")!!

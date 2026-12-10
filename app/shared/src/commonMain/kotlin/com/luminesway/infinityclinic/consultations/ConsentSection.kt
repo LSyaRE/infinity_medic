@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.newUid
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -135,12 +136,13 @@ internal fun ConsentSection(
         ConsentDialog(currentId, missingRepresentative, saving, onDismiss = { creating = false }, onSave = { send(it, Res.string.consent_saved) })
     }
     revoking?.let { c ->
+        val uid = remember(c) { newUid() } // A08: one per confirmation, so a retry doesn't revoke twice
         ConfirmDialog(
             title = stringResource(Res.string.consent_revoke_title),
             body = stringResource(if (missingRepresentative) Res.string.consent_error_representative else Res.string.consent_revoke_body),
             confirmLabel = stringResource(Res.string.consent_revoke),
             onDismiss = { revoking = null },
-            onConfirm = { send(Consent(c.consultationId, ConsentStatus.REVOCADO, replacesId = c.id), Res.string.consent_revoked_done) },
+            onConfirm = { send(Consent(c.consultationId, ConsentStatus.REVOCADO, replacesId = c.id, uid = uid), Res.string.consent_revoked_done) },
         )
     }
 }
@@ -218,6 +220,7 @@ private fun ConsentDialog(
     var witnessName by remember { mutableStateOf("") }
     var witnessDocument by remember { mutableStateOf("") }
     var attempted by remember { mutableStateOf(false) }
+    val uid = remember { newUid() } // A08: one per dialog, so saving twice stores one consent
     fun f(field: ConsentField) = fields[field.ordinal]
     val consent = Consent(
         consultationId, status,
@@ -226,7 +229,7 @@ private fun ConsentDialog(
             f(ConsentField.DURATION), f(ConsentField.BENEFITS), f(ConsentField.FREQUENT_RISKS), f(ConsentField.RARE_RISKS),
             f(ConsentField.PATIENT_RISKS), f(ConsentField.ALTERNATIVES), f(ConsentField.AFTERCARE), f(ConsentField.CONSEQUENCES),
         ),
-        refusedToSign, witnessName, witnessDocument,
+        refusedToSign, witnessName, witnessDocument, uid = uid,
     ).cleaned()
     val errors = consent.validate(missingRepresentative)
 

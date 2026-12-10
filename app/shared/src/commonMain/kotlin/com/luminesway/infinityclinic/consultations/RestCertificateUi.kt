@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.newUid
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -80,12 +81,13 @@ internal fun RestCertificateDialog(
     var maternity by remember { mutableStateOf(replacing?.deliveredOn != null) }
     var delivered by remember { mutableStateOf(replacing?.deliveredOn) }
     var attempted by remember { mutableStateOf(false) }
+    val uid = remember { newUid() } // A08: one per dialog, so issuing twice stores one certificate
     val count = days.toIntOrNull()?.takeIf { it >= 1 }
     val cert = RestCertificate(
         consultationId = consultation.id, from = from, to = from.plus(DatePeriod(days = (count ?: 1) - 1)), diagnosis = diagnosis,
         hospitalizedFrom = admitted.takeIf { hospitalized }, hospitalizedTo = discharged.takeIf { hospitalized },
         deliveredOn = delivered.takeIf { hospitalized && maternity },
-        symptomatic = symptomatic, employer = employer, jobTitle = jobTitle, replacesId = replacing?.id,
+        symptomatic = symptomatic, employer = employer, jobTitle = jobTitle, replacesId = replacing?.id, uid = uid,
     ).cleaned()
     val errors = errorsOf(cert, today)
     // Hospitalization ticked but a date missing is invalid too: core sees "both or neither".

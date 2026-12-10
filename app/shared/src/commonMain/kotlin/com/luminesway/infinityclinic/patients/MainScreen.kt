@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.patients
 
+import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.settings.SettingsScreen
 import com.luminesway.infinityclinic.isAppShortcut
 import com.luminesway.infinityclinic.ui.focusRing
@@ -157,7 +158,7 @@ fun MainScreen(
         }
     }
     val primaryAction: () -> Unit =
-        if (destination == Destination.CLINICS) ({ openClinicEditor(Clinic(name = "")) }) else ({ createPatient(null) })
+        if (destination == Destination.CLINICS) ({ openClinicEditor(Clinic(name = "", uid = newUid())) }) else ({ createPatient(null) })
     val primaryLabel = if (destination == Destination.CLINICS) Res.string.clinic_new else Res.string.patients_create
     suspend fun notify(text: String) {
         // Replace whatever is showing (e.g. the persistent "disconnected" notice) so this is seen now.
@@ -408,7 +409,7 @@ fun MainScreen(
                     ClinicTopBar(
                         wide, showMenu = !rail, searchOpen, session, profile ?: Profile(email = session.email), clinic, clinics,
                         onClinicSelected = ::switchTo,
-                        onNewClinic = { openClinicEditor(Clinic(name = "")) },
+                        onNewClinic = { openClinicEditor(Clinic(name = "", uid = newUid())) },
                         onManageClinics = { goTo(Destination.CLINICS) },
                         onMenuClick = { scope.launch { drawer.open() } },
                         onSearchClick = { searchOpen = true },
