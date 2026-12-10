@@ -32,4 +32,10 @@ class ActiveBranchTest {
             assertEquals(2, clinic.activeBranch(1)?.id)
         }
     }
+
+    @Test
+    fun aSingleBranchIsAlwaysTheActiveOne() {
+        val admin = Clinic(10, "Norte", branches = branches.take(1), role = Role.ADMIN)
+        assertEquals(1, admin.activeBranch(null)?.id)
+    }
 }

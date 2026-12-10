@@ -135,9 +135,11 @@ private const val WIDE_LOGO = 1.25f
 /**
  * The branch [this] account works in on this device, from the branch id stored for the clinic ([stored]); null means
  * every branch («Todas las sucursales»). Only the administrator works across branches and picks one, so a stored id
- * that no longer exists falls back to «Todas»; heads and workers are always in [Clinic.myBranchId].
+ * that no longer exists falls back to «Todas»; heads and workers are always in [Clinic.myBranchId]. A clinic with a
+ * single branch is always in it: there is nothing to pick.
  */
-fun Clinic.activeBranch(stored: Long?): Branch? = branches.firstOrNull { it.id == if (isAdmin) stored else myBranchId }
+fun Clinic.activeBranch(stored: Long?): Branch? =
+    branches.singleOrNull() ?: branches.firstOrNull { it.id == if (isAdmin) stored else myBranchId }
 
 /**
  * The header's identity and main control: the active clinic's logo and name, then «· branch» in a muted tone; a click
