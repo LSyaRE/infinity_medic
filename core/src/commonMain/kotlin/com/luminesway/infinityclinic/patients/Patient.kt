@@ -185,7 +185,8 @@ fun cleanName(name: String): String = name.trim().split(Regex("\\s+")).filter { 
 /**
  * R-06: the header a desktop sync sends (value "1") when it copies a patient that already exists on the other side.
  * Such a copy isn't a new patient: one from before R-06 may lack its legal representative and still syncs. A new
- * patient, sent without it, can't (C24).
+ * patient, sent without it, can't (C24). Any member that may register the patient may send it (F1 T6): it only
+ * waives the required representative, and a representative's document, if given, is still checked.
  */
 const val SYNC_COPY_HEADER = "X-Sync-Copy"
 

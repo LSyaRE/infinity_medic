@@ -500,7 +500,9 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             )
             // Duplicates (here or in a sharing clinic, R-03) are left to create, so only shape problems are checked here.
             // R-06 (C24): a new minor needs a representative; a sync copy of an existing record from before R-06 doesn't.
-            // ponytail: the header is the client's word, like X-Sync-Created-At; the app's form always asks for one.
+            // R-06 (C24), F1 T6: honoured for whoever may register the patient here, members included, since their sync
+            // copies too. ponytail: the server can't prove the patient exists elsewhere; the CREATE line keeps who sent
+            // it, and the app asks for the representative on the first edit.
             val syncCopy = call.request.headers[SYNC_COPY_HEADER] == "1"
             val errors = received.validate(existingDocuments = emptySet(), today = today(), branchIds = branchIds, representativeRequired = !syncCopy)
             when {
