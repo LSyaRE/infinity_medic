@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.AccessLogTable
 import com.luminesway.infinityclinic.AppointmentEvents
 import com.luminesway.infinityclinic.Appointments
 import com.luminesway.infinityclinic.ScheduleBlocks
+import com.luminesway.infinityclinic.Medications
 import com.luminesway.infinityclinic.Specialties
 import com.luminesway.infinityclinic.WorkingHoursTable
 import com.luminesway.infinityclinic.agenda.AppointmentService
@@ -406,6 +407,7 @@ internal fun eraseClinic(id: Long) {
     ScheduleBlocks.deleteWhere { ScheduleBlocks.clinicId eq id }
     WorkingHoursTable.deleteWhere { WorkingHoursTable.clinicId eq id }
     Specialties.deleteWhere { Specialties.clinicId eq id }
+    Medications.deleteWhere { Medications.clinicId eq id }
     // A sharing clinic's consultation with one of these branches would fail the foreign key here: terminate checks
     // first and answers SharedRecords. ponytail: a restore (C28) doesn't check, so the whole transaction rolls back
     // and the database stays as it was; give it the same check if that ever happens with real clinics.

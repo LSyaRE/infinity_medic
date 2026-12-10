@@ -1,0 +1,76 @@
+# Fuente: CNMB 11.ª revisión — revisar por un profesional antes de uso real
+generic,concentration,form,route,unit,antimicrobial
+Paracetamol,500 mg,Tableta,Oral,tableta,false
+Paracetamol,120 mg/5 ml,Jarabe,Oral,ml,false
+Paracetamol,100 mg/ml,Gotas,Oral,ml,false
+Ibuprofeno,400 mg,Tableta,Oral,tableta,false
+Ibuprofeno,100 mg/5 ml,Suspensión,Oral,ml,false
+Diclofenaco,50 mg,Tableta,Oral,tableta,false
+Diclofenaco,75 mg/3 ml,Solución inyectable,IM,ampolla,false
+Ketorolaco,10 mg,Tableta,Oral,tableta,false
+Ketorolaco,30 mg/ml,Solución inyectable,IM,ampolla,false
+Ácido acetilsalicílico,100 mg,Tableta,Oral,tableta,false
+Amoxicilina,500 mg,Cápsula,Oral,cápsula,true
+Amoxicilina,250 mg/5 ml,Suspensión,Oral,ml,true
+Amoxicilina + ácido clavulánico,875 mg + 125 mg,Tableta,Oral,tableta,true
+Amoxicilina + ácido clavulánico,400 mg + 57 mg/5 ml,Suspensión,Oral,ml,true
+Penicilina benzatínica,1 200 000 UI,Polvo para inyección,IM,frasco,true
+Cefalexina,500 mg,Cápsula,Oral,cápsula,true
+Cefalexina,250 mg/5 ml,Suspensión,Oral,ml,true
+Ceftriaxona,1 g,Polvo para inyección,IV,frasco,true
+Azitromicina,500 mg,Tableta,Oral,tableta,true
+Azitromicina,200 mg/5 ml,Suspensión,Oral,ml,true
+Claritromicina,500 mg,Tableta,Oral,tableta,true
+Ciprofloxacino,500 mg,Tableta,Oral,tableta,true
+Trimetoprima + sulfametoxazol,160 mg + 800 mg,Tableta,Oral,tableta,true
+Trimetoprima + sulfametoxazol,40 mg + 200 mg/5 ml,Suspensión,Oral,ml,true
+Metronidazol,500 mg,Tableta,Oral,tableta,true
+Metronidazol,250 mg/5 ml,Suspensión,Oral,ml,true
+Nitrofurantoína,100 mg,Cápsula,Oral,cápsula,true
+Doxiciclina,100 mg,Tableta,Oral,tableta,true
+Gentamicina,80 mg/2 ml,Solución inyectable,IM,ampolla,true
+Fluconazol,150 mg,Cápsula,Oral,cápsula,true
+Nistatina,100 000 UI/ml,Suspensión,Oral,ml,true
+Clotrimazol,1 %,Crema,Tópica,g,true
+Aciclovir,400 mg,Tableta,Oral,tableta,true
+Albendazol,400 mg,Tableta,Oral,tableta,true
+Albendazol,200 mg/5 ml,Suspensión,Oral,ml,true
+Ivermectina,6 mg,Tableta,Oral,tableta,true
+Enalapril,10 mg,Tableta,Oral,tableta,false
+Losartán,50 mg,Tableta,Oral,tableta,false
+Amlodipino,5 mg,Tableta,Oral,tableta,false
+Hidroclorotiazida,25 mg,Tableta,Oral,tableta,false
+Furosemida,40 mg,Tableta,Oral,tableta,false
+Atenolol,50 mg,Tableta,Oral,tableta,false
+Carvedilol,"6,25 mg",Tableta,Oral,tableta,false
+Metformina,850 mg,Tableta,Oral,tableta,false
+Glibenclamida,5 mg,Tableta,Oral,tableta,false
+Insulina NPH humana,100 UI/ml,Suspensión inyectable,SC,ml,false
+Insulina cristalina humana,100 UI/ml,Solución inyectable,SC,ml,false
+Atorvastatina,20 mg,Tableta,Oral,tableta,false
+Loratadina,10 mg,Tableta,Oral,tableta,false
+Loratadina,5 mg/5 ml,Jarabe,Oral,ml,false
+Cetirizina,10 mg,Tableta,Oral,tableta,false
+Clorfenamina,4 mg,Tableta,Oral,tableta,false
+Prednisona,20 mg,Tableta,Oral,tableta,false
+Dexametasona,4 mg/ml,Solución inyectable,IV,ampolla,false
+Hidrocortisona,1 %,Crema,Tópica,g,false
+Omeprazol,20 mg,Cápsula,Oral,cápsula,false
+Famotidina,20 mg,Tableta,Oral,tableta,false
+Hidróxido de aluminio + hidróxido de magnesio,200 mg + 200 mg/5 ml,Suspensión,Oral,ml,false
+Metoclopramida,10 mg,Tableta,Oral,tableta,false
+Metoclopramida,10 mg/2 ml,Solución inyectable,IM,ampolla,false
+Hioscina butilbromuro,10 mg,Tableta,Oral,tableta,false
+Loperamida,2 mg,Cápsula,Oral,cápsula,false
+Sales de rehidratación oral,27 g,Polvo para solución,Oral,sobre,false
+Zinc sulfato,20 mg,Tableta,Oral,tableta,false
+Salbutamol,100 mcg/dosis,Aerosol,Inhalatoria,dosis,false
+Salbutamol,2 mg/5 ml,Jarabe,Oral,ml,false
+Beclometasona,250 mcg/dosis,Aerosol,Inhalatoria,dosis,false
+Ambroxol,30 mg/5 ml,Jarabe,Oral,ml,false
+Sulfato ferroso,200 mg,Tableta,Oral,tableta,false
+Ácido fólico,5 mg,Tableta,Oral,tableta,false
+Vitamina C,500 mg,Tableta,Oral,tableta,false
+Complejo B,Tiamina + piridoxina + cianocobalamina,Tableta,Oral,tableta,false
+Calcio carbonato,500 mg,Tableta,Oral,tableta,false
+Cloruro de sodio,"0,9 %",Solución inyectable,IV,frasco,false

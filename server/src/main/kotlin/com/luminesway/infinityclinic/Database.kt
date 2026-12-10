@@ -537,6 +537,27 @@ object Specialties : Table("specialties") {
 }
 
 /**
+ * A clinic's medication catalog. [hidden] instead of deleting. [updatedBy] is an e-mail with no foreign key to users,
+ * like [Members] (R-31). The base list (CNMB, no controlled substances: R-43 §1.3) is copied in when the clinic is created.
+ */
+object Medications : Table("medications") {
+    val id = long("id").autoIncrement()
+    val uid = varchar("uid", UID_LENGTH).uniqueIndex()
+    val clinicId = long("clinic_id").references(Clinics.id).index()
+    val genericName = varchar("generic_name", 80)
+    val brandName = varchar("brand_name", 80).nullable()
+    val concentration = varchar("concentration", 80)
+    val form = varchar("form", 80)
+    val route = varchar("route", 80)
+    val unit = varchar("unit", 80)
+    val antimicrobial = bool("antimicrobial")
+    val hidden = bool("hidden").default(false)
+    val updatedAt = long("updated_at")
+    val updatedBy = varchar("updated_by", 320)
+    override val primaryKey = PrimaryKey(id)
+}
+
+/**
  * F8: a professional's weekly ranges (core WorkingHours), by e-mail like [Members]; no foreign key to users (R-31).
  * [day] is the DayOfWeek name; [start] and [end] are `HH:mm`, the branch's local time.
  */
@@ -674,7 +695,7 @@ internal val ALL_TABLES: Array<Table> = arrayOf(
     Users, Clinics, Branches, Patients, PatientDocuments, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
     IncidentAcks, AccessLogTable, AccessLogHeads, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
     ConsentAttachments, ExamOrders, ExamResults, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus, MfaRecoveryCodes, AuthEvents,
-    Specialties, WorkingHoursTable, ScheduleBlocks, Appointments, AppointmentEvents,
+    Specialties, Medications, WorkingHoursTable, ScheduleBlocks, Appointments, AppointmentEvents,
 )
 
 private const val EPOCH = "epoch"

@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.clinics
 
+import com.luminesway.infinityclinic.medications.seedMedications
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.Members
@@ -128,6 +129,7 @@ class ClinicService(private val db: Database, private val requireMfa: Boolean = 
             it[createdAt] = System.currentTimeMillis()
         }[Clinics.id]
         for (b in c.branches) insertBranch(id, b)
+        seedMedications(id, Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.uid], System.currentTimeMillis())
         // Its creator is its administrator, whatever role the body carried.
         Created.New(find(owner, id)!!)
     }
