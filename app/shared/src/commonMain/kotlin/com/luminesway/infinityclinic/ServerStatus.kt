@@ -27,7 +27,7 @@ import org.jetbrains.compose.resources.getString
 
 internal val defaultHttpClient by lazy {
     HttpClient {
-        install(ContentNegotiation) { json() }
+        install(ContentNegotiation) { json(WireJson) }
         install(HttpTimeout) { requestTimeoutMillis = 5_000 }
     }
 }
