@@ -633,6 +633,12 @@
     <string name="rest_certificate_issue_failed">No se pudo emitir el certificado. Revisa los datos e inténtalo de nuevo.</string>
     <string name="rest_certificate_already_annulled">Alguien ya anuló ese certificado. Se muestra el que lo reemplaza.</string>
     <string name="prescriptions_title">Recetas</string>
+    <string name="profile_incomplete_notice">Completa tu perfil profesional para emitir recetas y certificados. Falta: %1$s.</string>
+    <string name="profile_incomplete_action">Ir al perfil</string>
+    <string name="issuer_gap_name">nombre</string>
+    <string name="issuer_gap_cedula">cédula válida</string>
+    <string name="issuer_gap_acess">registro ACESS</string>
+    <string name="issuer_gap_profession">profesión</string>
     <string name="prescription_new">Nueva receta</string>
     <string name="prescription_replace_title">Reemplazar receta</string>
     <string name="prescription_replace_hint">Se emitirá una receta nueva; la original se conserva marcada como reemplazada.</string>

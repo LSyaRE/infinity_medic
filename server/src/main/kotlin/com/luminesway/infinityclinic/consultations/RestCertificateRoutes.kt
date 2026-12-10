@@ -61,6 +61,8 @@ class RestCertificateService(private val db: Database) {
         /** [RestCertificate.replacesId] is not a certificate of this patient. */
         data object NoOriginal : Outcome
         data object AlreadyReplaced : Outcome
+        /** R-42 (F3): the issuer's profile lacks something [gaps] asks for. */
+        data object ProfileIncomplete : Outcome
     }
 
     /**
@@ -95,6 +97,9 @@ class RestCertificateService(private val db: Database) {
             c.validate(clinic.myStaffType, issuer.specialty, typology, consultation.diagnoses, attendedOn, issuedOn)
         }
         if (errors.isNotEmpty()) return@transaction Outcome.Invalid(errors)
+        // R-42 (F3): only a complete professional profile issues (after NOT_ALLOWED, so staff who can't issue still get
+        // 403); a sync copy keeps the issuer it had.
+        if (syncedAt == null && issuer.gaps().isNotEmpty()) return@transaction Outcome.ProfileIncomplete
         c.replacesId?.let { original ->
             RestCertificates.selectAll()
                 .where { (RestCertificates.id eq original) and (RestCertificates.clinicId eq clinicId) and (RestCertificates.document eq document) }
@@ -280,6 +285,7 @@ fun Route.restCertificateRoutes(service: RestCertificateService) {
                 )
                 RestCertificateService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
                 RestCertificateService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
+                RestCertificateService.Outcome.ProfileIncomplete -> call.respond(HttpStatusCode.BadRequest, listOf(PROFILE_INCOMPLETE))
             }
         }
         get("/{certificateId}/pdf") {

@@ -632,6 +632,12 @@
     <string name="rest_certificate_issue_failed">Couldn’t issue the certificate. Check the data and try again.</string>
     <string name="rest_certificate_already_annulled">Someone already annulled that certificate. Its replacement is shown.</string>
     <string name="prescriptions_title">Prescriptions</string>
+    <string name="profile_incomplete_notice">Complete your professional profile to issue prescriptions and certificates. Missing: %1$s.</string>
+    <string name="profile_incomplete_action">Go to profile</string>
+    <string name="issuer_gap_name">name</string>
+    <string name="issuer_gap_cedula">valid cédula</string>
+    <string name="issuer_gap_acess">ACESS registration</string>
+    <string name="issuer_gap_profession">profession</string>
     <string name="prescription_new">New prescription</string>
     <string name="prescription_replace_title">Replace prescription</string>
     <string name="prescription_replace_hint">A new prescription will be issued; the original is kept and marked as replaced.</string>

@@ -62,6 +62,8 @@ class PrescriptionService(private val db: Database) {
         data object AlreadyReplaced : Outcome
         /** R-43: [Prescription.replacesId] is someone else's and the account isn't the clinic's administrator. */
         data object NotAllowed : Outcome
+        /** R-42 (F3): the prescriber's profile lacks something [gaps] asks for. */
+        data object ProfileIncomplete : Outcome
     }
 
     /**
@@ -109,6 +111,8 @@ class PrescriptionService(private val db: Database) {
         ) return@transaction Outcome.NoDiagnosis
         val issued = syncedAt ?: System.currentTimeMillis()
         val issuer = p.issuer.orProfileOf(by, syncedAt != null)
+        // R-42 (F3): issuing needs a complete profile. Voiding issues nothing, and a sync copy keeps the issuer it had.
+        if (!voiding && syncedAt == null && issuer.gaps().isNotEmpty()) return@transaction Outcome.ProfileIncomplete
         val stored = p.copy(
             consultationId = consultationId, items = if (voiding) emptyList() else p.items, controlled = p.controlled && !voiding,
             warningSigns = p.warningSigns.takeUnless { voiding }, recommendations = p.recommendations.takeUnless { voiding },
@@ -257,7 +261,8 @@ internal fun toPrescriptions(rows: List<ResultRow>): List<Prescription> {
  * (LOS art. 168, [prescribes]), else 403. Mounted inside [clinical]. R-43: voiding or reissuing is for the original's author or the clinic's
  * administrator (who still needs clinical access to void), others get 403; a controlled prescription for a patient
  * stored as [DocumentType.SIN_DOCUMENTO] (R-02; by type, not by the number) is a 400 CONTROLLED_NO_DOCUMENT. A clinic the account isn't in, or a patient it doesn't see, 404.
- * R-46: nothing here sends the prescription to the patient.
+ * R-46: nothing here sends the prescription to the patient. R-42 (F3): issuing or reissuing with a profile that has
+ * [gaps] is a 400 [PROFILE_INCOMPLETE]; voiding and sync copies aren't checked.
  */
 fun Route.prescriptionRoutes(service: PrescriptionService) {
     route("/prescriptions") {
@@ -284,6 +289,7 @@ fun Route.prescriptionRoutes(service: PrescriptionService) {
                 PrescriptionService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
                 PrescriptionService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
                 PrescriptionService.Outcome.NotAllowed -> call.respond(HttpStatusCode.Forbidden)
+                PrescriptionService.Outcome.ProfileIncomplete -> call.respond(HttpStatusCode.BadRequest, listOf(PROFILE_INCOMPLETE))
             }
         }
         get("/{pid}/pdf") {

@@ -39,6 +39,8 @@ import org.jetbrains.compose.resources.stringResource
  * @param hasDiagnosis whether [currentId] has a CIE‑10 diagnosis, which a controlled prescription needs.
  * @param myEmail the signed-in account; with [isClinicAdmin], who may void or reissue ([mayBeReplacedBy]).
  * @param onChanged runs after one is issued or voided, to reload the list.
+ * @param canIssue false while the profile lacks what issuing needs (R-42): «Nueva receta» is disabled and reissuing
+ *   hidden; voiding stays, since it issues nothing.
  */
 @Composable
 internal fun PrescriptionSection(
@@ -56,6 +58,7 @@ internal fun PrescriptionSection(
     snackbar: SnackbarHostState,
     onChanged: () -> Unit,
     onSessionExpired: () -> Unit,
+    canIssue: Boolean = true,
 ) {
     val api = remember { PrescriptionApi() }
     val scope = rememberCoroutineScope()
@@ -87,7 +90,7 @@ internal fun PrescriptionSection(
     Column(Modifier.padding(start = 24.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.prescriptions_title), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (canPrescribe) TextButton(onClick = { draft = PrescriptionDraft(currentId) }) { Text(stringResource(Res.string.prescription_new)) }
+            if (canPrescribe) TextButton(onClick = { draft = PrescriptionDraft(currentId) }, enabled = canIssue) { Text(stringResource(Res.string.prescription_new)) }
         }
         shown.forEach { p ->
             val newer = prescriptions.firstOrNull { it.id == p.replacedById }
@@ -104,7 +107,7 @@ internal fun PrescriptionSection(
                             }
                         }
                     },
-                    if (canPrescribe && replaceable) MenuAction(Res.string.prescription_replace) { draft = PrescriptionDraft.of(p, currentId) } else null,
+                    if (canPrescribe && canIssue && replaceable) MenuAction(Res.string.prescription_replace) { draft = PrescriptionDraft.of(p, currentId) } else null,
                     if (replaceable) MenuAction(Res.string.prescription_void, destructive = true) { voiding = p } else null,
                 ),
             )

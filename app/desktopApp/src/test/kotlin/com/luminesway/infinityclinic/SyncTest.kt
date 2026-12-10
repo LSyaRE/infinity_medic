@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.auth.AuthApi
 import com.luminesway.infinityclinic.auth.AuthResult
 import com.luminesway.infinityclinic.auth.Profile
+import com.luminesway.infinityclinic.auth.Profession
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicApi
@@ -447,7 +448,7 @@ class SyncTest {
         val there = startServer()
         val email = "doc@clinica.com"
         val token = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
-        AuthApi(server = { here }).saveProfile(token, Profile(name = "Dra. Ana", specialty = "Medicina general")).value()
+        AuthApi(server = { here }).saveProfile(token, Profile(name = "Dra. Ana", specialty = "Medicina general", cedula = "0102030400", profession = Profession.MEDICINE, acessRegistration = "1005-2019-123")).value()
         val clinic = ClinicApi(server = { here }).save(
             token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1", typology = Typology.HEALTH_CENTER_A))),
         ).value()

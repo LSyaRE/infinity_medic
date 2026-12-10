@@ -46,6 +46,8 @@ import kotlin.time.Clock
  * [documentType] of [DocumentType.SIN_DOCUMENTO] (R-02, R-43).
  * And its informed consents ([ConsentSection], R-15), which the same professionals record and revoke;
  * [missingRepresentative] blocks them for a minor or incapable patient without a representative on record (R-06).
+ * R-42 (F3): while [issuerGaps] isn't empty, nothing is issued (prescriptions, reissues, certificates) and, for staff
+ * who could issue, a notice above the list says what the profile lacks, with [onOpenProfile] to fill it in.
  */
 @Composable
 fun ConsultationsScreen(
@@ -61,8 +63,11 @@ fun ConsultationsScreen(
     modifier: Modifier = Modifier,
     missingRepresentative: Boolean = false,
     documentType: DocumentType? = null,
+    issuerGaps: Set<IssuerGap> = emptySet(),
+    onOpenProfile: () -> Unit = {},
 ) {
     val clinicId = clinic.id
+    val canIssue = issuerGaps.isEmpty()
     val api = remember { ConsultationApi() }
     val certificateApi = remember { RestCertificateApi() }
     var certificates by remember { mutableStateOf(emptyList<RestCertificate>()) }
@@ -118,6 +123,9 @@ fun ConsultationsScreen(
             Button(onClick = { draft = ConsultationDraft() }) { Text(stringResource(Res.string.consultation_new)) }
         }
         Spacer(Modifier.height(16.dp))
+        if (!canIssue && (canPrescribe || maxRestDays(clinic.myStaffType, specialty, null, false) != null)) {
+            ProfileIncompleteNotice(issuerGaps, onOpenProfile, Modifier.padding(bottom = 16.dp))
+        }
         val list = consultations
         when {
             failed -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -135,17 +143,18 @@ fun ConsultationsScreen(
                     Column {
                         ConsultationChain(
                             chain, onCorrect = { draft = current.toDraft() },
-                            onCertificate = if (current.diagnoses.isNotEmpty() && limitFor(current) != null) ({ certifying = current to null }) else null,
+                            onCertificate = if (canIssue && current.diagnoses.isNotEmpty() && limitFor(current) != null) ({ certifying = current to null }) else null,
                         )
                         certificates.filter { cert -> chain.any { it.id == cert.consultationId } }.forEach { cert ->
                             RestCertificateRow(
                                 cert, onPdf = { downloadPdf(cert) },
-                                onReplace = if (cert.replacedById == null) ({ certifying = chain.first { it.id == cert.consultationId } to cert }) else null,
+                                onReplace = if (canIssue && cert.replacedById == null) ({ certifying = chain.first { it.id == cert.consultationId } to cert }) else null,
                             )
                         }
                         PrescriptionSection(
                             token, clinicId, document, documentType, prescriptions, chain.map { it.id }.toSet(), current.id,
                             current.diagnoses.isNotEmpty(), canPrescribe, myEmail, clinic.isAdmin, snackbar, onChanged = { reload++ }, onSessionExpired,
+                            canIssue = canIssue,
                         )
                         ConsentSection(
                             token, clinicId, document, consents, chain.map { it.id }.toSet(), current.id,
@@ -479,4 +488,33 @@ internal fun Field(
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
     )
+}
+
+/** R-42 (F3): what the signed-in profile lacks to issue ([gaps], never empty here), with a way to fill it in. */
+@Composable
+private fun ProfileIncompleteNotice(gaps: Set<IssuerGap>, onOpenProfile: () -> Unit, modifier: Modifier = Modifier) {
+    val missing = IssuerGap.entries.filter { it in gaps }.map {
+        stringResource(
+            when (it) {
+                IssuerGap.NAME -> Res.string.issuer_gap_name
+                IssuerGap.CEDULA -> Res.string.issuer_gap_cedula
+                IssuerGap.ACESS_REGISTRATION -> Res.string.issuer_gap_acess
+                IssuerGap.PROFESSION -> Res.string.issuer_gap_profession
+            },
+        )
+    }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(Res.string.profile_incomplete_notice, missing.joinToString(", ")),
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onOpenProfile) { Text(stringResource(Res.string.profile_incomplete_action)) }
+        }
+    }
 }

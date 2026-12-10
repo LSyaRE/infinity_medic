@@ -145,6 +145,8 @@ class PrescriptionRoutesTest {
         val branch = clinic.branches.single().id
         admin.postJson("/clinics/${clinic.id}/members", Member("medico@clinica.com", Role.WORKER, branch, staffType = StaffType.MEDICINA))
         val colleague = signUp("medico@clinica.com")
+        admin.completeProfile()
+        colleague.completeProfile(name = "Dr. Pedro Mora")
         val dx = listOf(Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO))
         fun patient(document: String, type: DocumentType?) = PatientSummary(
             firstSurname = "Torres", firstName = "Luis", document = document, documentType = type,
@@ -186,7 +188,9 @@ class PrescriptionRoutesTest {
     /** A clinic with one branch (in [city]), a patient and a consultation; returns the prescriptions URL and the consultation. */
     private suspend fun ApplicationTestBuilder.setUp(
         doc: HttpClient, city: String? = null, birth: LocalDate = LocalDate(1990, 1, 1), allergies: String? = null,
+        complete: Boolean = true,
     ): Pair<String, Long> {
+        if (complete) doc.completeProfile()
         val clinic = doc.postJson("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1", city = city)))).body<Clinic>()
         val branch = clinic.branches.single().id
         doc.postJson("/clinics/${clinic.id}/patients", PatientSummary(firstSurname = "Torres", firstName = "Luis", document = "1700000001", birthDate = birth, sex = Sex.MALE, branchId = branch, allergies = allergies,
@@ -231,9 +235,9 @@ class PrescriptionRoutesTest {
         // quantity in numbers and words, antimicrobial validity and the tear-off indications.
         application { module(testDatabase()) }
         val doc = signUp("doc@clinica.com")
-        doc.putJson("/auth/profile", Profile(name = "Dra. Ana Ruiz", cedula = "0102030400", profession = Profession.MEDICINE, acessRegistration = "1005-2019-123", phone = "0991112222"))
         val birth = Clock.System.todayIn(TimeZone.of("America/Guayaquil")).minus(DatePeriod(years = 2, months = 3))
         val (url, consultationId) = setUp(doc, city = "Quito", birth = birth, allergies = "Penicilina")
+        doc.putJson("/auth/profile", Profile(name = "Dra. Ana Ruiz", cedula = "0102030400", profession = Profession.MEDICINE, acessRegistration = "1005-2019-123", phone = "0991112222"))
         val id = doc.postJson(
             url,
             Prescription(
@@ -275,5 +279,33 @@ class PrescriptionRoutesTest {
             header(SYNC_CREATED_AT_HEADER, "${System.currentTimeMillis() - 86_400_000}"); contentType(ContentType.Application.Json); setBody(legacy)
         }.body<Prescription>().id
         assertContains(pdfText(doc.get("$url/$id/pdf")), "Cantidad: 21 cápsulas")
+    }
+
+    @Test
+    fun issuingNeedsACompleteProfile() = testApplication {
+        // R-42 (F3): name, valid cédula, profession and ACESS registration before issuing.
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, consultationId) = setUp(doc, complete = false)
+        val refused = doc.postJson(url, Prescription(consultationId, listOf(item)))
+        assertEquals(HttpStatusCode.BadRequest, refused.status)
+        assertEquals(listOf("PROFILE_INCOMPLETE"), refused.body<List<String>>())
+        doc.completeProfile()
+        assertEquals(HttpStatusCode.Created, doc.postJson(url, Prescription(consultationId, listOf(item))).status)
+    }
+
+    @Test
+    fun voidingIsAllowedWithAnIncompleteProfile() = testApplication {
+        // R-42 (F3): voiding issues nothing, so the administrator voids with an empty profile.
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        val (url, consultationId) = setUp(admin, complete = false)
+        val clinicId = url.substringAfter("/clinics/").substringBefore('/').toLong()
+        val branch = admin.get("/clinics").body<List<Clinic>>().single().branches.single().id
+        admin.postJson("/clinics/$clinicId/members", Member("doc@clinica.com", Role.WORKER, branch, staffType = StaffType.MEDICINA))
+        val doc = signUp("doc@clinica.com")
+        doc.completeProfile()
+        val issued = doc.postJson(url, Prescription(consultationId, listOf(item))).body<Prescription>()
+        assertEquals(HttpStatusCode.Created, admin.postJson(url, Prescription(0, status = PrescriptionStatus.ANULADA, replacesId = issued.id)).status)
     }
 }
