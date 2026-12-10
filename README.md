@@ -168,6 +168,10 @@ at rest is the hosting disk's (R-23); only the desktop's local database is encry
 - The patient list pages with `offset` and `limit` (optional). Clinics, patients and members are deleted
   **logically** and can be restored; only terminating a clinic (R-33) erases it.
 
+## Medications
+
+- **Catalog:** each clinic has a medication catalog (generic name, concentration, form, route, unit, antimicrobial flag) seeded from the CNMB; everyone reads it, prescribers and the administrator add, edit and hide entries. Found under «Medicamentos» in the app.
+
 ## Operations
 
 - [`docs/operacion/despliegue.md`](./docs/operacion/despliegue.md): deploy, update, back up and restore the central server.

@@ -1173,4 +1173,24 @@
         <item quantity="one">%1$d patient</item>
         <item quantity="other">%1$d patients</item>
     </plurals>
+    <string name="nav_medications">Medications</string>
+    <string name="medication_new">Add medication</string>
+    <string name="medication_edit">Edit medication</string>
+    <string name="medication_hide">Hide</string>
+    <string name="medication_show">Show</string>
+    <string name="medication_show_hidden">Show hidden</string>
+    <string name="medication_generic">Generic name</string>
+    <string name="medication_brand">Brand (optional)</string>
+    <string name="medication_concentration">Concentration</string>
+    <string name="medication_form">Pharmaceutical form</string>
+    <string name="medication_route">Route</string>
+    <string name="medication_unit">Unit</string>
+    <string name="medication_antimicrobial">Antimicrobial</string>
+    <string name="medication_error_incomplete">Fill in this field.</string>
+    <string name="medication_error_too_long">Too long (80 characters at most).</string>
+    <string name="medication_error_duplicate">This medication is already in the catalog.</string>
+    <string name="medication_empty">No medications</string>
+    <string name="medication_empty_body">Try another search or turn on «Show hidden».</string>
+    <string name="medication_search">Search by generic name or brand</string>
+    <string name="medication_load_failed">Could not load the catalog</string>
 </resources>

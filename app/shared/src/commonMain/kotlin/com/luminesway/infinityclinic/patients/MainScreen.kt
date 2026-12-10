@@ -67,6 +67,8 @@ import com.luminesway.infinityclinic.auth.Profile
 import com.luminesway.infinityclinic.auth.ProfileAvatar
 import com.luminesway.infinityclinic.auth.ProfileScreen
 import com.luminesway.infinityclinic.clinics.TeamScreen
+import com.luminesway.infinityclinic.medications.MedicationsScreen
+import com.luminesway.infinityclinic.medications.editsMedications
 import com.luminesway.infinityclinic.consultations.ConsultationsScreen
 import com.luminesway.infinityclinic.consultations.ExamOrdersScreen
 import com.luminesway.infinityclinic.consultations.PatientPrescriptionsScreen
@@ -194,6 +196,7 @@ fun MainScreen(
         pendingConsultation = null
     }
     var bookRequests by remember { mutableStateOf(0) }
+    var medicationRequests by remember { mutableStateOf(0) }
     // Agenda › Horario (H1): the tab, the professional it opens on (Equipo's ⋮) and its editor's title-row save (H8).
     var agendaTab by remember { mutableStateOf(AgendaTab.APPOINTMENTS) }
     var scheduleOf by remember { mutableStateOf<String?>(null) }
@@ -527,6 +530,7 @@ fun MainScreen(
         // H8: on «Horario» the filled button is «Guardar horario», drawn in the title row below.
         destination == Destination.AGENDA && scheduleTabOpen -> null
         destination == Destination.AGENDA -> PageAction(Res.string.agenda_new) { bookRequests++ }
+        destination == Destination.MEDICATIONS -> if (clinic.editsMedications) PageAction(Res.string.medication_new) { medicationRequests++ } else null
         else -> PageAction(Res.string.patients_create) { createPatient(null) }
     }
 
@@ -693,6 +697,8 @@ fun MainScreen(
                 )
             } else if (destination == Destination.TEAM) {
                 TeamScreen(session, clinic, snackbar, onEditClinic = { openClinicEditor(clinic) }, onOpenSchedule = ::openSchedule, onSessionExpired = ::sessionExpired)
+            } else if (destination == Destination.MEDICATIONS) {
+                MedicationsScreen(session, clinic, snackbar, medicationRequests, onSessionExpired = ::sessionExpired)
             } else if (destination == Destination.CLINICS) {
                 val draft = clinicDraft
                 if (draft != null) {

@@ -22,6 +22,7 @@ enum class Destination(val label: StringResource, val icon: DrawableResource) {
     PATIENTS(Res.string.nav_patients, Res.drawable.ic_person),
     AGENDA(Res.string.nav_agenda, Res.drawable.ic_event), // F8: everyone; what each one sees is the server's (R-21)
     TEAM(Res.string.nav_team, Res.drawable.ic_group), // only for who manages a team: see destinationsFor
+    MEDICATIONS(Res.string.nav_medications, Res.drawable.ic_pharmacy), // everyone reads the catalog; prescribers and the administrator edit it
     CLINICS(Res.string.nav_clinics, Res.drawable.ic_hospital),
     SETTINGS(Res.string.nav_settings, Res.drawable.ic_settings),
     PROFILE(Res.string.profile_title, Res.drawable.ic_person), // from the account menu, not the navigation

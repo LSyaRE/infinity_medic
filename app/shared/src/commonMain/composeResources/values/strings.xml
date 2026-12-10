@@ -1174,4 +1174,24 @@
         <item quantity="one">%1$d paciente</item>
         <item quantity="other">%1$d pacientes</item>
     </plurals>
+    <string name="nav_medications">Medicamentos</string>
+    <string name="medication_new">Añadir medicamento</string>
+    <string name="medication_edit">Editar medicamento</string>
+    <string name="medication_hide">Ocultar</string>
+    <string name="medication_show">Mostrar</string>
+    <string name="medication_show_hidden">Mostrar ocultos</string>
+    <string name="medication_generic">Nombre genérico</string>
+    <string name="medication_brand">Marca (opcional)</string>
+    <string name="medication_concentration">Concentración</string>
+    <string name="medication_form">Forma farmacéutica</string>
+    <string name="medication_route">Vía</string>
+    <string name="medication_unit">Unidad</string>
+    <string name="medication_antimicrobial">Antimicrobiano</string>
+    <string name="medication_error_incomplete">Completa este campo.</string>
+    <string name="medication_error_too_long">Es demasiado largo (máximo 80 caracteres).</string>
+    <string name="medication_error_duplicate">Este medicamento ya está en el catálogo.</string>
+    <string name="medication_empty">No hay medicamentos</string>
+    <string name="medication_empty_body">Prueba con otra búsqueda o activa «Mostrar ocultos».</string>
+    <string name="medication_search">Buscar por nombre genérico o marca</string>
+    <string name="medication_load_failed">No se pudo cargar el catálogo</string>
 </resources>
