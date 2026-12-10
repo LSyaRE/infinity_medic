@@ -58,6 +58,20 @@ class LocalBackupsTest {
         assertTrue(restorer.names().any { it.startsWith("before-restore-") }) // what was there is kept
     }
 
+    /** A09 (R-12): a restored database tells syncs it went back in time, with an epoch neither it nor the backup had. */
+    @Test
+    fun restoringRenewsTheEpoch() {
+        val source = File(root, "epoch.db").path
+        addPatient(source, "0102030405")
+        val before = databaseEpoch(connectDatabase(source, key))
+        val backups = LocalBackups(source, key, dir)
+        val backup = backups.backUp().file!!
+        backups.restoreOnNextStart(backup, "a@b.c")
+        backups.applyPendingRestore()
+        val after = databaseEpoch(connectDatabase(source, key))
+        assertTrue(after != before, "the restored database keeps the backup's epoch")
+    }
+
     @Test
     fun restoringAnOlderBackupKeepsTheContactErased() { // R-32
         val source = File(root, "erased.db").path
