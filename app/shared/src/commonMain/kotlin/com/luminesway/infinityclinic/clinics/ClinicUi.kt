@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -145,7 +146,9 @@ fun Clinic.activeBranch(stored: Long?): Branch? =
  * The header's identity and main control: the active clinic's logo and name, then «· branch» in a muted tone; a click
  * opens the list of clinics to switch in one step, plus "Nueva clínica" and "Administrar clínicas". Opens the same way
  * with a single clinic. The branch is cut first, then the clinic's name, before anything else in the header shrinks;
- * when cut, hovering shows it whole (desktop/web).
+ * when cut, hovering shows it whole (desktop/web). [compact] (below 600dp, A6) names only where the person works: the
+ * active branch, or the clinic without one, so «Centro Médico…» never eats the branch; the whole «Clínica · Sucursal»
+ * is in the tooltip, the accessibility label and the menu's first line.
  *
  * @param branch the branch shown after the name: the active one, or null for every branch or none.
  * @param branchLabel what follows the name: [branch]'s name, «Todas las sucursales», or null for nothing.
@@ -168,8 +171,9 @@ fun ClinicSwitcher(
     compact: Boolean = false,
 ) {
     // On a phone a wide logo (usually the clinic's name as lettering) identifies it alone; the name would be cut
-    // to a few letters next to it. The full name stays in the tooltip, the menu and the accessibility label.
-    val logoOnly = compact && rememberLogo(active)?.let { it.width.toFloat() / it.height >= WIDE_LOGO } == true
+    // to a few letters next to it. With a branch it names the branch beside it. The full name stays in the tooltip,
+    // the menu and the accessibility label.
+    val logoOnly = compact && branch == null && rememberLogo(active)?.let { it.width.toFloat() / it.height >= WIDE_LOGO } == true
     var open by remember { mutableStateOf(false) }
     val fullName = listOfNotNull(active.name, branchLabel).joinToString(" · ")
     var truncated by remember(fullName) { mutableStateOf(false) }
@@ -178,9 +182,9 @@ fun ClinicSwitcher(
     Box(modifier) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-            tooltip = { if (truncated || logoOnly) PlainTooltip { Text(fullName) } },
+            tooltip = { if (truncated || compact) PlainTooltip { Text(fullName) } },
             state = rememberTooltipState(),
-            enableUserInput = truncated || logoOnly,
+            enableUserInput = truncated || compact,
         ) {
             Row(
                 Modifier.focusRing(MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small)
@@ -194,7 +198,7 @@ fun ClinicSwitcher(
                     Spacer(Modifier.width(10.dp))
                     // One text, so the ellipsis eats the branch first and the clinic's name only once it is gone.
                     Text(
-                        buildAnnotatedString {
+                        if (compact) AnnotatedString(branch?.name ?: active.name) else buildAnnotatedString {
                             append(active.name)
                             if (branchLabel != null) withStyle(SpanStyle(color = muted)) { append(" · $branchLabel") }
                         },
@@ -213,6 +217,14 @@ fun ClinicSwitcher(
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.widthIn(min = 280.dp, max = 360.dp)) {
+            if (compact) {
+                // The header names only the branch here: the menu starts with where the person works, whole.
+                Text(
+                    fullName, style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+                HorizontalDivider(Modifier.padding(bottom = 4.dp))
+            }
             val check: @Composable () -> Unit = {
                 Icon(painterResource(Res.drawable.ic_check), stringResource(Res.string.clinic_active), tint = MaterialTheme.colorScheme.primary)
             }
@@ -265,6 +277,15 @@ private fun ClinicSwitcherPreview() {
     val clinic = Clinic(1, "Centro Médico Norte", branches = listOf(Branch(1, "Matriz"), Branch(2, "Cumbayá")))
     MaterialTheme {
         ClinicSwitcher(clinic, listOf(clinic), {}, {}, {}, Modifier.width(320.dp), branch = clinic.branches[0], onSelectBranch = {})
+    }
+}
+
+@Preview
+@Composable
+private fun ClinicSwitcherCompactPreview() {
+    val clinic = Clinic(1, "Centro Médico Norte", branches = listOf(Branch(1, "Matriz"), Branch(2, "Cumbayá")))
+    MaterialTheme {
+        ClinicSwitcher(clinic, listOf(clinic), {}, {}, {}, Modifier.width(200.dp), branch = clinic.branches[1], compact = true)
     }
 }
 

@@ -55,7 +55,7 @@
     <string name="option_exams_desc">Órdenes y resultados de laboratorio e imagen</string>
     <string name="option_allergies_title">Alergias y antecedentes</string>
     <string name="option_allergies_desc">Alergias, enfermedades crónicas y medicación habitual</string>
-    <string name="nav_open_menu">Abrir menú</string>
+    <string name="nav_more">Más</string>
     <string name="nav_patients">Pacientes</string>
     <string name="nav_clinics">Clínicas</string>
     <string name="nav_dashboard">Inicio</string>

@@ -39,6 +39,12 @@ interface Platform {
 
     /** Browsers keep Ctrl+N (new window) and Ctrl+1–9 (tabs) for themselves, so on the web the app's own shortcuts use Alt. */
     val appKeyIsAlt: Boolean get() = false
+
+    /**
+     * Whether the system has a back of its own the app answers (A4): Android's button and gesture, iOS's edge swipe.
+     * Desktop and web don't: Compose turns an Esc nobody handled into back there, and Esc keeps its own paths.
+     */
+    val hasSystemBack: Boolean get() = false
 }
 
 /**

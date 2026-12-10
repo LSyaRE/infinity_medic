@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.patients
 
+import com.luminesway.infinityclinic.ui.WindowSize
 import com.luminesway.infinityclinic.ui.focusRing
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
@@ -174,7 +175,7 @@ fun SharedTransitionScope.SearchPalette(
                     // Click on the backdrop closes; no ripple on a scrim.
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
             )
-            val top = if (maxWidth >= 600.dp) 96.dp else 16.dp
+            val top = if (WindowSize.of(maxWidth) != WindowSize.COMPACT) 96.dp else 16.dp
             Box(Modifier.padding(top = top, start = 16.dp, end = 16.dp)) {
                 PalettePanel(
                     morph(this@AnimatedVisibility, MaterialTheme.shapes.large),

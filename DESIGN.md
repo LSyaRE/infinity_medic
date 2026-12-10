@@ -210,8 +210,15 @@ Per screen: `titleLarge` brand in the top bar → `headlineMedium` page title �
 - Content lives in a centered column, max **960dp**, 24dp gutters. The top bar uses the same column, so brand and
   content share one axis. Sign-in and "Crea tu clínica" are centered and capped at 400dp and 640dp.
 - Spacing steps 4 · 8 · 12 · 16 · 24 · 32dp; 8, 12 and 16 do most of the work.
-- Widths in use: **<600dp** compact (phone: FAB, icon-only search, stacked forms), **≥560/600dp** two-column forms
-  and tables with all columns, **≥1200dp** navigation rail instead of the ☰ drawer.
+- **Window classes** (`ui/WindowSize.kt`, Material 3, A2): **Compact <600dp**, **Medium 600–839**, **Expanded
+  840–1199**, **Large ≥1200**, from the width the shell gets, never the device. Compact gets the bottom navigation bar,
+  Medium and up the rail. The header and the page lay out by the width left beside the rail: below 600dp of it, FAB,
+  icon-only search, compact clinic switcher. Components that measure their own container keep their own thresholds:
+  two-column forms and the patients table at 560dp, `AppointmentRow` in two lines below 600dp, the step dialog's
+  buttons in two rows below 480dp, the patient overview grid at 440/720dp.
+- **Insets (A5):** the shell's content takes `safeDrawing` (system bars, cutouts) and the keyboard (`imePadding`
+  past the bottom bar), so the focused field of an inline form (clinic editor, Mi perfil, Configuración) stays above
+  the keyboard; `StepDialog` pads for it too where the dialog doesn't resize (iOS). Desktop and web have no insets.
 - **The Fixed Primary Action Rule.** Each screen has **at most one filled button**, its main action, always in the
   same place: **≥600dp** at the end of the page-title row (inside a patient, of the `PatientBand`); **<600dp** an extended FAB in
   the thumb zone. Same verb for the same action everywhere. Secondary actions are outlined or text buttons;
@@ -288,8 +295,17 @@ Every text goes through `stringResource` in both languages; the same action keep
   jump. Errors appear on the first attempt to leave or save, then update live, with text that says how to fix it.
 
 ### Navigation
-- Drawer (☰) below 1200dp, rail from 1200dp; the current destination highlighted. Header: clinic switcher, search
-  trigger, connection pill, account menu. Focus ring 2dp `primary` only after keyboard navigation.
+- **Compact (<600dp):** bottom navigation bar Inicio · Pacientes · Agenda · Más; «Más» opens a bottom sheet with the
+  rest (Equipo when the account sees it, Clínicas, a divider, Configuración). **Medium and up:** navigation rail with
+  every destination, Configuración at the bottom. Labels always visible (icons without a description), the current
+  destination highlighted («Más» while one of its pages or Mi perfil is open), 48dp targets. Header: clinic switcher,
+  search trigger, connection pill, account menu. Focus ring 2dp `primary` only after keyboard navigation.
+- **System back (A4, Android button and predictive gesture, iOS edge swipe; `ui/SystemBack.kt`):** the innermost
+  thing first: a dialog or sheet (through its own dismiss, so discard guards ask as with Esc) → the search palette →
+  an open patient section (back to the overview) → the open patient (back to the list) → a sub-page (Bitácora de
+  accesos, the clinic editor with its «¿Descartar…?», Mi perfil's) → the previous destination (each one once, Inicio
+  at the end) → at Inicio the system takes it and the app leaves. Desktop and web keep Esc's own paths: Compose would
+  turn an unhandled Esc into back there, so the handler is off; the browser's back button isn't bound.
 
 ### Visibility by role (R-21)
 - People without `StaffType.seesClinical` do not see clinical sections or buttons at all: hide, don't disable.
@@ -344,6 +360,8 @@ Every text goes through `stringResource` in both languages; the same action keep
   `AllergyStrip` (three states, never color alone: allergies in `errorContainer` with a warning icon and the word «Alergias:»; «Sin alergias conocidas» on neutral `surfaceContainerHigh` with a check icon, when someone asked (H17: the «Sin alergias conocidas» checkbox of the Salud step, which clears the allergies; typing allergies unchecks it); neither → muted "Alergias no registradas"; band, new-prescription dialog, consultation form, always in sight),
   `MfaCodeField` (second-factor code: number keyboard and sent on the sixth digit, or any keyboard when recovery codes are accepted; sign-in, enrolling, sync),
   `OverflowMenu` (⋮ with a row's secondary and destructive actions; draws nothing without actions),
+  `WindowSize` (`ui/WindowSize.kt`: the Compact/Medium/Expanded/Large window classes the shell lays out by),
+  `SystemBackHandler` (`ui/SystemBack.kt`: answers Android/iOS back while enabled; off on desktop and web),
   `WithTooltip` / `KeyHint` / `ShortcutsDialog` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard),
   `logoPainter` (`ui/Logo.kt`: the mark for the window and the header),
   `ChoiceField` (read-only outlined field opening a menu of a few fixed options: branch, province, professional, day),
@@ -394,9 +412,9 @@ Every text goes through `stringResource` in both languages; the same action keep
   (everyone else); Historia clínica → "Nueva consulta"; Exámenes → "Nueva orden"; Citas → "Nueva cita"; Datos
   personales and Alergias → "Editar"; Recetas → none. Never "Nuevo paciente" inside a patient. Search ignores
   accents and case.
-- **Side menu:** a ☰ button left of the brand opens a modal navigation drawer (`AppDrawer.kt`): Inicio,
-  Pacientes, Agenda, Clínicas, a divider, then Configuración; the current destination is highlighted. Esc or a backdrop
-  click closes it. `MainScreen` is the shell (header, search, menu); only the body changes per destination.
+- **Bar and rail (`AppNavigation.kt`):** `AppNavigationBar` below 600dp (Inicio, Pacientes, Agenda, «Más» → bottom
+  sheet with the rest), `AppNavigationRail` (96dp) from 600dp; see Navigation. `MainScreen` is the shell (header,
+  search, navigation); only the body changes per destination. The FAB sits above the bottom bar.
 - **Patients table:** outlined container, header row in `labelMedium`, rows with initials avatar, divider between
   rows, whole row clickable (opens the patient overview; ✕ returns to the table). ≥560dp: Nombre | Documento | Edad;
   narrower, the document moves under the name. Footer: "Mostrando 1–20 de 45 registros" on the left, "Página [n] de 3"
@@ -441,7 +459,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   ("Tu sesión terminó"), returns to it. Signed in, the header shows the person's photo, or a **neutral** initials
   avatar (`surfaceContainerHigh`, so the clinic stays the only colored mark), with a menu: photo, name and e-mail on
   top with the `RoleTag` of the active clinic under them, then "Mi perfil", "Atajos de teclado", "Cerrar sesión".
-- **Mi perfil** (account menu → its own page, not in the side menu): a live header (avatar 72dp, name with a role pill (`RoleTag`: administrator in `primaryContainer`, head and worker in `secondaryContainer`), "cargo ·
+- **Mi perfil** (account menu → its own page, not in the bar or rail): a live header (avatar 72dp, name with a role pill (`RoleTag`: administrator in `primaryContainer`, head and worker in `secondaryContainer`), "cargo ·
   sucursal · clínica"), then the clinic form's sections: *Datos personales* (photo, name, phone), *Datos
   profesionales* (job/specialty, professional registration no.) with one "Guardar cambios" at the end of the page's
   title row, "Cambios sin guardar" beside it (Ctrl/⌘+S, discard guard like the clinic editor); *Seguridad* (Cambiar contraseña: current + new twice, signs out other devices) and *Cuenta*
@@ -462,13 +480,13 @@ Every text goes through `stringResource` in both languages; the same action keep
   an error gets a red outline) and the form scrolls to the first one. New/edit clinic is a **page** of Clínicas
   (‹ back + "Nueva clínica"/"Editar clínica" as the title, "Guardar" at the end of that title row), not a modal.
   "Cambios sin guardar" sits beside "Guardar" (under the title below 600dp), which stays disabled until something changes. Ctrl/⌘+S saves, Esc goes back; leaving with
-  changes by any path (‹, Esc, menu, rail, clinic switch) asks "¿Descartar los cambios?". Deleting is not
+  changes by any path (‹, Esc, system back, bar, rail, clinic switch) asks "¿Descartar los cambios?". Deleting is not
   in the editor: it is in the row's ⋮ menu (confirm, then a snackbar "Se eliminó «X»" with Deshacer; the delete is logical). Deleting the active clinic opens the first
   remaining one, or "Crea tu clínica" if none is left.
 - **Row options live behind ⋮** (`OverflowMenu`), never as a row of buttons: Clínicas (Usar esta clínica, Editar,
   Eliminar), patients (Eliminar paciente, also in the patient header), team (Quitar). Destructive items in `error`,
   always confirmed, then undoable from the snackbar. A row without options keeps an empty 48dp slot so columns align.
-- **Equipo** (drawer/rail, between Pacientes and Clínicas; only for the administrator and branch heads): an intro
+- **Equipo** (rail, or «Más» on phones, between Agenda and Clínicas; only for the administrator and branch heads): an intro
   line, an outlined "Agregar al equipo" block (e-mail; Rol and Sucursal chips only when there is a choice; the hint
   that people without an account get access on sign-up; "Agregar"), then each branch's people under a teal location
   icon and its name, in one outlined list: initial, e-mail, "role · Tú / Aún no tiene cuenta", "Quitar" where the
@@ -483,7 +501,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   (RUC · phone · e-mail · sharing), then its branches one per line (location icon, name, "address · city · phone";
   "Falta la dirección" in `error` for branches made before addresses). "Usar esta clínica" / "Editar" on the right,
   under the row below 600dp. The logo slot is 96dp only when some clinic has a logo image. With
-  clinics, the app opens on the first one. The header and the drawer title show the **active clinic's logo and
+  clinics, the app opens on the first one. The header shows the **active clinic's logo and
   name** instead of Infinity Clinic (no logo → its initials on a `primary` rounded square). Logos are bound by height:
   wide ones keep their proportions (header: 28dp tall, up to 112dp wide, 64dp on phones), square ones get a frame.
   In the header, logo + "Clínica · Sucursal" (the branch muted) + chevron is the **clinic switcher**: a menu with every clinic (✓ on the active one),
@@ -493,9 +511,11 @@ Every text goes through `stringResource` in both languages; the same action keep
   the device (the administrator starts on «Todas», a branch that no longer exists goes back to it): Agenda and the
   dashboard's day list show only its appointments, and a new patient or booking starts in it (still changeable);
   with «Todas» they ask. The text gives way before the search, the branch first, and shows whole in a tooltip when
-  cut. Below 600dp a wide logo stands alone (no name beside it; name and branch in the tooltip). The window/tab title reads "<Clínica> — Infinity Clinic".
-- **Header, the rest:** from 1200dp a **navigation rail** (Inicio, Pacientes, Clínicas; Configuración at the bottom; 96dp wide)
-  replaces the ☰ button. Switching clinic (switcher, list or `Ctrl/⌘+1–9`; `Alt/⌥` on the web, where browsers keep Ctrl+N and Ctrl+1–9) or branch (switcher only) shows "Ahora trabajas en «X»" with
+  cut. **Below 600dp (A6)** the switcher names only where the person works: logo + the active **branch** (the clinic's
+  name when there is no branch, or with «Todas»), so it isn't cut to «Centro Médico…»; the whole «Clínica · Sucursal»
+  is in its tooltip, its accessibility label and the menu's first line. A wide logo without a branch stands alone.
+  Search stays an icon button, the status pill icon-only, then the avatar. The window/tab title reads "<Clínica> — Infinity Clinic".
+- **Header, the rest:** navigation is the bar or the rail (see Navigation); the header has no menu button. Switching clinic (switcher, list or `Ctrl/⌘+1–9`; `Alt/⌥` on the web, where browsers keep Ctrl+N and Ctrl+1–9) or branch (switcher only) shows "Ahora trabajas en «X»" with
   **Deshacer**. The status pill (Connection and sync) sits left of the avatar. Icon-only
   controls have tooltips; header and navigation controls draw a 2dp `primary` **focus ring** only after Tab/arrow keys, never after a click
   (`ui/Hints.kt: focusRing`). `?` / `F1` or "Atajos de teclado" in the account menu list every shortcut.

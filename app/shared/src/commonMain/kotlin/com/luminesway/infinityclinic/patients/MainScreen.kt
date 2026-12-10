@@ -26,8 +26,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.luminesway.infinityclinic.AppDrawerSheet
+import com.luminesway.infinityclinic.AppNavigationBar
 import com.luminesway.infinityclinic.AppNavigationRail
+import com.luminesway.infinityclinic.RailWidth
+import com.luminesway.infinityclinic.ShellBack
+import com.luminesway.infinityclinic.shellBack
+import com.luminesway.infinityclinic.visiting
+import com.luminesway.infinityclinic.ui.SystemBackHandler
+import com.luminesway.infinityclinic.ui.WindowSize
 import com.luminesway.infinityclinic.getPlatform
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DiscardDialog
@@ -86,15 +92,13 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private val ContentMaxWidth = 960.dp
-private val WideLayout = 600.dp
-private val RailLayout = 1200.dp
 /** Where a picked patient replaces the page; anywhere else, picking one goes to Pacientes first (H2). */
 private val PatientDestinations = setOf(Destination.DASHBOARD, Destination.AGENDA, Destination.PATIENTS)
 private val ClinicKeys =listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
- * App shell for the active [clinic]: header (its logo and name), search and side menu shared by every destination;
- * only the body changes. Patients come from the server, scoped to the clinic.
+ * App shell for the active [clinic]: header (its logo and name), search and navigation (bottom bar on phones, rail
+ * from 600dp) shared by every destination; only the body changes. Patients come from the server, scoped to the clinic.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -160,7 +164,9 @@ fun MainScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf(Destination.DASHBOARD) }
     var settingsTab by rememberSaveable { mutableIntStateOf(SETTINGS_TAB_GENERAL) }
-    val drawer = rememberDrawerState(DrawerValue.Closed)
+    // A4: the destinations system back walks through, most recent last ([visiting]).
+    var history by remember { mutableStateOf(emptyList<Destination>()) }
+    fun navigate(to: Destination) { history = history.visiting(destination, to); destination = to }
     var selectedPatient by remember { mutableStateOf<PatientSummary?>(null) }
     // The open section replaces the patient's overview; another patient starts on the overview.
     var openSection by remember(selectedPatient?.document) { mutableStateOf<PatientSection?>(null) }
@@ -190,7 +196,7 @@ fun MainScreen(
     }
     val openClinicEditor: (Clinic) -> Unit = { draft ->
         guarded {
-            destination = Destination.CLINICS
+            navigate(Destination.CLINICS)
             selectedPatient = null
             clinicDraft = draft
         }
@@ -272,14 +278,21 @@ fun MainScreen(
     }
 
     fun goTo(picked: Destination) = guarded {
-        destination = picked
+        navigate(picked)
+        selectedPatient = null
+        clinicDraft = null
+    }
+    // A4: back from a destination goes to the one before it, or to Inicio.
+    fun goBack() = guarded {
+        destination = history.lastOrNull() ?: Destination.DASHBOARD
+        history = history.dropLast(1)
         selectedPatient = null
         clinicDraft = null
     }
     // H2: a patient picked in search or just registered opens on their overview, from any destination: pages that
     // can't show a patient (Configuración, Equipo, Clínicas, Mi perfil) hand over to Pacientes.
     fun openPatient(p: PatientSummary) = guarded {
-        if (destination !in PatientDestinations) destination = Destination.PATIENTS
+        if (destination !in PatientDestinations) navigate(Destination.PATIENTS)
         clinicDraft = null
         selectedPatient = p
         openSection = null
@@ -490,7 +503,6 @@ fun MainScreen(
         if (searchOpen || newPatientName != null || editingPatient != null || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val command = event.isCtrlPressed || event.isMetaPressed
         when {
-            drawer.isOpen && event.key == Key.Escape -> { scope.launch { drawer.close() }; true }
             editingClinic && event.key == Key.Escape -> { guarded { clinicDraft = null }; true }
             editingClinic && isAppShortcut(event) && event.key == Key.S -> { clinicSaveRequests++; true }
             destination == Destination.PROFILE && isAppShortcut(event) && event.key == Key.S -> { profileSaveRequests++; true }
@@ -504,29 +516,36 @@ fun MainScreen(
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        drawerContent = {
-            AppDrawerSheet(current = destination, clinic = clinic) { picked ->
-                scope.launch { drawer.close() }
-                goTo(picked)
-            }
-        },
-        modifier = shortcuts,
-    ) {
-    SharedTransitionLayout(Modifier.fillMaxSize()) {
+    // A4: system back (Android, iOS) closes the innermost page first; at Inicio it leaves the app.
+    val back = shellBack(searchOpen, patientOpen, patientOpen && section != null, editingClinic, destination)
+    SystemBackHandler(enabled = back != null) {
+        when (back) {
+            ShellBack.CLOSE_SEARCH -> searchOpen = false
+            ShellBack.CLOSE_SECTION -> openSection = null
+            ShellBack.CLOSE_PATIENT -> selectedPatient = null
+            ShellBack.CLOSE_CLINIC_EDITOR -> guarded { clinicDraft = null }
+            ShellBack.PREVIOUS_DESTINATION -> goBack()
+            null -> Unit
+        }
+    }
+
+    SharedTransitionLayout(shortcuts.fillMaxSize()) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= WideLayout
-        val rail = maxWidth >= RailLayout
+        // A1/A2: a bottom bar on phones, a rail from 600dp; the page and header lay out by the width left beside it.
+        val rail = WindowSize.of(maxWidth) != WindowSize.COMPACT
+        val wide = WindowSize.of(if (rail) maxWidth - RailWidth else maxWidth) != WindowSize.COMPACT
         Row(Modifier.fillMaxSize().searchModalBackground(searchOpen)) { // H14: hidden from screen readers under the palette
         if (rail) AppNavigationRail(destination, destinationsFor(clinic), ::goTo)
         Scaffold(
-            modifier = Modifier.weight(1f),
+            // The rail already keeps clear of the start cutout; the header and content take the rest (A5).
+            modifier = Modifier.weight(1f).then(if (rail) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)) else Modifier),
             containerColor = MaterialTheme.colorScheme.surface,
+            contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + if (rail) WindowInsetsSides.End else WindowInsetsSides.Horizontal),
+            bottomBar = { if (!rail) AppNavigationBar(destination, destinationsFor(clinic), ::goTo) },
             topBar = {
                 Column {
                     ClinicTopBar(
-                        wide, showMenu = !rail, searchOpen, session, profile ?: Profile(email = session.email), clinic, clinics,
+                        wide, searchOpen, session, profile ?: Profile(email = session.email), clinic, clinics,
                         branch = activeBranch,
                         branchLabel = activeBranch?.name ?: if (clinic.isAdmin && clinic.branches.size > 1) stringResource(Res.string.branch_all) else null,
                         // Only the administrator works across branches; with one branch there is nothing to pick.
@@ -534,7 +553,6 @@ fun MainScreen(
                         onClinicSelected = ::switchTo,
                         onNewClinic = { openClinicEditor(Clinic(name = "", uid = newUid())) },
                         onManageClinics = { goTo(Destination.CLINICS) },
-                        onMenuClick = { scope.launch { drawer.open() } },
                         onSearchClick = { searchOpen = true },
                         onShowShortcuts = { shortcutsOpen = true },
                         // H4: unsaved edits in the clinic editor or the profile ask before signing out drops them.
@@ -559,7 +577,8 @@ fun MainScreen(
             },
             snackbarHost = { SnackbarHost(snackbar) },
         ) { padding ->
-            ContentColumn(Modifier.padding(padding)) {
+            // A5: the keyboard pushes the page up (beyond the bottom bar it covers) so the focused field stays in sight.
+            ContentColumn(Modifier.padding(padding).consumeWindowInsets(padding).imePadding()) {
                 Spacer(Modifier.height(if (wide) 40.dp else 24.dp))
                 val current = selectedPatient
                 if (patientOpen && current != null) {
@@ -878,7 +897,6 @@ fun MainScreen(
         }
     }
     }
-    }
 }
 
 /** A shell shortcut that is a printable key or works everywhere: [deskShortcut]. */
@@ -919,7 +937,6 @@ private fun ContentColumn(modifier: Modifier = Modifier, content: @Composable Co
 @Composable
 private fun SharedTransitionScope.ClinicTopBar(
     wide: Boolean,
-    showMenu: Boolean,
     searchOpen: Boolean,
     session: AuthResponse,
     profile: Profile,
@@ -931,7 +948,6 @@ private fun SharedTransitionScope.ClinicTopBar(
     onClinicSelected: (Clinic) -> Unit,
     onNewClinic: () -> Unit,
     onManageClinics: () -> Unit,
-    onMenuClick: () -> Unit,
     onSearchClick: () -> Unit,
     onShowShortcuts: () -> Unit,
     onLogout: () -> Unit,
@@ -941,21 +957,12 @@ private fun SharedTransitionScope.ClinicTopBar(
     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         ContentColumn {
             Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Pulled into the gutter so the brand text stays on the content axis. Wide screens have the rail instead.
-                if (showMenu) {
-                    val menuLabel = stringResource(Res.string.nav_open_menu)
-                    WithTooltip(menuLabel) {
-                        IconButton(onClick = onMenuClick, modifier = Modifier.offset(x = (-12).dp).focusRing()) {
-                            Icon(painterResource(Res.drawable.ic_menu), menuLabel)
-                        }
-                    }
-                }
                 // The active clinic replaces the product brand: it is where the user works, and the control to change it.
                 // Its own 8dp padding is pulled into the gutter so the logo stays on the content axis.
                 // The name and the search share the row; the name gives way first and never pushes the search out.
                 ClinicSwitcher(
                     clinic, clinics, onClinicSelected, onNewClinic, onManageClinics,
-                    Modifier.weight(1f, fill = false).offset(x = if (showMenu) (-16).dp else (-8).dp),
+                    Modifier.weight(1f, fill = false).offset(x = (-8).dp),
                     branch = branch, branchLabel = branchLabel, onSelectBranch = onBranchSelected,
                     logoMaxWidth = if (wide) 112.dp else 96.dp,
                     compact = !wide,

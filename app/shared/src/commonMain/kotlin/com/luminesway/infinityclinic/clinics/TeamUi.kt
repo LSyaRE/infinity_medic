@@ -28,6 +28,7 @@ import com.luminesway.infinityclinic.auth.Profile
 import com.luminesway.infinityclinic.auth.ProfileAvatar
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
+import com.luminesway.infinityclinic.ui.SystemBackHandler
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
@@ -142,6 +143,7 @@ fun TeamScreen(
 
     // R-22: the access log is a page of its own inside Equipo, with ‹ back to the team.
     var logOpen by remember(clinic.id) { mutableStateOf(false) }
+    SystemBackHandler(enabled = logOpen && clinic.isAdmin) { logOpen = false } // A4: back leaves the log first
     if (logOpen && clinic.isAdmin) return AccessLogPage(session, clinic, onBack = { logOpen = false }, onSessionExpired)
 
     // The branches this account manages: all for the administrator, their own for a head.

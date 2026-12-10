@@ -84,6 +84,7 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
+            implementation(libs.androidx.navigationevent.compose)
             implementation(libs.kotlinx.datetime)
             implementation(libs.ktor.clientCore)
             implementation(libs.ktor.clientContentNegotiation)

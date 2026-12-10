@@ -135,7 +135,8 @@ fun <S : DialogStep> StepDialog(
         Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            modifier = modifier.padding(16.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 720.dp).fillMaxHeight(),
+            // A5: above the keyboard where the dialog doesn't resize for it (iOS), so the focused field scrolls into view.
+            modifier = modifier.imePadding().padding(16.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 720.dp).fillMaxHeight(),
         ) {
             // Only the fields scroll: the title, the steps, [header] and the buttons stay in sight.
             Column(Modifier.padding(24.dp)) {
