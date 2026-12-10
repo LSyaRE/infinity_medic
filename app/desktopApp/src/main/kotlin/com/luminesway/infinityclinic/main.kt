@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.backup.WrongRecoveryPhrase
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,9 +20,11 @@ fun main() {
     val key = try {
         localDatabaseKey(canCreate = !isEncryptedDatabase(db))
     } catch (e: Exception) {
-        val (title, body) = keyErrorMessage(e)
-        JOptionPane.showMessageDialog(null, body, title, JOptionPane.ERROR_MESSAGE)
-        exitProcess(1)
+        recoverKey() ?: run {
+            val (title, body) = keyErrorMessage(e)
+            JOptionPane.showMessageDialog(null, body, title, JOptionPane.ERROR_MESSAGE)
+            exitProcess(1)
+        }
     }
     // R-23: backups next to the database. A restore asked for in Settings applies here, before the database opens.
     // ponytail: assumes no other window of the app has this database open; check the port first if that happens.
@@ -50,6 +53,29 @@ fun main() {
         exitProcess(1)
     }
     runApp()
+}
+
+/**
+ * A14, R-23: the database is here but its key isn't (say Windows was reinstalled keeping %APPDATA%). With a
+ * `clinic.recovery` beside it, asks for the recovery phrase until it opens the block, and keeps the key in the system's
+ * store again. Null if there is no block, the user cancels, or the store can't keep it.
+ */
+private fun recoverKey(): String? {
+    val block = File(localDataDir, "clinic.recovery").takeIf { it.isFile }?.readText() ?: return null
+    val (title, body, wrong) = recoverKeyMessages()
+    var prompt = body
+    while (true) {
+        val phrase = JOptionPane.showInputDialog(null, prompt, title, JOptionPane.QUESTION_MESSAGE) ?: return null
+        val key = try {
+            RecoveryKey.unwrap(block, phrase)
+        } catch (e: WrongRecoveryPhrase) {
+            prompt = "$wrong\n\n$body"
+            continue
+        } catch (e: IllegalArgumentException) {
+            return null // not a recovery block
+        }
+        return runCatching { storeLocalDatabaseKey(key) }.map { key }.getOrNull()
+    }
 }
 
 private fun runApp() = application {

@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.backup.WrongRecoveryPhrase
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.MemberChange
 import com.luminesway.infinityclinic.audit.accessLogOf
@@ -18,6 +19,7 @@ import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -29,7 +31,7 @@ class LocalBackupsTest {
     private val root = createTempDirectory("backups-test").toFile().apply { deleteOnExit() }
     private val dir = File(root, "backups")
 
-    private fun addPatient(path: String, document: String) = transaction(connectDatabase(path, key)) {
+    private fun addPatient(path: String, document: String, key: String = this.key) = transaction(connectDatabase(path, key)) {
         val clinic = Clinics.insert { it[ownerEmail] = "a@b.c"; it[name] = "C"; it[createdAt] = 0 }[Clinics.id]
         Patients.insert {
             it[clinicId] = clinic; it[Patients.document] = document; it[firstSurname] = "Pérez"; it[firstName] = "Ana"
@@ -37,7 +39,67 @@ class LocalBackupsTest {
         }
     }
 
-    private fun documents(path: String) = transaction(connectDatabase(path, key)) { Patients.selectAll().map { it[Patients.document] } }
+    private fun documents(path: String, key: String = this.key) = transaction(connectDatabase(path, key)) { Patients.selectAll().map { it[Patients.document] } }
+
+    /** A14: computer A makes a phrase and a backup; computer B, with its own key, imports it. */
+    private fun foreignBackup(tamper: Boolean = false): Triple<File, String, String> {
+        val keyA = "55".repeat(32)
+        val source = File(root, "a/clinic.db").apply { parentFile.mkdirs() }.path
+        addPatient(source, "0102030405", keyA)
+        val db = connectDatabase(source, keyA)
+        val clinic = transaction(db) { Patients.selectAll().single()[Patients.clinicId] }
+        transaction(db) { logAccess("a@b.c", clinic, "0102030405", AccessAction.CREATE) }
+        val a = LocalBackups(source, keyA, File(root, "a/backups"))
+        assertFalse(a.hasRecovery())
+        val phrase = a.setUpRecovery()
+        assertTrue(a.hasRecovery())
+        val backup = File(root, "a/backups/${a.backUp().file!!}")
+        assertTrue(File(root, "a/backups/clinic.recovery").isFile)
+        if (tamper) transaction(connectDatabase(backup.path, keyA)) { AccessLogTable.update { it[AccessLogTable.email] = "x@y.z" } }
+        val target = File(root, "b/clinic.db").apply { parentFile.mkdirs() }.path
+        addPatient(target, "9999999999", key) // the new computer's own, nearly empty database
+        return Triple(backup, phrase, target)
+    }
+
+    @Test
+    fun aBackupOpensOnAnotherComputerWithThePhraseOnly() { // A14, R-23, R-22
+        val (backup, phrase, target) = foreignBackup()
+        val b = LocalBackups(target, key, File(root, "b/backups"))
+        assertFailsWith<WrongRecoveryPhrase> { b.importForeign(backup.path, RecoveryKey.newPhrase(), "a@b.c") }
+        assertTrue(b.names().isEmpty()) // nothing written
+        b.importForeign(backup.path, phrase, "a@b.c")
+        b.applyPendingRestore()
+        assertEquals(listOf("0102030405"), documents(target, key))
+        val restored = connectDatabase(target, key)
+        assertTrue(verifyAccessLog(restored))
+        val actions = transaction(restored) { AccessLogTable.selectAll().map { it[AccessLogTable.action] to it[AccessLogTable.email] } }
+        assertTrue("RESTORE" to "a@b.c" in actions, "$actions") // by who asked (C27)
+        assertFalse(actions.any { it.first == "LOG_BROKEN" })
+        // Same phrase, this computer's key: the phrase keeps opening its backups.
+        assertEquals(key, RecoveryKey.unwrap(File(root, "b/clinic.recovery").readText(), phrase))
+        assertEquals(key, RecoveryKey.unwrap(File(root, "b/backups/clinic.recovery").readText(), phrase))
+    }
+
+    @Test
+    fun aForeignBackupWithAnAlteredLogIsRestoredAndSaysSo() { // A14, R-22, R-25 (like C17)
+        val (backup, phrase, target) = foreignBackup(tamper = true)
+        val b = LocalBackups(target, key, File(root, "b/backups"))
+        b.importForeign(backup.path, phrase, "a@b.c")
+        val imported = b.names().single()
+        b.applyPendingRestore()
+        val rows = transaction(connectDatabase(target, key)) { AccessLogTable.selectAll().orderBy(AccessLogTable.id).toList() }
+        val broken = rows.single { it[AccessLogTable.action] == "LOG_BROKEN" }
+        assertEquals(imported.removePrefix("clinic-").removeSuffix(".db.enc"), broken[AccessLogTable.document])
+        assertEquals("a@b.c", broken[AccessLogTable.email])
+    }
+
+    @Test
+    fun importingWithoutTheRecoveryBlockSaysSo() { // A14
+        val (backup, _, target) = foreignBackup()
+        File(backup.parentFile, "clinic.recovery").delete()
+        val b = LocalBackups(target, key, File(root, "b/backups"))
+        assertFailsWith<IllegalArgumentException> { b.importForeign(backup.path, RecoveryKey.newPhrase(), "a@b.c") }
+    }
 
     @Test
     fun backupRestoresInAnotherPathWithTheSameData() {

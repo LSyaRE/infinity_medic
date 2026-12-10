@@ -9,9 +9,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.backup.BackupStatus
 import com.luminesway.infinityclinic.backup.Backups
+import com.luminesway.infinityclinic.backup.WrongRecoveryPhrase
+import com.luminesway.infinityclinic.ui.LoadingButton
+import com.luminesway.infinityclinic.ui.PasswordField
+import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.dialogs.FileKitType
+import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
+import io.github.vinceglb.filekit.name
+import io.github.vinceglb.filekit.path
 import com.luminesway.infinityclinic.getPlatform
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.resources.*
@@ -38,6 +47,9 @@ fun BackupWatcher(snackbar: SnackbarHostState) {
  * R-23: Settings › Server › Backups on desktop: the last backup and its check, «Back up now» and «Restore».
  * A restore is confirmed in a dialog and applies on the next start ([Backups.restoreOnNextStart]); the access log
  * names [email] as who asked for it (R-22).
+ *
+ * A14: also the recovery phrase (made here, shown once) and «Restore from another computer», which picks a backup
+ * with its `clinic.recovery` beside it and asks for the phrase ([Backups.importForeign]).
  */
 @Composable
 internal fun BackupSection(backups: Backups, email: String, modifier: Modifier = Modifier) {
@@ -47,9 +59,15 @@ internal fun BackupSection(backups: Backups, email: String, modifier: Modifier =
     var busy by remember { mutableStateOf(true) }
     var restoring by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(false) }
-    suspend fun reload() = withContext(Dispatchers.Default) { backups.last() to backups.names() }.let { (l, n) ->
-        last = l; names = n; busy = false
+    var hasRecovery by remember { mutableStateOf(true) }
+    var phrase by remember { mutableStateOf<String?>(null) }
+    var changingPhrase by remember { mutableStateOf(false) }
+    var unconfirmed by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf<PlatformFile?>(null) }
+    suspend fun reload() = withContext(Dispatchers.Default) { Triple(backups.last(), backups.names(), backups.hasRecovery()) }.let { (l, n, r) ->
+        last = l; names = n; hasRecovery = r; busy = false
     }
+    val picker = rememberFilePickerLauncher(type = FileKitType.File(extensions = listOf("enc"))) { file -> importing = file }
     LaunchedEffect(backups) { reload() }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -79,7 +97,42 @@ internal fun BackupSection(backups: Backups, email: String, modifier: Modifier =
             OutlinedButton(onClick = { restoring = true }, enabled = !busy && names.isNotEmpty()) {
                 Text(stringResource(Res.string.backup_restore))
             }
+            OutlinedButton(onClick = { picker.launch() }, enabled = !busy) { Text(stringResource(Res.string.backup_import)) }
         }
+        Text(
+            stringResource(if (hasRecovery) Res.string.backup_recovery_ready else Res.string.backup_recovery_missing),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (hasRecovery) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+        )
+        if (unconfirmed) Text(stringResource(Res.string.backup_recovery_unconfirmed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        OutlinedButton(
+            onClick = {
+                busy = true
+                changingPhrase = hasRecovery
+                scope.launch { phrase = withContext(Dispatchers.Default) { backups.setUpRecovery() }; reload() }
+            },
+            enabled = !busy,
+        ) { Text(stringResource(if (hasRecovery) Res.string.backup_recovery_change else Res.string.backup_recovery_create)) }
+    }
+    phrase?.let { shown ->
+        RecoveryPhraseDialog(
+            shown, changingPhrase,
+            onConfirmed = { phrase = null; unconfirmed = false },
+            onDismiss = { phrase = null; unconfirmed = true },
+        )
+    }
+    importing?.let { file ->
+        ForeignRestoreDialog(
+            file.name,
+            onImport = { typed ->
+                // Throws back to the dialog, which shows why; the phrase is only held in its field.
+                withContext(Dispatchers.Default) { backups.importForeign(file.path, typed, email) }
+                importing = null
+                pending = true
+                reload()
+            },
+            onDismiss = { importing = null },
+        )
     }
     if (restoring) {
         RestoreDialog(
@@ -117,5 +170,93 @@ private fun RestoreDialog(names: List<String>, onConfirm: (String) -> Unit, onDi
         },
         confirmButton = { Button(onClick = { onConfirm(selected) }) { Text(stringResource(Res.string.backup_restore_confirm)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.sync_cancel)) } },
+    )
+}
+
+/**
+ * A14, R-23: shows the new recovery [phrase] once and closes only when two of its groups, picked at random, are typed
+ * back, so it was really written down. [changing]: says that earlier copies of the block open with the old phrase.
+ * The phrase is already in force when this opens: [onDismiss] (closing without confirming) only means it may be lost.
+ */
+@Composable
+private fun RecoveryPhraseDialog(phrase: String, changing: Boolean, onConfirmed: () -> Unit, onDismiss: () -> Unit) {
+    val groups = remember(phrase) { phrase.split('-') }
+    val asked = remember(phrase) { groups.indices.shuffled().take(2).sorted() }
+    val typed = remember(phrase) { mutableStateListOf("", "") }
+    val matches = asked.indices.all { normalizedGroup(typed[it]) == groups[asked[it]] }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.backup_recovery_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(phrase, style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace))
+                Text(stringResource(Res.string.backup_recovery_body))
+                if (changing) Text(stringResource(Res.string.backup_recovery_change_note), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(Res.string.backup_recovery_check, asked[0] + 1, asked[1] + 1))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (i in asked.indices) {
+                        OutlinedTextField(
+                            typed[i], { typed[i] = it }, Modifier.weight(1f), singleLine = true,
+                            label = { Text(stringResource(Res.string.backup_recovery_group, asked[i] + 1)) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onConfirmed, enabled = matches) { Text(stringResource(Res.string.backup_recovery_done)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.sync_cancel)) } },
+    )
+}
+
+/** A typed group without case, spaces or dashes, as the phrase itself is read when it is unwrapped. */
+private fun normalizedGroup(text: String) = text.uppercase().filter { it in 'A'..'Z' || it in '2'..'7' }
+
+/**
+ * A14: asks for the recovery phrase of the picked backup [fileName] and runs [onImport] with it, which throws if it
+ * can't: a wrong phrase or a missing `clinic.recovery` are said here and the dialog stays open.
+ */
+@Composable
+private fun ForeignRestoreDialog(fileName: String, onImport: suspend (String) -> Unit, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var typed by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!working) onDismiss() },
+        title = { Text(stringResource(Res.string.backup_import_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(Res.string.backup_import_body, fileName))
+                PasswordField(
+                    typed, { typed = it; error = null }, stringResource(Res.string.backup_import_phrase),
+                    supportingText = error ?: "", isError = error != null,
+                )
+                if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            LoadingButton(
+                stringResource(Res.string.backup_restore_confirm),
+                onClick = {
+                    working = true
+                    scope.launch {
+                        error = try {
+                            onImport(typed)
+                            null
+                        } catch (e: WrongRecoveryPhrase) {
+                            getString(Res.string.local_key_recover_wrong)
+                        } catch (e: IllegalArgumentException) {
+                            getString(Res.string.backup_import_no_block)
+                        } catch (e: Exception) {
+                            getString(Res.string.backup_import_failed, e.message.orEmpty())
+                        }
+                        working = false
+                    }
+                },
+                loading = working,
+                enabled = typed.isNotBlank(),
+            )
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text(stringResource(Res.string.sync_cancel)) } },
     )
 }
