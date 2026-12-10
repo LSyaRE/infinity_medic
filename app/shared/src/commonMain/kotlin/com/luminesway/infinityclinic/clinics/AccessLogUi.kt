@@ -38,6 +38,7 @@ private val AccessAction.label: StringResource
         AccessAction.LIST -> Res.string.access_action_list
         AccessAction.DOCUMENT_CHANGED -> Res.string.access_action_document_changed
         AccessAction.NODE_LOG_BROKEN -> Res.string.access_action_node_log_broken
+        AccessAction.SCHEDULE -> Res.string.access_action_schedule
     }
 
 /** R-21: what a team change gave the member, e.g. "Rol: Trabajador → Jefe de sucursal · Tipo de personal: Enfermería". */

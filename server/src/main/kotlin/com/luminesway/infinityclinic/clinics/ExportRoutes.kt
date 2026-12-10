@@ -1,6 +1,14 @@
 package com.luminesway.infinityclinic.clinics
 
 import com.luminesway.infinityclinic.AccessLogTable
+import com.luminesway.infinityclinic.AppointmentEvents
+import com.luminesway.infinityclinic.Appointments
+import com.luminesway.infinityclinic.ScheduleBlocks
+import com.luminesway.infinityclinic.Specialties
+import com.luminesway.infinityclinic.WorkingHoursTable
+import com.luminesway.infinityclinic.agenda.AppointmentService
+import com.luminesway.infinityclinic.agenda.exportedAgenda
+import com.luminesway.infinityclinic.agenda.ScheduleService
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.ClinicExports
 import com.luminesway.infinityclinic.Clinics
@@ -106,6 +114,8 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
             "recetas.json" to json.encodeToString(exportedPrescriptions(id)),
             "consentimientos.json" to json.encodeToString(exportedConsents(id)),
             "consentimientos-adjuntos.json" to json.encodeToString(exportedConsentAttachments(id)),
+            "citas.json" to json.encodeToString(AppointmentService(db).exported(id)), // F8, R-33
+            "horarios.json" to json.encodeToString(exportedAgenda(id, ScheduleService(db))),
             "bitacora.json" to json.encodeToString(accessLogOf(db, id, anchor)), // every line: no limit (F6)
             "bitacora-cadena.json" to json.encodeToString(accessChainOf(id)), // R-33, R-22 (A03): verifiable on its own
             // F6: the clinic's signed checkpoints. Its key isn't in the ZIP: with it, whoever holds the ZIP could redo
@@ -302,6 +312,12 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
                                       apuntando al aceptado que revoca, cuyo replacedById apunta a la revocatoria.
             consentimientos-adjuntos.json  Escaneo firmado de cada consentimiento (consentId): PNG, JPEG o PDF en
                                       Base64 (data), con quién lo subió (uploadedBy) y cuándo (uploadedAt).
+            citas.json                Citas (dato administrativo, no clínico): paciente (document), profesional
+                                      (professionalEmail), sucursal, inicio y fin en hora local de la sucursal
+                                      (AAAA-MM-DDTHH:MM), estado, nota para recepción y motivo de cancelación; en
+                                      "events", cada cambio de estado u hora con quién (by) y cuándo (at).
+            horarios.json             Especialidades de la clínica (las eliminadas con deletedAt) y el horario
+                                      semanal y los bloqueos de cada profesional.
             bitacora.json             Bitácora de accesos: quién abrió o cambió qué historia y cuándo. "intact" indica
                                       si la cadena de verificación estaba íntegra al exportar. En los cambios del
                                       equipo, member es la persona y change lo que se le dio: rol (role), sucursal
@@ -352,6 +368,13 @@ internal fun eraseClinic(id: Long) {
     Patients.deleteWhere { Patients.clinicId eq id }
     PatientDocuments.deleteWhere { PatientDocuments.clinicId eq id } // A16
     Members.deleteWhere { Members.clinicId eq id }
+    // F8: the agenda points at branches; the trail first, as it points at the appointments.
+    val appointmentIds = Appointments.selectAll().where { Appointments.clinicId eq id }.map { it[Appointments.id] }
+    AppointmentEvents.deleteWhere { AppointmentEvents.appointmentId inList appointmentIds }
+    Appointments.deleteWhere { Appointments.clinicId eq id }
+    ScheduleBlocks.deleteWhere { ScheduleBlocks.clinicId eq id }
+    WorkingHoursTable.deleteWhere { WorkingHoursTable.clinicId eq id }
+    Specialties.deleteWhere { Specialties.clinicId eq id }
     // A sharing clinic's consultation with one of these branches would fail the foreign key here: terminate checks
     // first and answers SharedRecords. ponytail: a restore (C28) doesn't check, so the whole transaction rolls back
     // and the database stays as it was; give it the same check if that ever happens with real clinics.
