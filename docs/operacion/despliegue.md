@@ -75,6 +75,11 @@ Flyway migra al arrancar; en PostgreSQL cada migración es transaccional, y si f
 base queda como estaba. Los escritorios migran solos tras su respaldo verificado (A07). Si la versión nueva sube
 `MIN_CLIENT_VERSION` (A06), publica antes los instaladores nuevos.
 
+**Segundo factor (F4, R-24).** El central exige MFA a la cadena sanitaria y a los administradores salvo con
+`CLINIC_REQUIRE_MFA=false`. Orden: (1) apps con A06 instaladas en todos los equipos; (2) apps con F4; (3) central
+con F4 y `MIN_CLIENT_VERSION` subida a la versión del punto 2; (4) por último, quitar `CLINIC_REQUIRE_MFA=false`
+cuando el personal sepa que se le pedirá activarlo. Reiniciar el MFA de una cuenta: `docs/operacion/incidentes.md`.
+
 ## 4. Reiniciar
 
 ```bash

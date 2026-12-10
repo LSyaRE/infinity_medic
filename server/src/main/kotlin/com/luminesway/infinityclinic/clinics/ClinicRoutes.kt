@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.Members
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.auth.MFA_REQUIRED
 import com.luminesway.infinityclinic.requireValidUids
 import com.luminesway.infinityclinic.retryingUidRace
 import org.jetbrains.exposed.v1.core.JoinType
@@ -31,7 +32,14 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.HexFormat
 
-class ClinicService(private val db: Database) {
+/** R-24, D4: the clinic requires a second factor the account hasn't enabled; StatusPages answers 403 [MFA_REQUIRED]. */
+class MfaRequiredException : RuntimeException(MFA_REQUIRED, null, false, false)
+
+/**
+ * The clinics of the accounts. With [requireMfa] (the central server, F4), [get] refuses a clinic that requires a
+ * second factor of the caller ([requiresMfa], D4) while it has none: every `/clinics/{id}/…` call resolves through it.
+ */
+class ClinicService(private val db: Database, private val requireMfa: Boolean = false) {
 
     /**
      * The clinics the account works in, each with its [Clinic.role]: its own first, oldest first (so the first one
@@ -50,11 +58,21 @@ class ClinicService(private val db: Database) {
                     role = Role.valueOf(it[Members.role]), myBranchId = it[Members.branchId], myStaffType = StaffType.valueOf(it[Members.staffType]),
                 )
             }
-        withBranches(own + joined)
+        val needsMfa = requireMfa && Users.selectAll().where { (Users.email eq user) and Users.mfaSecret.isNull() }.any()
+        withBranches(own + joined).map { if (needsMfa && it.requiresMfa) it.copy(mfaSetupRequired = true) else it }
     }
 
-    /** The clinic as the account sees it (with its role), or null if it can't: missing, deleted, or not its own or joined. */
-    fun get(user: String, id: Long): Clinic? = transaction(db) { list(user).firstOrNull { it.id == id } }
+    /**
+     * The clinic as the account sees it (with its role), or null if it can't: missing, deleted, or not its own or joined.
+     * Throws [MfaRequiredException] if it requires a second factor the account hasn't enabled (R-24, D4).
+     */
+    fun get(user: String, id: Long): Clinic? = find(user, id)?.also { if (it.mfaSetupRequired) throw MfaRequiredException() }
+
+    /**
+     * [get] without the MFA check, for what this service answers after its own writes: creating a clinic must work
+     * before enrolling (the gate then asks for it), and edits only run once clinicScope's [get] let the call in.
+     */
+    private fun find(user: String, id: Long): Clinic? = transaction(db) { list(user).firstOrNull { it.id == id } }
 
     /** Every clinic [owner] owns, deleted ones too, with its branches: what the account purge exports (R-33, C06). */
     internal fun allOwnedBy(owner: String): List<Clinic> = transaction(db) {
@@ -93,7 +111,7 @@ class ClinicService(private val db: Database) {
             val row = Clinics.selectAll().where { Clinics.uid eq uid }.singleOrNull()
             if (row != null) {
                 val mine = row[Clinics.ownerEmail] == owner && row[Clinics.deletedAt] == null
-                return@transaction if (mine) Created.Existing(get(owner, row[Clinics.id])!!) else Created.Taken
+                return@transaction if (mine) Created.Existing(find(owner, row[Clinics.id])!!) else Created.Taken
             }
         }
         if (c.branches.any { b -> b.uid?.let { branchClinic(it) } != null }) return@transaction Created.Taken
@@ -111,7 +129,7 @@ class ClinicService(private val db: Database) {
         }[Clinics.id]
         for (b in c.branches) insertBranch(id, b)
         // Its creator is its administrator, whatever role the body carried.
-        Created.New(get(owner, id)!!)
+        Created.New(find(owner, id)!!)
     }
 
     /** A08: the clinic holding the branch with [uid], or null. */
@@ -148,7 +166,7 @@ class ClinicService(private val db: Database) {
             else if (b.id == 0L) insertBranch(id, b)
             else Branches.update({ (Branches.id eq b.id) and (Branches.clinicId eq id) }) { it.setFields(b) }
         }
-        get(owner, id)
+        find(owner, id)
     }
 
     /** A13: removes the logo of [owner]'s clinic [id]; null if it isn't the owner's. Returns the clinic as stored. */
@@ -157,7 +175,7 @@ class ClinicService(private val db: Database) {
             it[logo] = null
             it[exportedAt] = null // R-33: an earlier export has the logo
         } == 1
-        if (updated) get(owner, id) else null
+        if (updated) find(owner, id) else null
     }
 
     /**
@@ -165,7 +183,7 @@ class ClinicService(private val db: Database) {
      * nothing is erased, so [restore] brings it all back. Returns the clinic as it was, or null if not the owner's.
      */
     fun delete(owner: String, id: Long): Clinic? = transaction(db) {
-        val clinic = get(owner, id)?.takeIf { it.isAdmin } ?: return@transaction null
+        val clinic = find(owner, id)?.takeIf { it.isAdmin } ?: return@transaction null
         Clinics.update({ Clinics.id eq id }) { it[deletedAt] = System.currentTimeMillis() }
         clinic
     }
@@ -175,7 +193,7 @@ class ClinicService(private val db: Database) {
         val restored = Clinics.update({ (Clinics.id eq id) and (Clinics.ownerEmail eq owner) and Clinics.deletedAt.isNotNull() }) {
             it[deletedAt] = null
         } == 1
-        if (restored) get(owner, id) else null
+        if (restored) find(owner, id) else null
     }
 
     private fun insertBranch(clinicId: Long, b: Branch): Long = Branches.insert {

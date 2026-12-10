@@ -50,14 +50,18 @@ class AuthService(private val db: Database, private val now: () -> Long = System
     /**
      * Null if the credentials are wrong. Signing in to an account closed less than a year ago (not yet erased)
      * reopens it: its data is kept again, and the response says so ([AuthResponse.restored]).
+     * Without [withSession] (the account has a second factor, F4) the token is empty: `POST /auth/mfa` opens the session.
      */
-    fun login(email: String, password: String): AuthResponse? {
+    fun login(email: String, password: String, withSession: Boolean = true): AuthResponse? {
         val normalized = normalizeEmail(email)
         val user = verifiedUser(normalized, password) ?: return null
         val restored = user[Users.deletedAt] != null
         if (restored) transaction(db) { Users.update({ Users.email eq normalized }) { it[deletedAt] = null } }
-        return AuthResponse(createSession(normalized), normalized, restored)
+        return AuthResponse(if (withSession) createSession(normalized) else "", normalized, restored)
     }
+
+    /** Whether [password] is [email]'s; same timing whether or not the account exists. For confirmations (F4). */
+    fun passwordMatches(email: String, password: String): Boolean = verifiedUser(normalizeEmail(email), password) != null
 
     /**
      * Closes the account if [password] is right: it can't sign in any more, its sessions end, and the account
@@ -173,8 +177,11 @@ fun AuthenticationConfig.installBearer(service: AuthService) {
     }
 }
 
-/** The `/auth` routes. Sign-in and sign-up answer 429 past [throttle]'s limits (R-24, D2). */
-fun Route.authRoutes(service: AuthService, throttle: LoginThrottle = LoginThrottle()) {
+/**
+ * The `/auth` routes. Sign-in and sign-up answer 429 past [throttle]'s limits (R-24, D2). With [mfa], an account with
+ * a second factor gets a challenge instead of a session at sign-in (F4, see [mfaRoutes]).
+ */
+fun Route.authRoutes(service: AuthService, throttle: LoginThrottle = LoginThrottle(), mfa: MfaService? = null) {
     route("/auth") {
         post("/register") {
             val body = call.receive<Credentials>()
@@ -199,19 +206,21 @@ fun Route.authRoutes(service: AuthService, throttle: LoginThrottle = LoginThrott
                 Metrics.counter("rate_limited_total").increment() // A12: no labels (R-46)
                 return@post call.respond(HttpStatusCode.TooManyRequests)
             }
-            val response = service.login(email, body.password)
+            val secondFactor = mfa?.isEnabled(email) == true
+            val response = service.login(email, body.password, withSession = !secondFactor)
             if (response == null) {
                 throttle.recordFailure(email, address)
                 Metrics.counter("login_failures_total").increment() // A12: no e-mail label, ever (R-46)
                 call.respond(HttpStatusCode.Unauthorized)
             } else {
                 throttle.recordSuccess(email, address)
-                call.respond(response)
+                call.respond(if (secondFactor) response.copy(mfaChallenge = mfa!!.challenge(email)) else response)
             }
         }
         authenticate(AUTH_BEARER) {
             get("/me") {
-                call.respond(UserResponse(call.principal<UserIdPrincipal>()!!.name))
+                val email = call.principal<UserIdPrincipal>()!!.name
+                call.respond(UserResponse(email, mfaEnabled = mfa?.isEnabled(email) == true))
             }
             get("/profile") {
                 call.respond(service.profile(call.principal<UserIdPrincipal>()!!.name))

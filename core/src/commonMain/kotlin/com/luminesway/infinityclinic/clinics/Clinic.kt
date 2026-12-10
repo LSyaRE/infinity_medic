@@ -35,6 +35,12 @@ data class Clinic(
     val logoHash: String? = null,
     /** A08: identity across servers (R-03, R-12): made by the creating app, or by the server if missing; never changed once stored. */
     val uid: String? = null,
+    /**
+     * R-24, D4: the central server requires a second factor of the signed-in account here and it hasn't enabled one,
+     * so every `/clinics/{id}/…` call answers 403 MFA_REQUIRED. Filled by the server for the caller; not stored, not
+     * synced (not in CLINIC_FIELDS), ignored when sent.
+     */
+    val mfaSetupRequired: Boolean = false,
 ) {
     /** Whether the signed-in account may edit or delete the clinic and its branches: only its administrator. */
     val isAdmin: Boolean get() = role == Role.ADMIN
@@ -208,6 +214,12 @@ enum class StaffType(val seesClinical: Boolean) {
     MEDICINA(true), ODONTOLOGIA(true), PSICOLOGIA(true), OBSTETRICIA(true), ENFERMERIA(true), ESTADISTICA(true),
     TRABAJO_SOCIAL(true), RECEPCION(false), ADMINISTRACION(false),
 }
+
+/**
+ * R-24, D4: whether the central server asks the signed-in account for a second factor in this clinic: its
+ * administrator and the health chain do; reception and administration staff don't. Per clinic, not per account.
+ */
+val Clinic.requiresMfa: Boolean get() = isAdmin || myStaffType.seesClinical
 
 /**
  * Someone added to a clinic by e-mail, with their [role] in one branch and their [staffType] (R-21). [registered] is

@@ -20,6 +20,8 @@ import com.luminesway.infinityclinic.patients.display
 import com.luminesway.infinityclinic.patients.label
 import com.luminesway.infinityclinic.settings.LocalAppSettings
 import com.luminesway.infinityclinic.ui.PasswordField
+import com.luminesway.infinityclinic.ui.MfaCodeField
+import com.luminesway.infinityclinic.auth.canSubmitMfaCode
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -123,12 +125,27 @@ fun SyncSection(modifier: Modifier = Modifier) {
     if (askPassword) SyncPasswordDialog(sync!!, onDismiss = { askPassword = false })
 }
 
-/** Asks for the account's password on the sync server; once connected, the host starts syncing. */
+/**
+ * Asks for the account's password on the sync server; once connected, the host starts syncing. If the server asks
+ * for the second factor (F4, R-24), a code field appears below and the password stays typed.
+ */
 @Composable
 private fun SyncPasswordDialog(sync: SyncController, onDismiss: () -> Unit) {
     var password by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var askCode by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    fun connect() {
+        if (busy || password.isEmpty() || (askCode && !canSubmitMfaCode(code))) return
+        busy = true
+        scope.launch {
+            if (sync.connect(password, code.takeIf { askCode })) onDismiss()
+            else if (sync.error == SyncError.MFA_CODE_NEEDED || sync.error == SyncError.WRONG_MFA_CODE) { askCode = true; code = "" }
+            busy = false
+        }
+    }
+    val codeError = sync.error.takeIf { askCode && it == SyncError.WRONG_MFA_CODE }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(Res.string.sync_password_title)) },
@@ -138,15 +155,22 @@ private fun SyncPasswordDialog(sync: SyncController, onDismiss: () -> Unit) {
                 PasswordField(
                     password, { password = it }, stringResource(Res.string.sync_password),
                     Modifier.fillMaxWidth(),
-                    supportingText = sync.error?.let { stringResource(it.message) },
+                    supportingText = sync.error?.takeIf { !askCode }?.let { stringResource(it.message) },
                     isError = sync.error == SyncError.WRONG_PASSWORD,
                 )
+                if (askCode) {
+                    Text(stringResource(Res.string.sync_error_mfa_code), style = MaterialTheme.typography.bodyMedium)
+                    MfaCodeField(
+                        code, { code = it }, onComplete = ::connect, acceptsRecovery = true,
+                        supportingText = codeError?.let { stringResource(it.message) }, isError = codeError != null,
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { busy = true; scope.launch { if (sync.connect(password)) onDismiss(); busy = false } },
-                enabled = password.isNotEmpty() && !busy,
+                onClick = ::connect,
+                enabled = password.isNotEmpty() && (!askCode || canSubmitMfaCode(code)) && !busy,
             ) { Text(stringResource(Res.string.sync_password_connect)) }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(Res.string.sync_cancel)) } },
@@ -241,6 +265,9 @@ private val SyncError.message: StringResource get() = when (this) {
     SyncError.REJECTED -> Res.string.sync_error_rejected
     SyncError.INSECURE -> Res.string.sync_error_insecure
     SyncError.CLIENT_OUTDATED -> Res.string.sync_error_outdated
+    SyncError.MFA_CODE_NEEDED -> Res.string.sync_error_mfa_code
+    SyncError.WRONG_MFA_CODE -> Res.string.sync_error_mfa_wrong
+    SyncError.MFA_SETUP_NEEDED -> Res.string.sync_error_mfa_setup
 }
 
 private val SyncKind.label: StringResource get() = when (this) {
