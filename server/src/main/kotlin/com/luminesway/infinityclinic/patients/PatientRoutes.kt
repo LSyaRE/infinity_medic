@@ -482,11 +482,11 @@ fun Route.patientRoutes(service: PatientService) {
     // R-22 (A04): the desktop sync reads its own log oldest first (reading it logs nothing) and uploads it to the
     // central server; administrator only, like the log itself.
     get("/access-log/lines") {
-        val (clinic, _) = scope(call)?.takeIf { it.first.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
         call.respond(service.accessLines(clinic.id, call.request.queryParameters["after"]))
     }
     post("/access-log/import") {
-        val (clinic, _) = scope(call)?.takeIf { it.first.isAdmin } ?: return@post call.respond(HttpStatusCode.NotFound)
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@post call.respond(HttpStatusCode.NotFound)
         val sent = call.receive<AccessLogImport>()
         if (runCatching { java.util.UUID.fromString(sent.nodeId) }.isFailure || sent.lines.size > ACCESS_LOG_BATCH)
             return@post call.respond(HttpStatusCode.BadRequest)
