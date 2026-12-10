@@ -69,6 +69,8 @@ data class Consultation(
     val authorName: String? = null,
     val createdAt: Long = 0,
     val replacedById: Long? = null,
+    /** A08: identity across servers (R-03, R-12): made by the creating app, or by the server if missing; never changed once stored. */
+    val uid: String? = null,
 ) {
     /** Trimmed texts, blanks as null, and each diagnosis with the catalog's code spelling ("j069" -> "J06.9"). */
     fun cleaned(): Consultation {

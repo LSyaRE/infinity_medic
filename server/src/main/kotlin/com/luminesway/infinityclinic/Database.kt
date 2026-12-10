@@ -30,7 +30,6 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.util.HexFormat
 import java.util.Properties
-import java.util.UUID
 
 object Users : Table("users") {
     val email = varchar("email", 320)
@@ -53,6 +52,8 @@ object Users : Table("users") {
 /** Clinics belong to the account that created them. */
 object Clinics : Table("clinics") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val ownerEmail = varchar("owner_email", 320).index()
     /** R-31: who owned it before their account was purged; [ownerEmail] then holds an unusable `purged:<id>` marker. */
     val formerOwnerEmail = varchar("former_owner_email", 320).nullable()
@@ -75,6 +76,8 @@ object Clinics : Table("clinics") {
 /** Branches (sucursales) of a clinic. They share the clinic's patients. */
 object Branches : Table("branches") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val clinicId = long("clinic_id").references(Clinics.id).index()
     val name = varchar("name", 80)
     val address = varchar("address", 200).default("") // required by validation; "" only for branches made before addresses
@@ -213,6 +216,8 @@ object PatientClinicalVersions : Table("patient_clinical_versions") {
  */
 object Consultations : Table("consultations") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
     val branchId = long("branch_id").references(Branches.id).nullable()
@@ -255,6 +260,8 @@ object ConsultationDiagnoses : Table("consultation_diagnoses") {
  */
 object RestCertificates : Table("rest_certificates") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val consultationId = long("consultation_id").references(Consultations.id)
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
@@ -289,6 +296,8 @@ object RestCertificates : Table("rest_certificates") {
  */
 object Prescriptions : Table("prescriptions") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
     val consultationId = long("consultation_id").references(Consultations.id)
@@ -315,6 +324,8 @@ object Prescriptions : Table("prescriptions") {
  */
 object Consents : Table("consents") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val consultationId = long("consultation_id").references(Consultations.id)
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
@@ -435,7 +446,7 @@ fun databaseEpoch(db: Database): String =
 
 /** Gives [db] a new [databaseEpoch]. Call it on a restored copy before it replaces the database (A09). */
 fun renewEpoch(db: Database) {
-    transaction(db) { ServerMeta.update({ ServerMeta.key eq EPOCH }) { it[value] = UUID.randomUUID().toString() } }
+    transaction(db) { ServerMeta.update({ ServerMeta.key eq EPOCH }) { it[value] = newUid() } }
 }
 
 /** Flyway folder of the SQLite migrations: the desktop, tests and `gradlew :server:run` (A07). */
@@ -484,7 +495,7 @@ internal fun migrate(dataSource: DataSource, migrations: String, beforeMigrating
 /** Gives a new database its [databaseEpoch] (A09). Random, so it can't come from a migration shared by every database. */
 internal fun ensureEpoch(db: Database) = transaction(db) {
     if (ServerMeta.selectAll().where { ServerMeta.key eq EPOCH }.empty()) {
-        ServerMeta.insert { it[ServerMeta.key] = EPOCH; it[ServerMeta.value] = UUID.randomUUID().toString() }
+        ServerMeta.insert { it[ServerMeta.key] = EPOCH; it[ServerMeta.value] = newUid() }
     }
 }
 

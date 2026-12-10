@@ -24,7 +24,7 @@ class ConcurrencyTest {
     fun twoEditsOfOnePatientNeverShareAVersion() {
         requirePostgres()
         val db = testDatabase()
-        val clinic = ClinicService(db).create("doc@c.ec", Clinic(name = "Norte"))
+        val clinic = (ClinicService(db).create("doc@c.ec", Clinic(name = "Norte")) as ClinicService.Created.New).clinic
         val base = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1))
         assertTrue(PatientService(db).create(clinic.id, base, "doc@c.ec"))
         val pool = Executors.newFixedThreadPool(2)

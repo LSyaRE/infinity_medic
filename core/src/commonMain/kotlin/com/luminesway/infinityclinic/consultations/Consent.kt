@@ -93,6 +93,8 @@ data class Consent(
     /** R-11: who added the scan and when (server clock), along with [hasAttachment]. */
     val attachedBy: String? = null,
     val attachedAt: Long? = null,
+    /** A08: identity across servers (R-03, R-12): made by the creating app, or by the server if missing; never changed once stored. */
+    val uid: String? = null,
 ) {
     /** The state in force: REVOCADO once a revocation points at it, else its own [status]. */
     val effectiveStatus: ConsentStatus get() = if (replacedById != null) ConsentStatus.REVOCADO else status
