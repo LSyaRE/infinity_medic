@@ -62,7 +62,7 @@ fun startLocalServer(
 ): Boolean = try {
     val db = connectDatabase(dbPath, key)
     embeddedServer(Netty, port = port, host = "127.0.0.1") {
-        module(db)
+        module(db, metricsToken = null) // the desktop never exposes metrics, whatever its environment says
         requireClientVersion(minClientVersion)
     }.start(wait = false)
     true
@@ -70,8 +70,14 @@ fun startLocalServer(
     false
 }
 
-fun Application.module(db: Database = connectDatabase(), operatorToken: String? = System.getenv("OPERATOR_TOKEN")) {
+/** [metricsToken]: `/metrics` exists only with it (A12, see [installMetrics]); the desktop passes null. */
+fun Application.module(
+    db: Database = connectDatabase(),
+    operatorToken: String? = System.getenv("OPERATOR_TOKEN"),
+    metricsToken: String? = System.getenv("METRICS_TOKEN"),
+) {
     val authService = AuthService(db)
+    metricsToken?.takeIf { it.isNotBlank() }?.let { installMetrics(it) }
     // Development only (IntelliJ runs with -Dio.ktor.development=true): a known account to try the app.
     // register() ignores an existing email, so restarts don't fail or reset its password.
     if (developmentMode) authService.register(DEMO_EMAIL, DEMO_PASSWORD)
