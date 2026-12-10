@@ -59,6 +59,7 @@ import com.luminesway.infinityclinic.clinics.ClinicEditor
 import com.luminesway.infinityclinic.clinics.ClinicSwitcher
 import com.luminesway.infinityclinic.clinics.ClinicsList
 import com.luminesway.infinityclinic.clinics.IncidentNotice
+import com.luminesway.infinityclinic.dashboard.DashboardScreen
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.RoleTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -195,11 +196,7 @@ fun MainScreen(
             else -> notify(getString(Res.string.patient_pdf_failed))
         }
     }
-    // R-50: on opening a clinic, its administrator hears about any ACESS permit expiring within 30 days or expired.
-    LaunchedEffect(clinic.id) {
-        val due = clinic.branches.firstOrNull { clinic.isAdmin && it.permitNeedsRenewal(today()) } ?: return@LaunchedEffect
-        notify(getString(Res.string.clinic_permit_notice, due.name, due.permitExpiresOn!!.display()))
-    }
+    // R-50: the ACESS permit warning is a persistent card on the dashboard (F10), not a snackbar.
 
     // One way to change clinic (header, list, Ctrl+1–9), always with a way back.
     // Mid-edit it closes the editor (asking first), so the header never names one clinic while another is edited.
@@ -260,7 +257,8 @@ fun MainScreen(
     // Switching to a clinic where the account is a worker: "Equipo" isn't there, so back to Inicio.
     LaunchedEffect(clinic.managesTeam) { if (destination == Destination.TEAM && !clinic.managesTeam) destination = Destination.DASHBOARD }
     // Pages without the "new patient / new clinic" action.
-    val hasPrimaryAction = destination !in setOf(Destination.SETTINGS, Destination.TEAM, Destination.PROFILE) && !editingClinic
+    // F10: the dashboard has no primary action; creating a patient lives in Pacientes and search.
+    val hasPrimaryAction = destination !in setOf(Destination.DASHBOARD, Destination.SETTINGS, Destination.TEAM, Destination.PROFILE) && !editingClinic
 
     // R-08: a catastrophic patient's name shows only for the record it was asked on, and the server logs it (R-22).
     var nameShownFor by remember(selectedPatient?.document) { mutableStateOf<String?>(null) }
@@ -534,6 +532,11 @@ fun MainScreen(
                     } else {
                         ClinicsList(clinics, activeId = clinic.id, onUse = ::switchTo, onEdit = openClinicEditor, onDelete = { clinicToDelete = it })
                     }
+                } else if (patient == null && destination == Destination.DASHBOARD) {
+                    DashboardScreen(
+                        session.token, clinic, session.email, snackbar, onSessionExpired = ::sessionExpired,
+                        onOpenAppointment = { goTo(Destination.AGENDA) }, // the agenda opens on today, the day shown
+                    )
                 } else if (patient == null && destination == Destination.AGENDA) {
                     AgendaScreen(
                         session.token, clinic, session.email, patients, snackbar, bookRequests,
