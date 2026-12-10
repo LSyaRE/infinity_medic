@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.luminesway.infinityclinic"
-version = "1.0.0"
+version = providers.gradleProperty("clinic.version").get()
 application {
     mainClass = "com.luminesway.infinityclinic.ApplicationKt"
 }
