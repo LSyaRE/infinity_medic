@@ -12,6 +12,7 @@ import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
+import io.ktor.http.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
 import kotlin.test.*
@@ -107,6 +108,34 @@ class PatientListTest {
         assertNull(torres.allergies)
         assertTrue(torres.catastrophic)
         assertEquals(1, t.log().entries.count { it.action == AccessAction.SYNC_PULL && it.email == "recepcion@clinica.com" })
+    }
+
+    /** An administrator's clinic with these patients, created in this order. Returns its client and the clinic id. */
+    private suspend fun ApplicationTestBuilder.clinicWithPatients(vararg documents: String): Pair<HttpClient, Long> {
+        val doc = signUp("doc@clinica.com")
+        val clinic = doc.postJson("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
+        for (d in documents) doc.postJson(
+            "/clinics/${clinic.id}/patients",
+            PatientSummary(firstSurname = "Torres", firstName = "Luis", document = d, birthDate = LocalDate(1990, 1, 1), sex = Sex.MALE, branchId = clinic.branches.single().id),
+        )
+        return doc to clinic.id
+    }
+
+    /** A05: optional paging; without `limit` the list is whole, as the app pages and searches it itself. */
+    @Test
+    fun limitAndOffsetPageTheList() = testApplication {
+        application { module(testDatabase()) }
+        val (doc, clinicId) = clinicWithPatients("1700000001", "1700000002", "1700000003")
+        suspend fun documents(query: String) = doc.get("/clinics/$clinicId/patients$query").body<List<PatientSummary>>().map { it.document }
+        assertEquals(listOf("1700000003", "1700000002"), documents("?limit=2")) // newest first, as today
+        assertEquals(listOf("1700000001"), documents("?offset=2&limit=2"))
+        assertEquals(listOf("1700000003"), documents("?full=1&limit=1"))
+        assertEquals(3, documents("").size) // no limit: all, as the app expects
+        for (bad in listOf("?limit=0", "?limit=1001", "?limit=x", "?offset=-1&limit=2", "?offset=x")) {
+            assertEquals(HttpStatusCode.BadRequest, doc.get("/clinics/$clinicId/patients$bad").status, bad)
+        }
+        // Each page is a list call of its own (R-22); a refused one isn't.
+        assertEquals(3, doc.get("/clinics/$clinicId/access-log").body<AccessLog>().entries.count { it.action == AccessAction.LIST })
     }
 
     @Test

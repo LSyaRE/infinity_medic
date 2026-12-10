@@ -89,15 +89,19 @@ class PatientService(private val db: Database) {
     /**
      * Live patients of [clinicIds], newest first like the app's table; with [branchId], only that branch's. Logs, in the
      * same transaction and under [clinicId], who listed (R-22): one LIST per call, or for sync's [full] list at most one
-     * SYNC_PULL with an empty document per account, clinic and day ([logSyncPull]).
-     * ponytail: returns every patient; add paging/search params past a few thousand.
+     * SYNC_PULL with an empty document per account, clinic and day ([logSyncPull]). With [limit], only that page from
+     * [offset] (A05); without it, every patient.
      */
-    fun list(clinicIds: List<Long>, by: String, clinicId: Long, full: Boolean, branchId: Long? = null): List<PatientSummary> = transaction(db) {
+    fun list(
+        clinicIds: List<Long>, by: String, clinicId: Long, full: Boolean, branchId: Long? = null, offset: Long = 0, limit: Int? = null,
+    ): List<PatientSummary> = transaction(db) {
         if (full) logSyncPull(by, clinicId, "") else logAccess(by, clinicId, "", AccessAction.LIST)
-        patientRows.selectAll().where {
+        val query = patientRows.selectAll().where {
             val live = (Patients.clinicId inList clinicIds) and Patients.deletedAt.isNull()
             if (branchId == null) live else live and (Patients.branchId eq branchId)
-        }.orderBy(Patients.createdAt, SortOrder.DESC).map(::toPatient)
+        }.orderBy(Patients.createdAt to SortOrder.DESC, Patients.document to SortOrder.DESC) // document: stable pages on ties
+        if (limit != null) query.limit(limit).offset(offset)
+        query.map(::toPatient)
     }
 
     /**
@@ -421,6 +425,19 @@ internal val Clinic.seesClinical: Boolean get() = myStaffType.seesClinical
 
 private fun Clinic.shown(p: PatientSummary): PatientSummary = if (seesClinical) p else p.withoutClinical()
 
+/** The most patients one page of the list may ask for (A05). */
+const val MAX_PAGE = 1000
+
+/**
+ * A05: the list's optional `offset` (default 0) and `limit` (none: the whole list). Null, for a 400, if `limit` isn't
+ * in 1..[MAX_PAGE] or `offset` isn't a number from 0.
+ */
+internal fun parsePage(query: Parameters): Pair<Long, Int?>? {
+    val offset = query["offset"]?.let { it.toLongOrNull()?.takeIf { o -> o >= 0 } ?: return null } ?: 0
+    val limit = query["limit"]?.let { it.toIntOrNull()?.takeIf { l -> l in 1..MAX_PAGE } ?: return null }
+    return offset to limit
+}
+
 /**
  * The sent patient, cleaned; null after answering 403 if [clinic]'s caller may not write the clinical fields it carries.
  * R-08: [PatientSummary.catastrophic] comes back to them in every patient, so it isn't refused but dropped: on
@@ -451,13 +468,17 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
         // LIST line (R-22); opening a record is a READ. `?full=1` is sync's: whole records, clinical only for those who
         // see it, and at most one SYNC_PULL a day. The administrator gets the clinic and its sharing pool, like the list;
         // anyone else only its own branch, which is all its sync uses. Never 403: that would cut a member's sync.
+        // A05: optional `offset`/`limit` pages either; each page is a call of its own for the log.
+        // ponytail: the app still loads the whole list; page it in the app with server-side search when a clinic passes ~5k patients (A09)
         get {
             val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val (offset, limit) = parsePage(call.request.queryParameters) ?: return@get call.respond(HttpStatusCode.BadRequest)
             val patients = when {
-                call.request.queryParameters["full"] != "1" -> service.list(visible, call.owner, clinic.id, full = false).map { clinic.shown(it).listed() }
-                clinic.isAdmin -> service.list(visible, call.owner, clinic.id, full = true).map(clinic::shown)
+                call.request.queryParameters["full"] != "1" ->
+                    service.list(visible, call.owner, clinic.id, full = false, offset = offset, limit = limit).map { clinic.shown(it).listed() }
+                clinic.isAdmin -> service.list(visible, call.owner, clinic.id, full = true, offset = offset, limit = limit).map(clinic::shown)
                 clinic.myBranchId == null -> emptyList()
-                else -> service.list(listOf(clinic.id), call.owner, clinic.id, full = true, branchId = clinic.myBranchId).map(clinic::shown)
+                else -> service.list(listOf(clinic.id), call.owner, clinic.id, full = true, clinic.myBranchId, offset, limit).map(clinic::shown)
             }
             call.respond(patients)
         }
