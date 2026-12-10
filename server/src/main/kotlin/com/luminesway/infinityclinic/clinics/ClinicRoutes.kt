@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.Members
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.auth.MFA_REQUIRED
 import org.jetbrains.exposed.v1.core.JoinType
 import io.ktor.http.*
 import kotlinx.datetime.LocalDate
@@ -29,7 +30,14 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.HexFormat
 
-class ClinicService(private val db: Database) {
+/** R-24, D4: the clinic requires a second factor the account hasn't enabled; StatusPages answers 403 [MFA_REQUIRED]. */
+class MfaRequiredException : RuntimeException(MFA_REQUIRED, null, false, false)
+
+/**
+ * The clinics of the accounts. With [requireMfa] (the central server, F4), [get] refuses a clinic that requires a
+ * second factor of the caller ([requiresMfa], D4) while it has none: every `/clinics/{id}/…` call resolves through it.
+ */
+class ClinicService(private val db: Database, private val requireMfa: Boolean = false) {
 
     /**
      * The clinics the account works in, each with its [Clinic.role]: its own first, oldest first (so the first one
@@ -48,11 +56,17 @@ class ClinicService(private val db: Database) {
                     role = Role.valueOf(it[Members.role]), myBranchId = it[Members.branchId], myStaffType = StaffType.valueOf(it[Members.staffType]),
                 )
             }
-        withBranches(own + joined)
+        val needsMfa = requireMfa && Users.selectAll().where { (Users.email eq user) and Users.mfaSecret.isNull() }.any()
+        withBranches(own + joined).map { if (needsMfa && it.requiresMfa) it.copy(mfaSetupRequired = true) else it }
     }
 
-    /** The clinic as the account sees it (with its role), or null if it can't: missing, deleted, or not its own or joined. */
-    fun get(user: String, id: Long): Clinic? = transaction(db) { list(user).firstOrNull { it.id == id } }
+    /**
+     * The clinic as the account sees it (with its role), or null if it can't: missing, deleted, or not its own or joined.
+     * Throws [MfaRequiredException] if it requires a second factor the account hasn't enabled (R-24, D4).
+     */
+    fun get(user: String, id: Long): Clinic? = transaction(db) {
+        list(user).firstOrNull { it.id == id }?.also { if (it.mfaSetupRequired) throw MfaRequiredException() }
+    }
 
     /** Every clinic [owner] owns, deleted ones too, with its branches: what the account purge exports (R-33, C06). */
     internal fun allOwnedBy(owner: String): List<Clinic> = transaction(db) {

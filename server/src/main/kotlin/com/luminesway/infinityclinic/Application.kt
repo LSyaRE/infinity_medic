@@ -6,6 +6,7 @@ import com.luminesway.infinityclinic.auth.authRoutes
 import com.luminesway.infinityclinic.auth.installBearer
 import com.luminesway.infinityclinic.auth.LoginThrottle
 import com.luminesway.infinityclinic.auth.MfaService
+import com.luminesway.infinityclinic.auth.mfaResetRoute
 import com.luminesway.infinityclinic.auth.mfaRoutes
 import com.luminesway.infinityclinic.consultations.ConsultationService
 import com.luminesway.infinityclinic.patients.HistoryPdfService
@@ -68,7 +69,8 @@ fun main(args: Array<String>) {
         exitProcess(2)
     }
     embeddedServer(Netty, port = serverPort(env["PORT"]), host = serverHost(env["HOST"])) {
-        module(db, origins = origins, trustProxy = trustProxy(env["TRUST_PROXY"]))
+        // F4, R-24, D4: on unless CLINIC_REQUIRE_MFA is exactly "false" (see the plan's rollout order: clients first).
+        module(db, origins = origins, trustProxy = trustProxy(env["TRUST_PROXY"]), requireMfa = env["CLINIC_REQUIRE_MFA"] != "false")
         requireClientVersion()
     }.start(wait = true)
 }
@@ -97,7 +99,9 @@ fun startLocalServer(
 ): Boolean = try {
     val db = connectDatabase(dbPath, key, beforeMigrating = beforeMigrating)
     embeddedServer(Netty, port = port, host = "127.0.0.1") {
-        module(db, metricsToken = null, localIdentity = identity) // the desktop never exposes metrics, whatever its environment says
+        // The desktop never exposes metrics, whatever its environment says, and never asks for a second factor: its
+        // database is already locked by the system's key (R-23, F4 D4).
+        module(db, metricsToken = null, localIdentity = identity, requireMfa = false)
         requireClientVersion(minClientVersion)
     }.start(wait = false)
     true
@@ -111,6 +115,8 @@ fun startLocalServer(
  * [origins]: the web origins CORS allows (F2 T2, R-23, see [webOrigins]); null allows any (tests, the desktop's local
  * server, development). Read from the environment only in [main], so callers here never need it set.
  * [trustProxy]: the client IP comes from X-Forwarded-For (F2 T3), only behind Caddy or a tunnel; the desktop never.
+ * [requireMfa]: the health chain and administrators need a second factor to open a clinic (F4, R-24, D4); only the
+ * central server ([main]), so it is off by default.
  */
 fun Application.module(
     db: Database = connectDatabase(),
@@ -119,6 +125,7 @@ fun Application.module(
     localIdentity: String? = null,
     origins: List<String>? = null,
     trustProxy: Boolean = false,
+    requireMfa: Boolean = false,
 ) {
     val authService = AuthService(db)
     val mfa = MfaService(db, authService)
@@ -148,7 +155,7 @@ fun Application.module(
         allowHeader(CLIENT_VERSION_HEADER)
     }
     install(Authentication) { installBearer(authService) }
-    val clinics = ClinicService(db) // the one instance (A11): clinicScope resolves every clinic call through it
+    val clinics = ClinicService(db, requireMfa) // the one instance (A11): clinicScope resolves every clinic call through it
     routing {
         get("/") {
             call.respondText(sayHello("Ktor"))
@@ -165,6 +172,7 @@ fun Application.module(
         mfaRoutes(mfa, throttle) // F4, R-24
         val incidents = IncidentService(db)
         incidentRoutes(incidents, operatorToken) // operator only, no account: outside authenticate
+        mfaResetRoute(mfa, operatorToken) // F4: same operator token
         val exports = ExportService(db)
         authenticate(AUTH_BEARER) {
             clinicRoutes(clinics)

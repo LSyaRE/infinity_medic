@@ -1,6 +1,8 @@
 package com.luminesway.infinityclinic.auth
 
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.incidents.OPERATOR_TOKEN_HEADER
+import java.security.MessageDigest
 import io.ktor.http.*
 import io.ktor.server.auth.*
 import io.ktor.server.plugins.*
@@ -209,6 +211,21 @@ class MfaService(private val db: Database, private val auth: AuthService, privat
             it[AuthEvents.email] = email
             it[AuthEvents.event] = event.name
         }
+    }
+}
+
+/**
+ * `POST /admin/mfa-reset` (body [UserResponse] with the e-mail): the operator, with [operatorToken] in
+ * [OPERATOR_TOKEN_HEADER], removes the second factor of someone who lost phone and codes, and ends their sessions.
+ * 404 without a configured token or for an unknown account. Outside `authenticate`, like `/admin/incidents`.
+ */
+fun Route.mfaResetRoute(mfa: MfaService, operatorToken: String?) {
+    post("/admin/mfa-reset") {
+        val expected = operatorToken?.takeIf { it.isNotBlank() } ?: return@post call.respond(HttpStatusCode.NotFound)
+        val sent = call.request.headers[OPERATOR_TOKEN_HEADER].orEmpty()
+        if (!MessageDigest.isEqual(sent.toByteArray(), expected.toByteArray())) return@post call.respond(HttpStatusCode.Unauthorized)
+        val email = normalizeEmail(call.receive<UserResponse>().email)
+        call.respond(if (mfa.reset(email)) HttpStatusCode.NoContent else HttpStatusCode.NotFound)
     }
 }
 

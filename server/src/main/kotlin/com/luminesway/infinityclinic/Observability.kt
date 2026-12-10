@@ -6,6 +6,8 @@ import io.ktor.server.engine.*
 import io.ktor.server.metrics.micrometer.*
 import io.ktor.server.routing.*
 import com.luminesway.infinityclinic.audit.verifyAccessLog
+import com.luminesway.infinityclinic.auth.MFA_REQUIRED
+import com.luminesway.infinityclinic.clinics.MfaRequiredException
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Metrics
 import io.micrometer.core.instrument.MultiGauge
@@ -73,6 +75,8 @@ fun Application.installObservability() {
     install(RequestBodyLimit) { bodyLimit { MAX_REQUEST_BYTES } }
     install(StatusPages) {
         exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest) }
+        // F4, R-24, D4: thrown by ClinicService.get, also from clinicScope's AuthenticationChecked hook.
+        exception<MfaRequiredException> { call, _ -> call.respond(HttpStatusCode.Forbidden, MFA_REQUIRED) }
         exception<Throwable> { call, cause ->
             // Ktor's own HTTP exceptions (404, 413, 415, 504) keep the status they had without StatusPages.
             val known = defaultExceptionStatusCode(cause)

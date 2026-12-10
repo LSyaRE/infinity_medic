@@ -44,6 +44,26 @@ paciente lleva datos clínicos).
    envía un aviso nuevo (los avisos no se editan).
 6. **Cerrar.** Informe interno: causa, alcance, medidas tomadas y qué se cambia para que no se repita.
 
+## Reiniciar el segundo factor de una cuenta (F4, R-24)
+
+Para quien perdió el móvil **y** sus códigos de recuperación. No es una vulneración, pero el reinicio abre la cuenta
+con solo la contraseña, así que:
+
+1. **Verificar la identidad fuera del sistema** antes de nada: llamada al número que la clínica tiene registrado
+   para esa persona y confirmación del administrador de su clínica (por correo). Nunca por un correo o mensaje
+   que llegue sin más: es el camino típico de quien roba cuentas.
+2. Reiniciar:
+
+   ```sh
+   curl -X POST https://<servidor>/admin/mfa-reset \
+     -H "X-Operator-Token: $OPERATOR_TOKEN" -H "Content-Type: application/json" \
+     -d '{"email":"persona@clinica.com"}'
+   ```
+
+   `204`: hecho; se cierran todas sus sesiones y queda anotado (`auth_events`, `MFA_RESET`). `404`: no existe esa
+   cuenta.
+3. Pedirle que vuelva a activarlo al entrar: si su clínica lo exige, la app no le deja seguir sin él.
+
 ## Qué lleva el aviso
 
 - **Qué pasó** (breve, sin tecnicismos) y **cuándo** se detectó.

@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.auth.MFA_REQUIRED
+
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
@@ -83,5 +85,21 @@ class AuthorizationMatrixTest {
         }
         // Control: the health chain does get through, so the test can't pass by refusing everything.
         assertEquals(HttpStatusCode.OK, doctor.send(HttpMethod.Get, "/clinics/${clinic.id}/patients/$document/consultations").status)
+    }
+
+    /** F4, R-24, D4: on the central server, every `/clinics/{id}/…` route refuses an administrator without MFA. */
+    @Test
+    fun everyClinicRouteAsksForTheSecondFactor() = testApplication {
+        lateinit var root: RoutingNode
+        application { module(testDatabase(), requireMfa = true); root = plugin(RoutingRoot) }
+        val admin = signUp("admin@clinica.com")
+        val clinic = admin.send(HttpMethod.Post, "/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1", province = Province.PICHINCHA)))).body<Clinic>()
+        val routes = root.endpoints().filter { it.second.startsWith("/clinics/{id}") && it.second != "/clinics/{id}/restore" } // a deleted clinic doesn't resolve
+        assertTrue(routes.size >= 30, "route walk found only $routes")
+        for ((method, path) in routes) {
+            val answer = admin.send(method, path.replace("{id}", "${clinic.id}").replace(Regex("\\{[^}]+}"), "1"))
+            assertEquals(HttpStatusCode.Forbidden, answer.status, "${method.value} $path")
+            assertEquals(MFA_REQUIRED, answer.bodyAsText().trim('"'), "${method.value} $path")
+        }
     }
 }
