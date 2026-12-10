@@ -5,6 +5,7 @@ import com.luminesway.infinityclinic.auth.Profession
 import com.luminesway.infinityclinic.clinics.owner
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.plugins.BadRequestException
+import com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER
 import com.luminesway.infinityclinic.patients.professionLabel
 import com.luminesway.infinityclinic.pdf.PdfWriter
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -12,6 +13,13 @@ import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.selectAll
+
+/**
+ * R-22 (A02): whether a desktop sync asked for this clinical listing ([SYNC_PULL_HEADER]), so the read is logged as a
+ * daily SYNC_PULL. Open to anyone who already sees the records: it skips no check, only how the read is logged, and
+ * the line keeps the caller's e-mail.
+ */
+internal val ApplicationCall.syncPull: Boolean get() = request.headers[SYNC_PULL_HEADER] == "1"
 
 /**
  * S05, R-11: the original creation time a desktop sync declares in [SYNC_CREATED_AT_HEADER] for a record its account

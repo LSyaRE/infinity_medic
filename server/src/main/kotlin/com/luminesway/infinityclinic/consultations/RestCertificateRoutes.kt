@@ -8,6 +8,8 @@ import com.luminesway.infinityclinic.RestCertificates
 import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.audit.logRead
+import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicService
@@ -62,10 +64,13 @@ class RestCertificateService(private val db: Database) {
         data object AlreadyReplaced : Outcome
     }
 
-    /** Every certificate of a live patient among [clinicIds], annulled ones included, oldest first. Logs a READ (R-22). */
-    fun list(clinicIds: List<Long>, document: String, by: String): List<RestCertificate>? = transaction(db) {
+    /**
+     * Every certificate of a live patient among [clinicIds], annulled ones included, oldest first. Logs a READ (R-22).
+     * With [syncPull] (the desktop sync, [com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER]) it logs [logSyncPull] instead (A02).
+     */
+    fun list(clinicIds: List<Long>, document: String, by: String, syncPull: Boolean = false): List<RestCertificate>? = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
-        logAccess(by, clinicId, document, AccessAction.READ)
+        logRead(by, clinicId, document, syncPull)
         certificatesOf(clinicId, document)
     }
 
@@ -263,7 +268,7 @@ fun Route.restCertificateRoutes(service: RestCertificateService, clinics: Clinic
             get {
                 val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
                 if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                call.respond(service.list(visible, call.parameters["document"].orEmpty(), call.owner) ?: return@get call.respond(HttpStatusCode.NotFound))
+                call.respond(service.list(visible, call.parameters["document"].orEmpty(), call.owner, call.syncPull) ?: return@get call.respond(HttpStatusCode.NotFound))
             }
             post {
                 val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)

@@ -8,6 +8,8 @@ import com.luminesway.infinityclinic.Prescriptions
 import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.audit.logRead
+import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.owner
@@ -60,10 +62,13 @@ class PrescriptionService(private val db: Database) {
         data object NotAllowed : Outcome
     }
 
-    /** Every prescription of a live patient among [clinicIds], voided ones included. Logs a READ (R-22). Null: no patient. */
-    fun list(clinicIds: List<Long>, document: String, by: String): List<Prescription>? = transaction(db) {
+    /**
+     * Every prescription of a live patient among [clinicIds], voided ones included. Logs a READ (R-22). Null: no patient.
+     * With [syncPull] (the desktop sync, [com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER]) it logs [logSyncPull] instead (A02).
+     */
+    fun list(clinicIds: List<Long>, document: String, by: String, syncPull: Boolean = false): List<Prescription>? = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
-        logAccess(by, clinicId, document, AccessAction.READ)
+        logRead(by, clinicId, document, syncPull)
         toPrescriptions(rowsOf(clinicId, document))
     }
 
@@ -226,7 +231,7 @@ fun Route.prescriptionRoutes(service: PrescriptionService, clinics: ClinicServic
             get {
                 val clinic = clinicOf(call) ?: return@get call.respond(HttpStatusCode.NotFound)
                 if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                val list = service.list(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), call.owner)
+                val list = service.list(clinics.visibleIds(clinic), call.parameters["document"].orEmpty(), call.owner, call.syncPull)
                     ?: return@get call.respond(HttpStatusCode.NotFound)
                 call.respond(list)
             }

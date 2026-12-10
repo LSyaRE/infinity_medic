@@ -6,6 +6,8 @@ import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.audit.logRead
+import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.owner
 import com.luminesway.infinityclinic.patients.seesClinical
@@ -44,13 +46,14 @@ class ConsultationService(private val db: Database) {
     /**
      * Every consultation of a live patient among [clinicIds], corrected ones included, in the order the patient was
      * seen ([Consultation.attendedAt], R-26). Logs a READ by [by] (R-22). Null if there is no such patient.
+     * With [syncPull] (the desktop sync, [com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER]) it logs [logSyncPull] instead (A02).
      */
-    fun list(clinicIds: List<Long>, document: String, by: String): List<Consultation>? = transaction(db) {
+    fun list(clinicIds: List<Long>, document: String, by: String, syncPull: Boolean = false): List<Consultation>? = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
         val rows = Consultations.selectAll()
             .where { (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
             .orderBy(Consultations.attendedAt to SortOrder.ASC, Consultations.id to SortOrder.ASC).toList()
-        logAccess(by, clinicId, document, AccessAction.READ)
+        logRead(by, clinicId, document, syncPull)
         toConsultations(rows)
     }
 
@@ -176,7 +179,7 @@ fun Route.consultationRoutes(service: ConsultationService, scope: (ApplicationCa
             val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
             if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
             val document = call.parameters["document"].orEmpty()
-            call.respond(service.list(visible, document, call.owner) ?: return@get call.respond(HttpStatusCode.NotFound))
+            call.respond(service.list(visible, document, call.owner, call.syncPull) ?: return@get call.respond(HttpStatusCode.NotFound))
         }
         post {
             val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
