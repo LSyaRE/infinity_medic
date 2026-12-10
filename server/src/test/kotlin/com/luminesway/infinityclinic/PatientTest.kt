@@ -28,7 +28,6 @@ import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
-import java.sql.DriverManager
 import kotlin.io.encoding.Base64
 import com.luminesway.infinityclinic.auth.Profile
 import kotlin.test.*
@@ -607,75 +606,8 @@ class PatientTest {
     }
 
     @Test
-    fun patientsFromBeforeBranchesKeepTheirDataAndGetNoBranch() {
-        val file = kotlin.io.path.createTempFile("clinic-test", ".db").toFile().apply { deleteOnExit() }
-        DriverManager.getConnection("jdbc:sqlite:${file.path}").use {
-            it.createStatement().executeUpdate(
-                "CREATE TABLE patients (clinic_id BIGINT, document TEXT, name VARCHAR(200) NOT NULL, birth_date TEXT, sex TEXT, " +
-                    "phone TEXT, email TEXT, address TEXT, emergency_name TEXT, emergency_relation TEXT, emergency_phone TEXT, " +
-                    "blood_type TEXT, allergies TEXT, conditions TEXT, medications TEXT, created_at BIGINT, PRIMARY KEY (clinic_id, document))",
-            )
-            it.createStatement().executeUpdate("INSERT INTO patients (clinic_id, document, name, birth_date, created_at) VALUES (1, '1', 'Antiguo Pérez', '1990-01-01', 1)")
-            it.createStatement().executeUpdate(
-                "INSERT INTO patients (clinic_id, document, name, birth_date, blood_type, allergies, conditions, medications, created_at) " +
-                    "VALUES (1, '1710034065', 'Otra Vez', '1990-01-01', 'A+', 'Polen', 'Asma', 'Salbutamol', 0)",
-            )
-        }
-        connectDatabase(file.path)
-        // R-14: the clinical columns moved to patient_clinical, nothing lost, and are gone from patients.
-        DriverManager.getConnection("jdbc:sqlite:${file.path}").use {
-            val rs = it.createStatement().executeQuery("SELECT document, blood_type, allergies, conditions, medications, version FROM patient_clinical")
-            assertTrue(rs.next())
-            assertEquals(listOf("1710034065", "A+", "Polen", "Asma", "Salbutamol", "1"), (1..6).map(rs::getString))
-            assertFalse(rs.next()) // the patient without clinical data gets no row
-            val cols = it.createStatement().executeQuery("PRAGMA table_info(patients)").let { c -> buildList { while (c.next()) add(c.getString("name")) } }
-            assertTrue(listOf("blood_type", "allergies", "conditions", "medications").none { c -> c in cols })
-        }
-        // R-01: the old name goes whole into the first name, flagged for review; it is never split by guessing.
-        val (old, cedula) = PatientService(connectDatabase(file.path)).list(listOf(1L)) // a second start changes nothing
-        // R-02: a valid cédula becomes CEDULA; anything else is left without a type, to be completed.
-        assertEquals(null to DocumentType.CEDULA, old.documentType to cedula.documentType)
-        assertEquals("Polen" to "A+", cedula.allergies to cedula.bloodType) // the join brings it back
-        assertNull(old.allergies)
-        assertEquals("" to "Antiguo Pérez", old.firstSurname to old.firstName)
-        assertTrue(old.nameNeedsReview)
-        assertNull(old.branchId)
-    }
-
-    @Test
-    fun clinicsAndBranchesFromBeforeContactDataGetTheNewColumns() {
-        val file = kotlin.io.path.createTempFile("clinic-test", ".db").toFile().apply { deleteOnExit() }
-        DriverManager.getConnection("jdbc:sqlite:${file.path}").use {
-            it.createStatement().executeUpdate("CREATE TABLE clinics (id INTEGER PRIMARY KEY, owner_email TEXT, name TEXT, logo TEXT, share_patients BOOLEAN, created_at BIGINT)")
-            it.createStatement().executeUpdate("CREATE TABLE branches (id INTEGER PRIMARY KEY, clinic_id BIGINT, name TEXT, created_at BIGINT)")
-            it.createStatement().executeUpdate("INSERT INTO clinics VALUES (1, 'doc@clinica.com', 'Norte', NULL, 0, 1)")
-            it.createStatement().executeUpdate("INSERT INTO branches VALUES (1, 1, 'Centro', 1)")
-        }
-        connectDatabase(file.path)
-        DriverManager.getConnection("jdbc:sqlite:${file.path}").use {
-            val rs = it.createStatement().executeQuery("SELECT b.name, b.address, b.city, c.tax_id FROM branches b JOIN clinics c ON c.id = b.clinic_id")
-            assertTrue(rs.next())
-            assertEquals("Centro" to "", rs.getString(1) to rs.getString(2))
-            assertNull(rs.getObject(3))
-            assertNull(rs.getObject(4))
-        }
-    }
-
-    @Test
-    fun dataSurvivesRestartAndOldPatientsAreKeptAside() {
-        val file = kotlin.io.path.createTempFile("clinic-test", ".db").toFile().apply { deleteOnExit() }
-        // A database from before clinics: patients keyed by document only.
-        DriverManager.getConnection("jdbc:sqlite:${file.path}").use {
-            it.createStatement().executeUpdate("CREATE TABLE patients (document TEXT PRIMARY KEY, name TEXT)")
-            it.createStatement().executeUpdate("INSERT INTO patients VALUES ('1', 'Antiguo')")
-        }
-        val db = connectDatabase(file.path)
-        DriverManager.getConnection("jdbc:sqlite:${file.path}").use {
-            val rs = it.createStatement().executeQuery("SELECT name FROM patients_before_clinics")
-            assertTrue(rs.next())
-            assertEquals("Antiguo", rs.getString(1))
-        }
-
+    fun dataSurvivesRestart() {
+        val db = testDatabase()
         var clinicId = 0L
         testApplication {
             application { module(db) }

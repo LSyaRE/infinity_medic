@@ -33,11 +33,23 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.days
 
+/**
+ * The central server. A07: on PostgreSQL from CLINIC_DB_URL (see [centralDb]); only in development (gradlew
+ * :server:run) without it, on the SQLite file of [connectDatabase]. A wrong setting stops it with exit code 2.
+ */
 fun main() {
+    val development = System.getProperty("io.ktor.development") == "true"
+    val db = try {
+        centralDb(System.getenv(), development)?.let { connectPostgres(centralDataSource(it)) } ?: connectDatabase()
+    } catch (e: ConfigError) {
+        System.err.println(e.message)
+        exitProcess(2)
+    }
     embeddedServer(Netty, port = serverPort(System.getenv("PORT")), host = "0.0.0.0") {
-        module()
+        module(db)
         requireClientVersion()
     }.start(wait = true)
 }
@@ -53,14 +65,16 @@ internal fun serverPort(env: String?): Int = env?.trim()?.toIntOrNull() ?: SERVE
  * [dbPath], encrypted with [key] if given (R-23, see [connectDatabase]). Returns false if the port is already taken,
  * e.g. by another open window or `gradlew :server:run`. The database opens first, so a wrong key fails here, loudly.
  * Apps older than [minClientVersion] get 426 (A06, R-12; tests raise it to play an outdated desktop).
+ * [beforeMigrating] runs before a schema migration (A07, R-23: the desktop backs up there, see [connectDatabase]).
  */
 fun startLocalServer(
     dbPath: String,
     port: Int = SERVER_PORT,
     key: String? = null,
     minClientVersion: String = MIN_CLIENT_VERSION,
+    beforeMigrating: () -> Unit = {},
 ): Boolean = try {
-    val db = connectDatabase(dbPath, key)
+    val db = connectDatabase(dbPath, key, beforeMigrating = beforeMigrating)
     embeddedServer(Netty, port = port, host = "127.0.0.1") {
         module(db)
         requireClientVersion(minClientVersion)

@@ -4,9 +4,12 @@ import com.luminesway.infinityclinic.consultations.IssuerColumns
 import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.ExportService
-import com.luminesway.infinityclinic.patients.DocumentType
 import org.jetbrains.exposed.v1.core.DatabaseConfig
 import org.jetbrains.exposed.v1.core.inList
+import org.flywaydb.core.Flyway
+import org.sqlite.SQLiteConfig
+import org.sqlite.SQLiteDataSource
+import javax.sql.DataSource
 import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -19,7 +22,6 @@ import org.jetbrains.exposed.v1.jdbc.update
 import kotlin.time.Duration.Companion.days
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
-import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.sqlite.mc.SQLiteMCChacha20Config
 import java.io.File
@@ -410,6 +412,16 @@ object ServerMeta : Table("server_meta") {
     override val primaryKey = PrimaryKey(key)
 }
 
+/**
+ * Every table, parents before children. A07: each must match the Flyway migrations of both dialects (see SchemaTest);
+ * a new table or column is a `V<n>__*.sql` in `db/migration/sqlite/` and in `db/migration/postgres/`.
+ */
+internal val ALL_TABLES: Array<Table> = arrayOf(
+    Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
+    IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
+    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta,
+)
+
 private const val EPOCH = "epoch"
 
 /**
@@ -425,113 +437,54 @@ fun renewEpoch(db: Database) {
     transaction(db) { ServerMeta.update({ ServerMeta.key eq EPOCH }) { it[value] = UUID.randomUUID().toString() } }
 }
 
+/** Flyway folder of the SQLite migrations: the desktop, tests and `gradlew :server:run` (A07). */
+const val SQLITE_MIGRATIONS = "classpath:db/migration/sqlite"
+
 /**
- * Opens (or creates) the SQLite file and its tables. Path comes from CLINIC_DB, default ./clinic.db.
- * ponytail: tables are created if missing, no migrations. Add a migration tool before changing a column.
+ * Opens (or creates) the SQLite file: the desktop, tests and `gradlew :server:run`; the central server uses
+ * [connectPostgres]. Path comes from CLINIC_DB, default ./clinic.db.
+ *
+ * A07: the schema is Flyway's ([migrations], comma-separated locations; tests add their own). A new database gets V1;
+ * an existing one only the migrations it lacks, after [beforeMigrating] (R-23: the desktop takes a verified backup
+ * there). It runs outside any transaction and only when the file already has a schema, as a new one has nothing to
+ * protect; if it throws, nothing is migrated and the database doesn't open. A failed migration is rolled back whole.
+ * Migrations add tables, columns with defaults and indexes; they never UPDATE or DELETE clinical rows (R-12).
  *
  * R-23 (encryption at rest): with [key] (64 hex chars, 256 bits) the file is encrypted with ChaCha20 and can't be read
  * without it; a plain file found at [path] is encrypted once first (see [encryptPlainDatabase]). Without [key] the file
- * stays plain: the central server relies on its host's disk encryption, and tests need none.
+ * stays plain: tests need none.
  */
-fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", key: String? = null): Database {
+fun connectDatabase(
+    path: String = System.getenv("CLINIC_DB") ?: "clinic.db",
+    key: String? = null,
+    migrations: String = SQLITE_MIGRATIONS,
+    beforeMigrating: () -> Unit = {},
+): Database {
     val url = "jdbc:sqlite:$path"
     val props = key?.let { cipherProperties(it).also { p -> encryptPlainDatabase(path, it, p) } } ?: Properties()
+    migrate(SQLiteDataSource(SQLiteConfig(props)).apply { this.url = url }, migrations, beforeMigrating)
     val db = Database.connect(
         { DriverManager.getConnection(url, props) },
         // SQLite only supports serializable/read-uncommitted; Exposed's default would fail.
         databaseConfig = DatabaseConfig { defaultIsolationLevel = Connection.TRANSACTION_SERIALIZABLE },
     )
-    transaction(db) {
-        fun columnsOf(table: String) = mutableListOf<String>().also { cols ->
-            exec("PRAGMA table_info($table)") { rs -> while (rs.next()) cols += rs.getString("name") }
-        }
-        // Adds what a database from an older version lacks; existing rows get the default.
-        fun addMissing(table: String, vararg columns: Pair<String, String>) {
-            val existing = columnsOf(table)
-            if (existing.isEmpty()) return // created below with every column
-            for ((name, ddl) in columns) if (name !in existing) exec("ALTER TABLE $table ADD COLUMN $name $ddl")
-        }
-        // Patients created before clinics existed have no clinic: keep them aside instead of deleting them.
-        val patientColumns = columnsOf("patients")
-        if (patientColumns.isNotEmpty() && "clinic_id" !in patientColumns) exec("ALTER TABLE patients RENAME TO patients_before_clinics")
-        SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
-        SchemaUtils.create(RestCertificates, Prescriptions)
-        SchemaUtils.create(Consents, ConsentAttachments)
-        SchemaUtils.create(ErasureRequests, ClinicExports, ServerMeta)
-        if (ServerMeta.selectAll().where { ServerMeta.key eq EPOCH }.empty()) {
-            ServerMeta.insert { it[ServerMeta.key] = EPOCH; it[ServerMeta.value] = UUID.randomUUID().toString() }
-        }
-        val hadDocumentType = "document_type" in columnsOf("patients")
-        // Patients from before branches keep an unknown (null) branch.
-        addMissing(
-            "patients",
-            "branch_id" to "BIGINT NULL REFERENCES branches(id)", "deleted_at" to "BIGINT NULL", "version" to "INT NOT NULL DEFAULT 1",
-            "first_surname" to "VARCHAR(200) NOT NULL DEFAULT ''", "second_surname" to "VARCHAR(200) NULL",
-            "first_name" to "VARCHAR(200) NOT NULL DEFAULT ''", "middle_name" to "VARCHAR(200) NULL",
-            "name_needs_review" to "BOOLEAN NOT NULL DEFAULT 0", "document_type" to "VARCHAR(16) NULL",
-            "legally_incapable" to "BOOLEAN NOT NULL DEFAULT 0", "representative_name" to "VARCHAR(200) NULL",
-            "representative_document" to "VARCHAR(32) NULL", "representative_relation" to "VARCHAR(80) NULL",
-            "representative_phone" to "VARCHAR(40) NULL", "contact_erased_at" to "BIGINT NULL",
-        )
-        // R-02: a document from before types existed is a cédula if it passes the check; otherwise it stays null, to complete.
-        if (!hadDocumentType) {
-            val cedulas = Patients.selectAll().map { it[Patients.document] }.filter(::isValidCedula).distinct()
-            if (cedulas.isNotEmpty()) Patients.update({ Patients.document inList cedulas }) { it[documentType] = DocumentType.CEDULA.name }
-        }
-        // R-01: the old single name goes whole into first_name, flagged for review. Never guess where to split it.
-        if ("name" in columnsOf("patients")) {
-            exec("UPDATE patients SET first_name = COALESCE(name, ''), name_needs_review = 1")
-            exec("ALTER TABLE patients DROP COLUMN name")
-        }
-        // R-14: clinical data moves out of patients into patient_clinical, in this same transaction; then the columns go.
-        val clinical = listOf("blood_type", "allergies", "conditions", "medications")
-        if (clinical.all { it in columnsOf("patients") }) {
-            val cols = clinical.joinToString()
-            exec(
-                "INSERT OR IGNORE INTO patient_clinical (clinic_id, document, $cols, version) SELECT clinic_id, document, $cols, 1 " +
-                    "FROM patients WHERE " + clinical.joinToString(" OR ") { "$it IS NOT NULL" },
-            )
-            for (column in clinical) exec("ALTER TABLE patients DROP COLUMN $column")
-        }
-        addMissing("members", "deleted_at" to "BIGINT NULL")
-        addMissing("access_log", "member" to "VARCHAR(320) NULL")
-        addMissing("access_log", "member_change" to "TEXT NULL")
-        // SchemaUtils.create adds no index to a table that already exists (A02).
-        exec("CREATE INDEX IF NOT EXISTS access_log_clinic_document_at ON access_log (clinic_id, document, at)")
-        addMissing("members", "staff_type" to "VARCHAR(16) NOT NULL DEFAULT 'RECEPCION'")
-        addMissing("clinics", "owner_staff_type" to "VARCHAR(16) NOT NULL DEFAULT 'MEDICINA'")
-        addMissing(
-            "users",
-            "name" to "VARCHAR(80) NULL", "phone" to "VARCHAR(80) NULL", "title" to "VARCHAR(80) NULL",
-            "license" to "VARCHAR(80) NULL", "photo" to "TEXT NULL",
-        )
-        addMissing(
-            "clinics",
-            "tax_id" to "VARCHAR(80) NULL", "phone" to "VARCHAR(80) NULL", "email" to "VARCHAR(320) NULL", "deleted_at" to "BIGINT NULL",
-            "former_owner_email" to "VARCHAR(320) NULL", "exported_at" to "BIGINT NULL",
-        )
-        addMissing("users", "deleted_at" to "BIGINT NULL")
-        addMissing("users", "cedula" to "VARCHAR(10) NULL", "profession" to "VARCHAR(16) NULL", "specialty" to "VARCHAR(80) NULL")
-        addMissing("branches", "address" to "VARCHAR(200) NOT NULL DEFAULT ''", "city" to "VARCHAR(80) NULL", "phone" to "VARCHAR(80) NULL")
-        val issuerColumns = arrayOf(
-            "issuer_name" to "VARCHAR(80) NULL", "issuer_profession" to "VARCHAR(16) NULL", "issuer_specialty" to "VARCHAR(80) NULL",
-            "issuer_cedula" to "VARCHAR(10) NULL", "issuer_acess_registration" to "VARCHAR(80) NULL", "issuer_phone" to "VARCHAR(80) NULL",
-        )
-        addMissing("prescriptions", *issuerColumns)
-        addMissing("rest_certificates", *issuerColumns)
-        addMissing("patient_clinical", "catastrophic" to "BOOLEAN NOT NULL DEFAULT 0")
-        addMissing("patient_clinical_versions", "catastrophic" to "BOOLEAN NOT NULL DEFAULT 0")
-        addMissing("branches", "typology" to "VARCHAR(32) NULL", "rues_code" to "VARCHAR(80) NULL", "permit_expires_on" to "VARCHAR(10) NULL")
-        addMissing("branches", "province" to "VARCHAR(40) NULL")
-        for (t in listOf("consultations", "rest_certificates", "prescriptions", "consents", "consent_attachments")) addMissing(t, "received_at" to "BIGINT NULL")
-        // R-11 (C26): past visits saved before were day-only, stored at a day's start: on the hour (Ecuador zones are whole
-        // hours), unlike the server's clock. Those get the flag, so they don't print 00:00.
-        if ("attended_day_only" !in columnsOf("consultations")) {
-            addMissing("consultations", "attended_day_only" to "BOOLEAN NOT NULL DEFAULT 0")
-            exec("UPDATE consultations SET attended_day_only = 1 WHERE attended_at <> created_at AND attended_at % 3600000 = 0")
-        }
-    }
+    ensureEpoch(db)
     return db
+}
+
+/** Runs the pending Flyway [migrations] on [dataSource]; [beforeMigrating] first if the database already had a schema. */
+internal fun migrate(dataSource: DataSource, migrations: String, beforeMigrating: () -> Unit = {}) {
+    val flyway = Flyway.configure().dataSource(dataSource).locations(*migrations.split(',').toTypedArray()).load()
+    val info = flyway.info()
+    if (info.pending().isNotEmpty() && info.applied().isNotEmpty()) beforeMigrating()
+    flyway.migrate()
+}
+
+/** Gives a new database its [databaseEpoch] (A09). Random, so it can't come from a migration shared by every database. */
+internal fun ensureEpoch(db: Database) = transaction(db) {
+    if (ServerMeta.selectAll().where { ServerMeta.key eq EPOCH }.empty()) {
+        ServerMeta.insert { it[ServerMeta.key] = EPOCH; it[ServerMeta.value] = UUID.randomUUID().toString() }
+    }
 }
 
 /** R-23: whether [file] holds data but not SQLite's plain header, i.e. it is encrypted. False if missing or empty. */

@@ -33,7 +33,8 @@ fun main() {
         JOptionPane.showMessageDialog(null, body, title, JOptionPane.WARNING_MESSAGE)
     }
     desktopBackups = backups
-    startLocalServer(db.path, key = key) // false: something already serves the port, the app uses it
+    // false: something already serves the port, the app uses it. A07, R-23: a schema migration waits for a verified backup.
+    startLocalServer(db.path, key = key, beforeMigrating = { backups.backUp().error?.let { error("Backup before migrating failed: $it") } })
     runApp()
 }
 
