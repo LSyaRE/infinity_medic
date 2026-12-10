@@ -350,8 +350,7 @@ class SyncEngine(
      * R-30, R-22): a later return to that branch merges without a base, asking instead of trusting an old one.
      */
     private suspend fun syncPatients(lid: Long, rid: Long, onlyBranch: Long? = null, progress: (Int) -> Unit): Int {
-        val all = local.patientsOf(lid)
-        val mine = all.filter { onlyBranch == null || it.branchId == onlyBranch }.toMutableList()
+        val mine = local.patientsOf(lid).filter { onlyBranch == null || it.branchId == onlyBranch }.toMutableList()
         val theirs = remote.patientsOf(rid).associateBy { it.document }
         val uploaded = mine.size
         mine.forEachIndexed { i, p ->
@@ -400,13 +399,16 @@ class SyncEngine(
             }
         }
         val prefix = SyncTarget(SyncKind.PATIENT, lid).key
-        for (k in base.keys.filter { it.startsWith(prefix) }) {
+        val gone = base.keys.filter { k -> k.startsWith(prefix) && mine.none { it.document == k.removePrefix(prefix) } }
+        // A member's full list is only its branch (F1 T5), so the clinic-wide list view tells a patient moved out of the
+        // branch from a deleted one. Asked only when something left, so a pass without changes leaves no LIST line.
+        val alive = if (onlyBranch == null || gone.isEmpty()) emptySet()
+        else local.patients.list(localToken, lid).ok(false).filter { it.clinicId == lid }.mapTo(HashSet()) { it.document }
+        for (k in gone) {
             val document = k.removePrefix(prefix)
-            if (mine.none { it.document == document }) {
-                // Still alive here but out of this member's branch (it was moved, R-21): forgotten, not deleted there (C36, R-30).
-                if (all.none { it.document == document } && document in theirs) remote.patients.delete(remoteToken, rid, document).ok(true)
-                base -= k
-            }
+            // Still alive here but out of this member's branch (it was moved, R-21): forgotten, not deleted there (C36, R-30).
+            if (document !in alive && document in theirs) remote.patients.delete(remoteToken, rid, document).ok(true)
+            base -= k
         }
         val there = remote.patientsOf(rid).map { it.document }.toSet()
         for (p in mine) if (p.document in there) syncClinical(lid, rid, p.document)
@@ -583,7 +585,10 @@ class SyncEngine(
     private suspend fun Side.profile(): Profile = auth.profile(token).ok(remote)
     private suspend fun Side.ownClinics(): List<Clinic> = clinics.list(token).ok(remote).filter { it.isAdmin }
     private suspend fun Side.clinic(id: Long): Clinic? = ownClinics().firstOrNull { it.id == id }
-    /** Its own patients only: a sharing clinic's list also has the other clinics' ones. */
+    /**
+     * Its own patients only: a sharing clinic's list also has the other clinics' ones. The full list (F1 T5), since
+     * merging needs names and clinical data the list view hides; for a member, the server answers only its branch's.
+     */
     private suspend fun Side.patientsOf(clinicId: Long): List<PatientSummary> =
-        patients.list(token, clinicId).ok(remote).filter { it.clinicId == clinicId }
+        patients.list(token, clinicId, full = true).ok(remote).filter { it.clinicId == clinicId }
 }

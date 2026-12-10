@@ -10,6 +10,7 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.owner
@@ -86,12 +87,17 @@ internal fun reapplyErasures(db: Database, requests: List<ResultRow>) = transact
 class PatientService(private val db: Database) {
 
     /**
-     * Patients of these clinics, newest first, like the app's table.
+     * Live patients of [clinicIds], newest first like the app's table; with [branchId], only that branch's. Logs, in the
+     * same transaction and under [clinicId], who listed (R-22): one LIST per call, or for sync's [full] list at most one
+     * SYNC_PULL with an empty document per account, clinic and day ([logSyncPull]).
      * ponytail: returns every patient; add paging/search params past a few thousand.
      */
-    fun list(clinicIds: List<Long>): List<PatientSummary> = transaction(db) {
-        patientRows.selectAll().where { (Patients.clinicId inList clinicIds) and Patients.deletedAt.isNull() }
-            .orderBy(Patients.createdAt, SortOrder.DESC).map(::toPatient)
+    fun list(clinicIds: List<Long>, by: String, clinicId: Long, full: Boolean, branchId: Long? = null): List<PatientSummary> = transaction(db) {
+        if (full) logSyncPull(by, clinicId, "") else logAccess(by, clinicId, "", AccessAction.LIST)
+        patientRows.selectAll().where {
+            val live = (Patients.clinicId inList clinicIds) and Patients.deletedAt.isNull()
+            if (branchId == null) live else live and (Patients.branchId eq branchId)
+        }.orderBy(Patients.createdAt, SortOrder.DESC).map(::toPatient)
     }
 
     /**
@@ -441,10 +447,19 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
         call.respond(service.accessLog(clinic.id))
     }
     route("/patients") {
-        // The list is not a read of anyone's record; opening one is, and is logged (R-22).
+        // F1 T5: the list is a list view, without clinical data or catastrophic names (R-08, R-21), and each call leaves a
+        // LIST line (R-22); opening a record is a READ. `?full=1` is sync's: whole records, clinical only for those who
+        // see it, and at most one SYNC_PULL a day. The administrator gets the clinic and its sharing pool, like the list;
+        // anyone else only its own branch, which is all its sync uses. Never 403: that would cut a member's sync.
         get {
             val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-            call.respond(service.list(visible).map(clinic::shown))
+            val patients = when {
+                call.request.queryParameters["full"] != "1" -> service.list(visible, call.owner, clinic.id, full = false).map { clinic.shown(it).listed() }
+                clinic.isAdmin -> service.list(visible, call.owner, clinic.id, full = true).map(clinic::shown)
+                clinic.myBranchId == null -> emptyList()
+                else -> service.list(listOf(clinic.id), call.owner, clinic.id, full = true, branchId = clinic.myBranchId).map(clinic::shown)
+            }
+            call.respond(patients)
         }
         get("/{document}") {
             val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)

@@ -39,7 +39,7 @@ class AccessLogTest {
         val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
         val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
         doc.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
-        doc.get("/clinics/${clinic.id}/patients") // the list is not a read of a record
+        doc.get("/clinics/${clinic.id}/patients") // the list is logged too, as a LIST of no one's record (F1 T5)
 
         val opened = doc.get("/clinics/${clinic.id}/patients/1700000001")
         assertEquals(HttpStatusCode.OK, opened.status)
@@ -51,10 +51,11 @@ class AccessLogTest {
         val log = doc.get("/clinics/${clinic.id}/access-log").body<AccessLog>()
         assertTrue(log.intact)
         assertEquals(
-            listOf(AccessAction.RESTORE, AccessAction.DELETE, AccessAction.READ, AccessAction.CREATE),
+            listOf(AccessAction.RESTORE, AccessAction.DELETE, AccessAction.READ, AccessAction.LIST, AccessAction.CREATE),
             log.entries.map { it.action },
         )
-        assertTrue(log.entries.all { it.email == "doc@clinica.com" && it.document == "1700000001" && it.clinicId == clinic.id })
+        assertTrue(log.entries.all { it.email == "doc@clinica.com" && it.clinicId == clinic.id })
+        assertTrue(log.entries.all { it.document == if (it.action == AccessAction.LIST) "" else "1700000001" })
         // Another account isn't the clinic's administrator.
         assertEquals(HttpStatusCode.NotFound, signUp("otro@clinica.com").get("/clinics/${clinic.id}/access-log").status)
 

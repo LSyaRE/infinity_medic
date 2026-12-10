@@ -118,6 +118,26 @@ class SyncTest {
         assertEquals(listOf("1700000001"), PatientApi(server = { there }).list(remoteToken, rClinic.id).value().map { it.document })
     }
 
+    /** F1 T5 (R-08): the list view hides a catastrophic patient's names; sync's full list keeps them on both sides. */
+    @Test
+    fun syncKeepsCatastrophicNames() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)
+        val patients = PatientApi(server = { here })
+        patients.create(token, clinic.id, ana).value()
+        patients.update(token, clinic.id, ana.copy(catastrophic = true)).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        val state = SyncEngine(there, token, remoteToken, SyncState(), localUrl = { here }).apply { run() }.state
+        SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() } // a second pass changes nothing
+
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+        assertEquals("Torres", PatientApi(server = { there }).get(remoteToken, rClinic.id, "1700000001").value().firstSurname)
+        assertEquals("Torres", patients.get(token, clinic.id, "1700000001").value().firstSurname)
+    }
+
     private fun <T> ApiResult<T>.value(): T = (this as ApiResult.Ok).value
 
     @Test
@@ -168,7 +188,7 @@ class SyncTest {
         state = engine.state
         assertTrue(state.conflicts.isEmpty())
         for ((api, t, id) in listOf(Triple(patients, token, clinic.id), Triple(rPatients, remoteToken, rClinic.id))) {
-            val p = api.list(t, id).value().single()
+            val p = api.list(t, id, full = true).value().single()
             assertEquals("Torres Ana María", p.fullName)
             assertEquals("Penicilina", p.allergies)
             assertEquals("0991234567", p.phone)
@@ -252,11 +272,11 @@ class SyncTest {
 
         val rClinics = ClinicApi(server = { there })
         val rNorte = rClinics.list(ownerRemote).value().single()
-        val rPatients = PatientApi(server = { there }).list(ownerRemote, rNorte.id).value().associateBy { it.document }
+        val rPatients = PatientApi(server = { there }).list(ownerRemote, rNorte.id, full = true).value().associateBy { it.document }
         assertEquals(rNorte.branches.single { it.name == "Matriz" }.id, rPatients.getValue("1700000002").branchId)
         assertEquals("0991234567", rPatients.getValue("1700000001").phone)
         assertEquals("Penicilina", rPatients.getValue("1700000001").allergies) // not lost on the server
-        assertEquals("Penicilina", patients.list(owner, norte.id).value().single { it.document == "1700000001" }.allergies) // nor here
+        assertEquals("Penicilina", patients.list(owner, norte.id, full = true).value().single { it.document == "1700000001" }.allergies) // nor here
         assertEquals(1, rClinics.list(ownerRemote).value().size) // the worker created no clinic
     }
 

@@ -56,7 +56,8 @@ class PatientTest {
         }
         suspend fun clinics() = send(HttpMethod.Get, "/clinics").body<List<Clinic>>()
         suspend fun newClinic(c: Clinic) = send(HttpMethod.Post, "/clinics", c)
-        suspend fun patients(clinic: Long) = send(HttpMethod.Get, "/clinics/$clinic/patients")
+        /** The list; [full] for sync's whole records (F1 T5), the list view has no clinical data. */
+        suspend fun patients(clinic: Long, full: Boolean = false) = send(HttpMethod.Get, "/clinics/$clinic/patients" + if (full) "?full=1" else "")
         suspend fun newPatient(clinic: Long, p: PatientSummary) = send(HttpMethod.Post, "/clinics/$clinic/patients", p)
     }
 
@@ -85,7 +86,7 @@ class PatientTest {
         val now = edited.body<PatientSummary>()
         assertEquals("Torres Ana María", now.fullName)
         assertEquals("1700000001", now.document) // the path decides, the body can't move it
-        assertEquals("Penicilina, látex", doc.patients(norte.id).body<List<PatientSummary>>().single().allergies)
+        assertEquals("Penicilina, látex", doc.patients(norte.id, full = true).body<List<PatientSummary>>().single().allergies)
         // R-12: version 1 is kept whole, with who replaced it (R-11).
         val kept = transaction(db) { PatientVersions.selectAll().single() }
         assertEquals(1, kept[PatientVersions.version])
@@ -334,7 +335,10 @@ class PatientTest {
         // Only the health chain sets the mark: reception's is dropped, on creation and on edits.
         val created = reception.newPatient(clinic.id, PatientSummary("Pérez", "Luis", "1700000002", LocalDate(1990, 1, 1), sex = Sex.MALE, catastrophic = true))
         assertFalse(created.body<PatientSummary>().catastrophic)
-        assertTrue(reception.send(HttpMethod.Put, path, listed.copy(catastrophic = false)).body<PatientSummary>().catastrophic)
+        // The list row has no names (F1 T5): edits start from the record, as the app does.
+        assertEquals("", listed.firstSurname)
+        val opened = reception.send(HttpMethod.Get, path).body<PatientSummary>()
+        assertTrue(reception.send(HttpMethod.Put, path, opened.copy(catastrophic = false)).body<PatientSummary>().catastrophic)
 
         // «Show name» is logged as REVEAL_NAME, by whom (R-22).
         assertEquals("Torres Ana", reception.send(HttpMethod.Post, "$path/reveal-name").body<PatientSummary>().fullName)
@@ -422,7 +426,7 @@ class PatientTest {
         assertEquals(1L, transaction(db) { Patients.selectAll().where { Patients.document eq stored.document }.count() }) // still stored
         assertEquals(HttpStatusCode.Conflict, admin.newPatient(norte.id, ana.copy(branchId = centro.id)).status) // its document stays taken
         assertEquals(stored, worker.send(HttpMethod.Post, "$path/restore").body<PatientSummary>())
-        assertEquals(listOf(stored), admin.patients(norte.id).body<List<PatientSummary>>())
+        assertEquals(listOf(stored), admin.patients(norte.id, full = true).body<List<PatientSummary>>())
 
         // Removing someone from the team is logical too, and adding them again revives them (with the new role).
         assertEquals(HttpStatusCode.OK, admin.send(HttpMethod.Delete, "/clinics/${norte.id}/members/ana@clinica.com").status)
@@ -632,7 +636,7 @@ class PatientTest {
             assertTrue(listOf("blood_type", "allergies", "conditions", "medications").none { c -> c in cols })
         }
         // R-01: the old name goes whole into the first name, flagged for review; it is never split by guessing.
-        val (old, cedula) = PatientService(connectDatabase(file.path)).list(listOf(1L)) // a second start changes nothing
+        val (old, cedula) = PatientService(connectDatabase(file.path)).list(listOf(1L), "test@clinica.com", 1L, full = true) // a second start changes nothing
         // R-02: a valid cédula becomes CEDULA; anything else is left without a type, to be completed.
         assertEquals(null to DocumentType.CEDULA, old.documentType to cedula.documentType)
         assertEquals("Polen" to "A+", cedula.allergies to cedula.bloodType) // the join brings it back
@@ -692,7 +696,7 @@ class PatientTest {
             }.body<AuthResponse>().token
             val api = Api(client, token)
             assertEquals("Norte", api.clinics().single().name)
-            val list = api.patients(clinicId).body<List<PatientSummary>>()
+            val list = api.patients(clinicId, full = true).body<List<PatientSummary>>()
             assertEquals("Penicilina", list.single().allergies)
         }
     }

@@ -16,6 +16,8 @@ import kotlinx.serialization.Serializable
 enum class AccessAction {
     READ, CREATE, UPDATE, DELETE, RESTORE, EXPORT, PRINT, REVEAL_NAME, ERASE_CONTACT, MEMBER_ADD, MEMBER_UPDATE, MEMBER_REMOVE,
     LOG_BROKEN, SYNC_PULL,
+    /** F1 T5 (R-22): opened the patient list; [AccessEntry.document] is empty. One line per call. */
+    LIST,
 }
 
 /**
@@ -26,7 +28,8 @@ enum class AccessAction {
 val AccessAction.changesData: Boolean get() = when (this) {
     AccessAction.CREATE, AccessAction.UPDATE, AccessAction.DELETE, AccessAction.RESTORE, AccessAction.ERASE_CONTACT,
     AccessAction.MEMBER_ADD, AccessAction.MEMBER_UPDATE, AccessAction.MEMBER_REMOVE, AccessAction.LOG_BROKEN -> true
-    AccessAction.READ, AccessAction.EXPORT, AccessAction.PRINT, AccessAction.REVEAL_NAME, AccessAction.SYNC_PULL -> false
+    AccessAction.READ, AccessAction.EXPORT, AccessAction.PRINT, AccessAction.REVEAL_NAME, AccessAction.SYNC_PULL,
+    AccessAction.LIST -> false
 }
 
 /**

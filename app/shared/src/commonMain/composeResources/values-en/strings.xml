@@ -307,6 +307,7 @@
     <string name="access_action_member_remove">Removed from the team</string>
     <string name="access_action_log_broken">The log was altered before the restore; copy kept</string>
     <string name="access_action_sync_pull">Synced</string>
+    <string name="access_action_list">Viewed the patient list</string>
     <string name="action_more">More options</string>
     <string name="patient_export">Export patient data</string>
     <string name="patient_delete">Delete patient</string>
@@ -315,6 +316,7 @@
     <string name="patient_pdf_failed">Couldn’t download the history. Try again.</string>
     <string name="patient_show_name">Show name</string>
     <string name="patient_show_name_failed">Couldn’t show the name. Try again.</string>
+    <string name="patient_open_failed">Couldn’t open the patient’s record. Check the connection and try again.</string>
     <string name="patient_catastrophic">Catastrophic or rare disease: the ID is shown instead of the name</string>
     <string name="patient_mark_catastrophic">Mark catastrophic or rare disease</string>
     <string name="patient_unmark_catastrophic">Remove catastrophic disease mark</string>
