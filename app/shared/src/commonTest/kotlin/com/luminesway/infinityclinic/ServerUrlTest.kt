@@ -15,6 +15,13 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ServerUrlTest {
+    /** F2 T6: a release built with -Pclinic.serverUrl goes to that server; a dev build to the platform's local one. */
+    @Test
+    fun builtUrlWinsOverPlatformFallback() {
+        assertEquals("https://api.clinica.ec", defaultServerUrl("https://api.clinica.ec", "http://localhost:9090"))
+        assertEquals("http://localhost:9090", defaultServerUrl("", "http://localhost:9090"))
+    }
+
     @Test
     fun normalizesAndRejects() {
         assertEquals("https://clinica.ec", normalizeServerUrl("  https://clinica.ec/ "))

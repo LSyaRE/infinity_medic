@@ -14,7 +14,7 @@ interface Platform {
     val name: String
 
     /** Default base URL of the Ktor server; Settings › Server can point elsewhere ([currentServerUrl]). */
-    val serverUrl: String get() = "http://localhost:$SERVER_PORT"
+    val serverUrl: String get() = defaultServerUrl(BUILD_SERVER_URL, "http://localhost:$SERVER_PORT")
 
     /** Whether [serverUrl] is a server running inside the app, with its data on this computer (desktop). */
     val hasLocalServer: Boolean get() = false
@@ -34,6 +34,13 @@ interface Platform {
     /** Browsers keep Ctrl+N (new window) and Ctrl+1–9 (tabs) for themselves, so on the web the app's own shortcuts use Alt. */
     val appKeyIsAlt: Boolean get() = false
 }
+
+/**
+ * F2 T6: the server a build goes to by default: [built] (BUILD_SERVER_URL, from `-Pclinic.serverUrl=https://…` on
+ * release builds) or, in development builds without it, the platform's [fallback]. Not for the desktop, whose
+ * server is always its own local one.
+ */
+internal fun defaultServerUrl(built: String, fallback: String): String = built.ifEmpty { fallback }
 
 private val platform by lazy { getPlatform() }
 

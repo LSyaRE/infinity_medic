@@ -30,6 +30,24 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "com.luminesway.infinityclinic"
             packageVersion = providers.gradleProperty("clinic.version").get()
+            // F2 T6: icons from brand/build_logo.py; installers of a new version replace the old one in place.
+            val icons = rootProject.layout.projectDirectory.dir("brand/out")
+            windows {
+                // Fixed forever: a new MSI with the same id upgrades the installed app instead of installing beside it.
+                upgradeUuid = "7a9fcf0b-7ae6-434e-94a1-6bcfbbb735bd"
+                iconFile.set(icons.file("icon.ico"))
+                // Signing with signtool: docs/operacion/despliegue.md.
+            }
+            macOS {
+                iconFile.set(icons.file("icon.icns"))
+                signing {
+                    sign.set(providers.environmentVariable("MAC_SIGN_IDENTITY").isPresent)
+                    identity.set(providers.environmentVariable("MAC_SIGN_IDENTITY"))
+                }
+            }
+            linux {
+                iconFile.set(icons.file("icon.png"))
+            }
         }
     }
 }
