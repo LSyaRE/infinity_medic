@@ -16,6 +16,9 @@ import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.patients.CONTACT_FIELDS
 import com.luminesway.infinityclinic.consultations.Consent
 import com.luminesway.infinityclinic.consultations.ConsentApi
+import com.luminesway.infinityclinic.consultations.ExamOrder
+import com.luminesway.infinityclinic.consultations.ExamOrderApi
+import com.luminesway.infinityclinic.consultations.ExamResult
 import com.luminesway.infinityclinic.consultations.Consultation
 import com.luminesway.infinityclinic.consultations.ConsultationApi
 import com.luminesway.infinityclinic.consultations.Prescription
@@ -207,6 +210,7 @@ class SyncEngine(
         val prescriptions = PrescriptionApi(server = url)
         val certificates = RestCertificateApi(server = url)
         val consents = ConsentApi(server = url)
+        val exams = ExamOrderApi(server = url)
     }
 
     /** [progress] gets (done, total) records as the upload goes. */
@@ -466,7 +470,8 @@ class SyncEngine(
     }
 
     /**
-     * R-12: one patient's consultations, prescriptions, rest certificates and consents with their scans. They are never
+     * R-12: one patient's consultations, prescriptions, rest certificates, consents and exam orders (F9, R-10) with
+     * their scans. They are never
      * edited, so nothing merges: what one side lacks is created there, a correction after its original with
      * [Consultation.replacesId] (and the consultation a document hangs from) in that side's ids. A record is the same
      * on both sides when its uid matches (A08), whatever either clock says, so a second sync, or one cut short, never
@@ -489,6 +494,18 @@ class SyncEngine(
             l.hasAttachment && !r.hasAttachment && l.attachedBy == email -> copyScan(local, lid, here, l, remote, rid, there, r.id)
             r.hasAttachment && !l.hasAttachment && r.attachedBy == email -> copyScan(remote, rid, there, r, local, lid, here, l.id)
         }
+        // F9: exam orders and their result, the same way.
+        val exams = syncInserts(EXAM_ORDERS, lid, rid, docs, consultations) ?: return
+        for ((l, r) in exams) when {
+            l.resultAt != null && r.resultAt == null && l.resultBy == email -> copyResult(local, lid, here, l, remote, rid, there, r.id)
+            r.resultAt != null && l.resultAt == null && r.resultBy == email -> copyResult(remote, rid, there, r, local, lid, here, l.id)
+        }
+    }
+
+    /** The result of [order] on [from] added to order [toId] on [to], with the time the account added it (R-11). */
+    private suspend fun copyResult(from: Side, fromClinic: Long, fromDocument: String, order: ExamOrder, to: Side, toClinic: Long, toDocument: String, toId: Long) {
+        val bytes = from.exams.result(from.token, fromClinic, fromDocument, order.id, syncPull = true).ok(from.remote)
+        to.exams.attach(to.token, toClinic, toDocument, toId, ExamResult(Base64.encode(bytes), uploadedBy = email), order.resultAt).createdOrNull(to.remote)
     }
 
     /** The scan of [consent] on [from] added to consent [toId] on [to], with the time the account added it (R-11). */
@@ -659,6 +676,10 @@ class SyncEngine(
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
         val CONSENTS = Inserts<Consent>(
             { s, c, d -> s.consents.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.consents.create(s.token, c, d, r, at) },
+            { it.id }, { it.uid }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
+        ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
+        val EXAM_ORDERS = Inserts<ExamOrder>(
+            { s, c, d -> s.exams.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.exams.create(s.token, c, d, r, at) },
             { it.id }, { it.uid }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
     }
