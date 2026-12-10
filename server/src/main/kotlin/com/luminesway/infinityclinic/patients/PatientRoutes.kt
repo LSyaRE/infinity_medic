@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.patients
 
+import com.luminesway.infinityclinic.clinics.clinic
+import com.luminesway.infinityclinic.clinics.visibleClinics
 import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.ErasureRequests
 import com.luminesway.infinityclinic.PatientClinical
@@ -436,7 +438,8 @@ internal fun storedVersion(data: String): PatientSummary {
 
 /**
  * R-21: the one gate for clinical data. Patient routes answer through [shown] and receive through [receivePatient],
- * so staff outside the health chain ([StaffType.seesClinical] false) neither get nor write clinical fields. Consultation routes check it too.
+ * so staff outside the health chain ([StaffType.seesClinical] false) neither get nor write clinical fields. Clinical
+ * routes sit inside [clinical], which checks it once (A11).
  */
 internal val Clinic.seesClinical: Boolean get() = myStaffType.seesClinical
 
@@ -471,14 +474,14 @@ private suspend fun ApplicationCall.receivePatient(clinic: Clinic): PatientSumma
 }
 
 /**
- * Mounted under /clinics/{id}, inside the authenticated routes. [scope] resolves the call to its clinic and the
- * clinic ids whose patients it may see (itself, or every sharing clinic of the account); null answers 404.
+ * Mounted inside [clinicScope]: [clinic] is the caller's clinic and [visibleClinics] the clinics whose patients it may
+ * see (itself, or every sharing clinic of the account).
  */
-fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pair<Clinic, List<Long>>?) {
+fun Route.patientRoutes(service: PatientService) {
     // R-22: only the administrator reads who opened what. F6: in pages, `?before=<id>&limit=<1..500>` (200 by default,
     // a limit out of range goes to the edge); a value that isn't a number is a 400.
     get("/access-log") {
-        val (clinic, _) = scope(call)?.takeIf { it.first.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
         val q = call.request.queryParameters
         val before = q["before"]?.let { it.toLongOrNull() ?: return@get call.respond(HttpStatusCode.BadRequest) }
         val limit = q["limit"]?.let { it.toIntOrNull() ?: return@get call.respond(HttpStatusCode.BadRequest) } ?: ACCESS_LOG_PAGE
@@ -487,11 +490,11 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
     // R-22 (A04): the desktop sync reads its own log oldest first (reading it logs nothing) and uploads it to the
     // central server; administrator only, like the log itself.
     get("/access-log/lines") {
-        val (clinic, _) = scope(call)?.takeIf { it.first.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
         call.respond(service.accessLines(clinic.id, call.request.queryParameters["after"]))
     }
     post("/access-log/import") {
-        val (clinic, _) = scope(call)?.takeIf { it.first.isAdmin } ?: return@post call.respond(HttpStatusCode.NotFound)
+        val clinic = call.clinic.takeIf { it.isAdmin } ?: return@post call.respond(HttpStatusCode.NotFound)
         val sent = call.receive<AccessLogImport>()
         if (runCatching { java.util.UUID.fromString(sent.nodeId) }.isFailure || sent.lines.size > ACCESS_LOG_BATCH)
             return@post call.respond(HttpStatusCode.BadRequest)
@@ -505,7 +508,8 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
         // A05: optional `offset`/`limit` pages either; each page is a call of its own for the log.
         // ponytail: the app still loads the whole list; page it in the app with server-side search when a clinic passes ~5k patients (A09)
         get {
-            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val (offset, limit) = parsePage(call.request.queryParameters) ?: return@get call.respond(HttpStatusCode.BadRequest)
             val patients = when {
                 call.request.queryParameters["full"] != "1" ->
@@ -517,12 +521,14 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             call.respond(patients)
         }
         get("/{document}") {
-            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val document = call.parameters["document"].orEmpty()
             call.respond(clinic.shown(service.get(visible, document, call.owner) ?: return@get call.respond(HttpStatusCode.NotFound)))
         }
         post {
-            val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val branchIds = clinic.branches.mapTo(HashSet()) { it.id }
             // Without branches there is none to record, whatever the app sent.
             val sent = call.receivePatient(clinic) ?: return@post
@@ -548,7 +554,7 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
         }
         // Any role may edit (it works with patients): the replaced version is kept (R-12) with who replaced it (R-11).
         put("/{document}") {
-            val (clinic, _) = scope(call) ?: return@put call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             val document = call.parameters["document"].orEmpty()
             val sent = (call.receivePatient(clinic) ?: return@put).copy(document = document)
             // R-06 (C24): an update can't leave a minor or incapable patient without a representative, unless the stored
@@ -562,33 +568,35 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
         }
         // Any role may delete (it works with patients) and undo; only patients of this clinic, not shared ones.
         delete("/{document}") {
-            val (clinic, _) = scope(call) ?: return@delete call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             val document = call.parameters["document"].orEmpty()
             call.respond(clinic.shown(service.delete(clinic.id, document, call.owner) ?: return@delete call.respond(HttpStatusCode.NotFound)))
         }
         // R-08: anyone who sees the patient may see the name a list hides, but it is logged (R-22).
         post("/{document}/reveal-name") {
-            val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val revealed = service.revealName(visible, call.parameters["document"].orEmpty(), call.owner)
             call.respond(clinic.shown(revealed ?: return@post call.respond(HttpStatusCode.NotFound)))
         }
         // R-32: only the administrator, who answers for the clinic as data controller: whether the request applies
         // (LOPDP art. 18) is the clinic's call, and it can't be undone. Only patients of this clinic, not shared ones.
         post("/{document}/erase-contact") {
-            val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             if (!clinic.isAdmin) return@post call.respond(HttpStatusCode.Forbidden)
             val erased = service.eraseContact(clinic.id, call.parameters["document"].orEmpty(), call.owner)
             call.respond(clinic.shown(erased ?: return@post call.respond(HttpStatusCode.NotFound)))
         }
         // R-12: any role may see what changed and who changed it; the clinical versions only the health chain (R-21).
         get("/{document}/versions") {
-            val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
+            val visible = call.visibleClinics
             val versions = service.versions(visible, call.parameters["document"].orEmpty(), call.owner)
                 ?: return@get call.respond(HttpStatusCode.NotFound)
             call.respond(versions.filter { clinic.seesClinical || !it.clinical }.map { it.copy(data = clinic.shown(it.data)) })
         }
         post("/{document}/restore") {
-            val (clinic, _) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
+            val clinic = call.clinic
             val document = call.parameters["document"].orEmpty()
             call.respond(clinic.shown(service.restore(clinic.id, document, call.owner) ?: return@post call.respond(HttpStatusCode.NotFound)))
         }

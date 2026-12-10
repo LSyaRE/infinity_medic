@@ -16,6 +16,7 @@ import com.luminesway.infinityclinic.consultations.*
 import com.luminesway.infinityclinic.patients.PatientApi
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
+import com.luminesway.infinityclinic.sync.NodeTelemetry
 import com.luminesway.infinityclinic.sync.SyncController
 import com.luminesway.infinityclinic.sync.SyncEngine
 import com.luminesway.infinityclinic.sync.SyncError
@@ -604,5 +605,75 @@ class SyncTest {
         assertTrue(state.nodeId.isNotEmpty() && state.logCursors.containsKey(clinic.id))
         state = sync(state)
         assertEquals(1, central().entries.count { it == read.copy(clinicId = rid) }) // a second sync doesn't duplicate
+    }
+
+    /**
+     * A05 (R-12): a pass cut halfway (this computer's server stops answering) finishes on the next one, from the state
+     * saved after the failure, without duplicating patients or consultations on the server.
+     */
+    @Test
+    fun aPassCutHalfwayFinishesNextTimeWithoutDuplicates() = runBlocking {
+        suspend fun setUp(): List<String> {
+            val here = startServer()
+            val there = startServer()
+            val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+            val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+            val branch = clinic.branches.single().id
+            val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = branch)
+            PatientApi(server = { here }).create(token, clinic.id, ana).value()
+            PatientApi(server = { here }).create(token, clinic.id, ana.copy(firstName = "Luis", document = "1700000002")).value()
+            ConsultationApi(server = { here }).create(token, clinic.id, "1700000001", Consultation(reason = "Tos", branchId = branch)).value()
+            return listOf(here, there, token, connectRemote(there, "doc@clinica.com", "secreto123"))
+        }
+        // How many calls a whole pass makes to this computer's server, to cut the real one in the middle.
+        var calls = 0
+        setUp().let { (here, there, token, remoteToken) ->
+            SyncEngine(there, token, remoteToken, SyncState(), localUrl = { calls++; here }).run()
+        }
+        val cutAfter = calls / 2
+        val (here, there, token, remoteToken) = setUp()
+        calls = 0
+        val cut = SyncEngine(there, token, remoteToken, SyncState(), localUrl = { if (++calls > cutAfter) "http://127.0.0.1:1" else here })
+        assertFailsWith<SyncFailure> { cut.run() } // NETWORK (CLIENT_OUTDATED once another test set clientOutdated)
+
+        val done = SyncEngine(there, token, remoteToken, cut.state, localUrl = { here }).apply { run() }.state
+        val rid = ClinicApi(server = { there }).list(remoteToken).value().single().id
+        assertEquals(setOf("1700000001", "1700000002"), PatientApi(server = { there }).list(remoteToken, rid).value().map { it.document }.toSet())
+        assertEquals(1, ConsultationApi(server = { there }).list(remoteToken, rid, "1700000001").value().size)
+        assertEquals(done, SyncEngine(there, token, remoteToken, done, localUrl = { here }).apply { run() }.state.copy(lastSync = done.lastSync))
+    }
+
+    /** A12 (R-25, R-26): after each pass the desktop tells the central server how it is, with this computer's id. */
+    @Test
+    fun theDesktopReportsItsHealthAfterEachSync() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        val state = SyncEngine(there, token, remoteToken, SyncState(), localUrl = { here }) { lid, s ->
+            assertEquals(clinic.id, lid)
+            NodeTelemetry(s.nodeId, APP_VERSION, s.lastSync, null, s.conflicts.size, backupLastOkAt = null, localLogIntact = true)
+        }.apply { run() }.state
+        val rid = ClinicApi(server = { there }).list(remoteToken).value().single().id
+        val node = ClinicApi(server = { there }).nodes(remoteToken, rid).value().single()
+        assertEquals(state.nodeId, node.nodeId)
+        assertNotNull(node.lastSyncOkAt)
+        assertEquals(state.nodeId, SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state.nodeId) // kept
+    }
+
+    /** A12: a report the server refuses (here, a bad node id) leaves the sync as good as it was. */
+    @Test
+    fun aRefusedReportDoesntFailTheSync() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        val state = SyncEngine(there, token, remoteToken, SyncState(), localUrl = { here }) { _, s ->
+            NodeTelemetry("Torres", APP_VERSION, s.lastSync, null, 0, null, null)
+        }.apply { run() }.state
+        assertNotNull(state.lastSync)
+        assertEquals(1, ClinicApi(server = { there }).list(remoteToken).value().size)
     }
 }

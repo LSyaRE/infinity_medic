@@ -3,7 +3,8 @@ package com.luminesway.infinityclinic.audit
 import com.luminesway.infinityclinic.AccessLogHeads
 import com.luminesway.infinityclinic.AccessLogTable
 import com.luminesway.infinityclinic.Clinics
-import com.luminesway.infinityclinic.OpsChecks
+import com.luminesway.infinityclinic.ACCESS_LOG_CHECK
+import com.luminesway.infinityclinic.recordCheck
 import com.luminesway.infinityclinic.pdf.PDF_ZONE
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -26,7 +27,6 @@ import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
-import org.jetbrains.exposed.v1.jdbc.upsert
 import org.jetbrains.exposed.v1.jdbc.select
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
@@ -302,13 +302,7 @@ fun clinicsInLog(db: Database): List<Long> = transaction(db) {
 fun verifyAccessLogs(db: Database, anchor: AccessLogAnchor? = null, now: Long = System.currentTimeMillis()) {
     for (id in clinicsInLog(db)) {
         val ok = anchor?.write(db, id, now = now)?.intact ?: verifyAccessLog(db, id, anchor?.latest(id))
-        transaction(db) {
-            OpsChecks.upsert {
-                it[name] = "access_log:$id"
-                it[OpsChecks.ok] = ok
-                it[at] = now
-            }
-        }
+        recordCheck(db, "$ACCESS_LOG_CHECK$id", ok, now)
     }
 }
 

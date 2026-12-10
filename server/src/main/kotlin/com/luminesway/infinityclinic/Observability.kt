@@ -5,12 +5,20 @@ import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.metrics.micrometer.*
 import io.ktor.server.routing.*
+import com.luminesway.infinityclinic.audit.verifyAccessLog
+import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Metrics
+import io.micrometer.core.instrument.MultiGauge
+import io.micrometer.core.instrument.Tags
 import io.micrometer.core.instrument.config.MeterFilter
+import org.jetbrains.exposed.v1.core.Column
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import java.security.MessageDigest
 import io.ktor.server.plugins.*
+import io.ktor.server.plugins.bodylimit.*
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.request.*
@@ -25,6 +33,12 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 private val IDENTIFYING_PARENTS = setOf("patients", "members")
+
+/**
+ * F1, R-23: the largest request body the server reads; bigger ones get 413 before being read. Leaves room for a
+ * consent scan ([com.luminesway.infinityclinic.consultations.MAX_CONSENT_ATTACHMENT_BYTES]) in Base64 plus its JSON.
+ */
+const val MAX_REQUEST_BYTES = 8L * 1024 * 1024
 
 /**
  * R-23, R-46: patient documents and member e-mails travel in the path; the log only ever sees `*`. Segments in
@@ -56,6 +70,7 @@ internal fun Throwable.redacted(depth: Int = 0): Throwable =
  * nearest class wins over `Throwable` → 500.
  */
 fun Application.installObservability() {
+    install(RequestBodyLimit) { bodyLimit { MAX_REQUEST_BYTES } }
     install(StatusPages) {
         exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest) }
         exception<Throwable> { call, cause ->
@@ -82,10 +97,11 @@ fun Application.installObservability() {
  * calls that match no route share one `n/a` series, so neither a document nor an e-mail typed in a URL becomes a
  * label. Domain code counts with Micrometer's global `Metrics`, a no-op where this isn't installed (the desktop).
  *
- * Reserved names: `login_failures_total`; `sync_import_lines_total` and `sync_import_broken_total` (A04), without
- * labels or with `clinic` only.
+ * Reserved names: `login_failures_total`, `rate_limited_total`; `sync_import_lines_total` and
+ * `sync_import_broken_total` (A04), without labels or with `clinic` only. Domain gauges are read from [db] on each
+ * scrape ([DomainGauges]), so they hold with any number of instances.
  */
-fun Application.installMetrics(token: String) {
+fun Application.installMetrics(token: String, db: Database) {
     val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
     registry.config().meterFilter(MeterFilter.replaceTagValues("route", { metricRoute(it) }))
     install(MicrometerMetrics) {
@@ -94,14 +110,54 @@ fun Application.installMetrics(token: String) {
     }
     Metrics.addRegistry(registry)
     monitor.subscribe(ApplicationStopped) { Metrics.removeRegistry(registry) }
+    val gauges = DomainGauges(registry)
     routing {
         get("/metrics") {
             val sent = call.request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ").orEmpty()
             if (!MessageDigest.isEqual(sent.toByteArray(), token.toByteArray())) return@get call.respond(HttpStatusCode.Unauthorized)
+            withContext(Dispatchers.IO) { gauges.refresh(db) }
             call.respondText(registry.scrape(), ContentType.parse("text/plain; version=0.0.4"))
         }
     }
 }
+
+/**
+ * A12: gauges of [OpsChecks] and [NodeStatus], refreshed from the database. Labels: `clinic` (internal id), `node`
+ * (the computer's UUID) and `check` (a fixed name with a clinic id at most); never a document or a name (R-46).
+ * - `access_log_verified{clinic}`: 1 if the clinic's access log verified on the last run (R-22, R-25);
+ * - `backup_restore_test_ok`: 1 if the last restore test passed (A07);
+ * - `ops_check_age_seconds{check}`: time since each check last ran, so a check that stops running alerts too;
+ * - `node_last_sync_age_seconds{clinic,node}`, `node_backup_age_seconds{clinic,node}`: what desktops report (R-26).
+ */
+private class DomainGauges(registry: MeterRegistry) {
+    private val accessLog = MultiGauge.builder("access_log_verified").register(registry)
+    private val restoreTest = MultiGauge.builder("backup_restore_test_ok").register(registry)
+    private val checkAge = MultiGauge.builder("ops_check_age_seconds").register(registry)
+    private val nodeSync = MultiGauge.builder("node_last_sync_age_seconds").register(registry)
+    private val nodeBackup = MultiGauge.builder("node_backup_age_seconds").register(registry)
+
+    fun refresh(db: Database, now: Long = System.currentTimeMillis()) {
+        val (checks, nodes) = transaction(db) { OpsChecks.selectAll().toList() to NodeStatus.selectAll().toList() }
+        fun age(at: Long) = (now - at) / 1000.0
+        fun flag(ok: Boolean) = if (ok) 1 else 0
+        accessLog.register(checks.mapNotNull { r ->
+            r[OpsChecks.name].removePrefix(ACCESS_LOG_CHECK).takeIf { it != r[OpsChecks.name] }?.let { MultiGauge.Row.of(Tags.of("clinic", it), flag(r[OpsChecks.ok])) }
+        }, true)
+        restoreTest.register(checks.filter { it[OpsChecks.name] == RESTORE_TEST_CHECK }.map { MultiGauge.Row.of(Tags.empty(), flag(it[OpsChecks.ok])) }, true)
+        checkAge.register(checks.map { MultiGauge.Row.of(Tags.of("check", it[OpsChecks.name]), age(it[OpsChecks.at])) }, true)
+        fun nodeRows(at: Column<Long?>) = nodes.mapNotNull { r ->
+            r[at]?.let { MultiGauge.Row.of(Tags.of("clinic", r[NodeStatus.clinicId].toString(), "node", r[NodeStatus.nodeId]), age(it)) }
+        }
+        nodeSync.register(nodeRows(NodeStatus.lastSyncOkAt), true)
+        nodeBackup.register(nodeRows(NodeStatus.backupLastOkAt), true)
+    }
+}
+
+/**
+ * Prefix of the [OpsChecks] rows of the access-log verification, followed by the clinic id (A12, F6); written by
+ * [com.luminesway.infinityclinic.audit.verifyAccessLogs].
+ */
+const val ACCESS_LOG_CHECK = "access_log:"
 
 private val ROUTE_TEMPLATES = setOf("{document}", "{email}")
 

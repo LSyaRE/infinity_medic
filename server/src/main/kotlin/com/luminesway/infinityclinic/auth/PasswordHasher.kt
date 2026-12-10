@@ -32,7 +32,8 @@ object PasswordHasher {
         return MessageDigest.isEqual(expected, actual) // constant-time comparison
     }
 
-    private fun derive(password: String, salt: ByteArray, iterations: Int): ByteArray {
+    /** PBKDF2-HMAC-SHA256, 256 bits. Also derives the key that wraps the desktop's recovery block (A14). */
+    internal fun derive(password: String, salt: ByteArray, iterations: Int): ByteArray {
         val spec = PBEKeySpec(password.toCharArray(), salt, iterations, KEY_BITS)
         try {
             return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded

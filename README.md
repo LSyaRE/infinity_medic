@@ -228,8 +228,11 @@ Use the run configurations in your IDE or these commands:
       `backups/clinic-<date>_<time>.db.enc` next to it, encrypted with the same key, and tests each copy (integrity
       check and patient count on a temporary restore); a failure shows a notice. The newest 30 are kept.
       *Restore* applies on the next start and first keeps the current database as `backups/before-restore-*.db.enc`.
-      By hand, with the app closed: copy `clinic.db` aside, then copy the backup over `clinic.db`. It only opens on
-      the same computer and account, with the key from the OS store. Code: `server/.../LocalBackups.kt`.
+      By hand, with the app closed: copy `clinic.db` aside, then copy the backup over `clinic.db`. It opens with the
+      key from the OS store, and on another computer only with the recovery phrase (A14): *Create recovery phrase*
+      writes `clinic.recovery` (the key wrapped with the phrase) next to `clinic.db` and in `backups/`; *Restore from
+      another computer* re-encrypts a backup with this computer's key; without its key the app asks for the phrase on
+      start. Code: `server/.../LocalBackups.kt`, `server/.../RecoveryKey.kt`.
     - *Settings › Server* sets the **sync server**: the app keeps working on this computer and uploads the data
       there (profile, owned clinics with branches and team, patients) on *Sync now* and every 5 minutes, then brings
       down what was created there from another device. Something deleted on one side isn't brought back. The first

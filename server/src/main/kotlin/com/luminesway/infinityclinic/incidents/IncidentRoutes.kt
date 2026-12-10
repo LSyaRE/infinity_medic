@@ -1,9 +1,8 @@
 package com.luminesway.infinityclinic.incidents
 
+import com.luminesway.infinityclinic.clinics.clinic
 import com.luminesway.infinityclinic.IncidentAcks
 import com.luminesway.infinityclinic.Incidents
-import com.luminesway.infinityclinic.auth.AUTH_BEARER
-import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.owner
 import io.ktor.http.*
 import io.ktor.server.auth.*
@@ -67,7 +66,7 @@ const val OPERATOR_TOKEN_HEADER = "X-Operator-Token"
  * `GET /clinics/{id}/incidents` and `POST /clinics/{id}/incidents/{incidentId}/ack` (both answer the pending list):
  * only the clinic's administrator.
  */
-fun Route.incidentRoutes(service: IncidentService, clinics: ClinicService, operatorToken: String?) {
+fun Route.incidentRoutes(service: IncidentService, operatorToken: String?) {
     post("/admin/incidents") {
         val expected = operatorToken?.takeIf { it.isNotBlank() } ?: return@post call.respond(HttpStatusCode.NotFound)
         val sent = call.request.headers[OPERATOR_TOKEN_HEADER].orEmpty()
@@ -78,22 +77,22 @@ fun Route.incidentRoutes(service: IncidentService, clinics: ClinicService, opera
         }
         call.respond(HttpStatusCode.Created, service.create(incident))
     }
-    authenticate(AUTH_BEARER) {
-        route("/clinics/{id}/incidents") {
-            get {
-                val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
-                    ?: return@get call.respond(HttpStatusCode.NotFound)
-                if (!clinic.isAdmin) return@get call.respond(HttpStatusCode.Forbidden)
-                call.respond(service.pending(clinic.id))
-            }
-            post("/{incidentId}/ack") {
-                val clinic = call.parameters["id"]?.toLongOrNull()?.let { clinics.get(call.owner, it) }
-                    ?: return@post call.respond(HttpStatusCode.NotFound)
-                if (!clinic.isAdmin) return@post call.respond(HttpStatusCode.Forbidden)
-                val incidentId = call.parameters["incidentId"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
-                if (!service.acknowledge(incidentId, clinic.id, call.owner)) return@post call.respond(HttpStatusCode.NotFound)
-                call.respond(service.pending(clinic.id)) // what is still pending, so the app needs no second call
-            }
+}
+
+/** `…/incidents` and `…/incidents/{incidentId}/ack`, mounted inside [clinicScope]; non-admins get 403. */
+fun Route.clinicIncidentRoutes(service: IncidentService) {
+    route("/incidents") {
+        get {
+            val clinic = call.clinic
+            if (!clinic.isAdmin) return@get call.respond(HttpStatusCode.Forbidden)
+            call.respond(service.pending(clinic.id))
+        }
+        post("/{incidentId}/ack") {
+            val clinic = call.clinic
+            if (!clinic.isAdmin) return@post call.respond(HttpStatusCode.Forbidden)
+            val incidentId = call.parameters["incidentId"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
+            if (!service.acknowledge(incidentId, clinic.id, call.owner)) return@post call.respond(HttpStatusCode.NotFound)
+            call.respond(service.pending(clinic.id)) // what is still pending, so the app needs no second call
         }
     }
 }

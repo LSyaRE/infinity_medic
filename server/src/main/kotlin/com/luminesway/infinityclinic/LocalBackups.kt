@@ -1,9 +1,12 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.backup.WrongRecoveryPhrase
+import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLogAnchor
 import com.luminesway.infinityclinic.audit.carryOverAccessLog
 import com.luminesway.infinityclinic.audit.clinicsInLog
 import com.luminesway.infinityclinic.audit.deriveAccessLogKey
+import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.audit.terminatedSince
 import com.luminesway.infinityclinic.clinics.eraseClinic
@@ -36,6 +39,9 @@ internal const val BEFORE_RESTORE_DAYS = 30L
  * so dropping old ones doesn't touch R-30. The current database, kept before a restore, is `before-restore-*.db.enc`
  * and is dropped after [BEFORE_RESTORE_DAYS] (R-32: it may hold contacts erased since). A restore doesn't undo an
  * erasure request (R-32): see [applyPendingRestore]. [anchor] holds the access log's checkpoints (F6, R-22).
+ *
+ * A14: [setUpRecovery] wraps [key] with a recovery phrase into `clinic.recovery`, next to the database and in [dir],
+ * so a backup opens on another computer with the phrase ([importForeign]).
  */
 class LocalBackups(
     private val dbPath: String,
@@ -45,6 +51,7 @@ class LocalBackups(
 ) : Backups {
     private val statusFile = File(dir, "last.txt")
     private val pendingFile = File(dir, "restore-pending.txt")
+    private val recoveryFiles = listOf(File(dbPath).resolveSibling(RECOVERY), File(dir, RECOVERY))
 
     override fun last(): BackupStatus? = statusFile.takeIf { it.exists() }?.readText()?.split('\t')?.let { (at, file, error) ->
         BackupStatus(at.toLong(), file.ifEmpty { null }, error.ifEmpty { null })
@@ -71,9 +78,73 @@ class LocalBackups(
     }
 
     /** Writes the backup's name and, on the next line, [by] (R-22: the restore line names who asked for it). */
-    override fun restoreOnNextStart(name: String, by: String) {
+    override fun restoreOnNextStart(name: String, by: String) = requestRestore(name, by, logChecks = null)
+
+    override fun hasRecovery(): Boolean = recoveryFiles.first().isFile
+
+    /** A14, R-23: the phrase is returned once and never stored; only [key] wrapped with it is. */
+    override fun setUpRecovery(): String = RecoveryKey.newPhrase().also(::writeRecovery)
+
+    /**
+     * A14, R-23: restores on the next start the backup at [path], made on another computer: its key is unwrapped from
+     * the `clinic.recovery` next to it with [phrase] (throws [WrongRecoveryPhrase] or [IllegalArgumentException] before
+     * writing anything), the copy must pass `PRAGMA integrity_check`, and it is re-encrypted with this computer's [key]
+     * (`PRAGMA rekey`) into [dir] as `clinic-<date>_<time>-imported.db.enc`. `clinic.recovery` is rewritten with
+     * [key] and the same phrase, so the phrase keeps opening this computer's backups.
+     *
+     * R-22: the backup's access log is checked before the rekey, with the old computer's key, and the result goes into
+     * the restore: a [AccessAction.LOG_BROKEN] line if it fails (see [applyPendingRestore]). F6: checked with the access-log
+     * key derived from the old computer's key, clinic by clinic; after the rekey those lines no longer recompute, so the
+     * restore writes each clinic's checkpoint as is ([AccessLogAnchor.writeAsIs]) and it verifies from there.
+     */
+    @Synchronized
+    override fun importForeign(path: String, phrase: String, by: String) {
+        val block = File(path).absoluteFile.resolveSibling(RECOVERY).takeIf { it.isFile }
+            ?: throw IllegalArgumentException("no $RECOVERY next to the backup")
+        val foreignKey = RecoveryKey.unwrap(block.readText(), phrase)
+        dir.mkdirs()
+        val target = File(dir, "$PREFIX${STAMP.format(LocalDateTime.now())}$IMPORTED$SUFFIX")
+        val importing = File(dir, "${target.name}.importing").apply { delete() }
+        try {
+            File(path).copyTo(importing)
+            DriverManager.getConnection("jdbc:sqlite:${importing.path}", cipherProperties(foreignKey)).use { c ->
+                val integrity = c.createStatement().use { s -> s.executeQuery("PRAGMA integrity_check").use { it.next(); it.getString(1) } }
+                check(integrity == "ok") { "integrity check failed: $integrity" }
+            }
+            val logChecks = foreignLogChecks(importing.path, foreignKey)
+            DriverManager.getConnection("jdbc:sqlite:${importing.path}", cipherProperties(foreignKey)).use { c ->
+                c.createStatement().use { it.execute("PRAGMA rekey = 'raw:$key'") }
+            }
+            open(importing.path).use { it.patients() } // opens with this computer's key
+            Files.move(importing.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            writeRecovery(phrase)
+            requestRestore(target.name, by, logChecks)
+        } finally {
+            importing.delete()
+        }
+    }
+
+    /** Whether each clinic's access log in the backup at [path] verifies, with its own [foreignKey] (R-22, F6). */
+    private fun foreignLogChecks(path: String, foreignKey: String): Map<Long, Boolean> {
+        val db = connectDatabase(path, foreignKey).also { setAccessLogKey(it, deriveAccessLogKey(foreignKey)) }
+        return clinicsInLog(db).associateWith { verifyAccessLog(db, it) }
+    }
+
+    /** The pending restore: the backup, who asked (R-22) and, for an imported one, its log check per clinic (`1=ok,2=broken`). */
+    private fun requestRestore(name: String, by: String, logChecks: Map<Long, Boolean>?) {
         require(File(dir, name).isFile && name.endsWith(SUFFIX)) { "no backup $name" }
-        pendingFile.writeText("$name\n$by")
+        val checks = logChecks?.entries?.joinToString(",") { (id, ok) -> "$id=${if (ok) "ok" else "broken"}" }
+        pendingFile.writeText(listOfNotNull(name, by, checks).joinToString("\n"))
+    }
+
+    private fun writeRecovery(phrase: String) {
+        val block = RecoveryKey.wrap(key, phrase)
+        dir.mkdirs()
+        for (file in recoveryFiles) {
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(block)
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     /**
@@ -113,6 +184,10 @@ class LocalBackups(
         pendingFile.delete()
         val backup = pending.firstOrNull()?.let { File(dir, it) }?.takeIf { it.isFile } ?: return
         val by = pending.getOrNull(1)?.ifEmpty { null } ?: RESTORED_BY
+        // A14: clinics whose log didn't verify in a backup imported from another computer.
+        val foreignChecks = pending.getOrNull(2).orEmpty().split(',').filter { '=' in it }
+            .associate { it.substringBefore('=').toLong() to it.endsWith("=ok") }
+        val brokenInBackup = foreignChecks.filterValues { !it }.keys
         val db = File(dbPath)
         // Read before anything changes: if the current database can't be read, the restore stops here.
         val (erasures, log, intact) = if (db.exists()) {
@@ -131,7 +206,11 @@ class LocalBackups(
             backup.copyTo(restored)
             val restoredDb = connectKeyed(restored.path) // F6: the carried lines and the RESTORE are keyed too
             reapplyErasures(restoredDb, erasures)
-            transaction(restoredDb) { terminatedSince(log).forEach(::eraseClinic) }
+            transaction(restoredDb) {
+                terminatedSince(log).forEach(::eraseClinic)
+                val name = backup.name.removePrefix(PREFIX).removeSuffix(SUFFIX)
+                brokenInBackup.forEach { logAccess(by, it, name, AccessAction.LOG_BROKEN) }
+            }
             carryOverAccessLog(restoredDb, log, by, brokenCopy = current.name.removePrefix(BEFORE_RESTORE).removeSuffix(SUFFIX).takeUnless { intact })
             renewEpoch(restoredDb)
             open(restored.path).use { it.patients() }
@@ -139,8 +218,13 @@ class LocalBackups(
         } finally {
             restored.delete()
         }
-        // F6: the restored chains have other ids and hashes than the last checkpoints; verified whole, from here on.
-        anchor?.let { a -> connectKeyed(dbPath).let { d -> clinicsInLog(d).forEach { a.write(d, it, fromStart = true) } } }
+        // F6: the restored chains have other ids and hashes than the last checkpoints; verified whole, from here on. A
+        // backup from another computer was signed with its key: its clinics take the check made before the rekey, as is.
+        anchor?.let { a ->
+            connectKeyed(dbPath).let { d ->
+                clinicsInLog(d).forEach { c -> foreignChecks[c]?.let { ok -> a.writeAsIs(d, c, ok) } ?: a.write(d, c, fromStart = true) }
+            }
+        }
     }
 
     /**
@@ -202,6 +286,10 @@ class LocalBackups(
         const val SUFFIX = ".db.enc"
         const val KEEP = 30
         const val BEFORE_RESTORE = "before-restore-"
+        /** A14: the database key wrapped with the recovery phrase, next to the database and in the backups folder. */
+        const val RECOVERY = "clinic.recovery"
+        /** Ends the name of a backup imported from another computer, re-encrypted with this one's key (A14). */
+        const val IMPORTED = "-imported"
         /** Ends the name of a `before-restore-*` copy whose access log didn't verify (R-22): kept as evidence. */
         const val BROKEN_LOG = "-broken-log"
         /** Who the access log names for a restore whose request, written by an older version, doesn't say who asked. */

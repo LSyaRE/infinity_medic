@@ -1,6 +1,11 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.audit.verifyAccessLogs
 import com.luminesway.infinityclinic.auth.Credentials
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -45,6 +50,41 @@ class MetricsTest {
         application { module(testDatabase(), metricsToken = "m") }
         jsonClient().postJson("/auth/login", Credentials("nadie@clinica.com", "incorrecta"))
         assertContains(client.get("/metrics") { bearerAuth("m") }.bodyAsText(), "login_failures_total 1.0")
+    }
+
+    @Test
+    fun rateLimitedLoginsAreCounted() = testApplication {
+        application { module(testDatabase(), metricsToken = "m") }
+        repeat(6) { jsonClient().postJson("/auth/login", Credentials("nadie@clinica.com", "incorrecta")) } // the 6th is locked
+        assertContains(client.get("/metrics") { bearerAuth("m") }.bodyAsText(), "rate_limited_total 1.0")
+    }
+
+    /** A12, R-22, R-25: the periodic verification leaves one ops_checks row per clinic. */
+    @Test
+    fun logVerificationRecordsOneCheckPerClinic() {
+        val db = testDatabase()
+        transaction(db) {
+            logAccess("a@c.ec", 1, "1700000001", AccessAction.READ, 1)
+            logAccess("a@c.ec", 2, "1700000002", AccessAction.READ, 2)
+        }
+        verifyAccessLogs(db, now = 10)
+        val checks = transaction(db) { OpsChecks.selectAll().associate { it[OpsChecks.name] to it[OpsChecks.ok] } }
+        assertEquals(mapOf("access_log:1" to true, "access_log:2" to true), checks)
+    }
+
+    /** A12: ops_checks rows become gauges, read from the database on every scrape. */
+    @Test
+    fun opsChecksAreGauges() = testApplication {
+        val db = testDatabase()
+        application { module(db, metricsToken = "m") }
+        transaction(db) { logAccess("a@c.ec", 1, "1700000001", AccessAction.READ, 1) }
+        verifyAccessLogs(db)
+        recordCheck(db, RESTORE_TEST_CHECK, true)
+        val body = client.get("/metrics") { bearerAuth("m") }.bodyAsText()
+        assertContains(body, "access_log_verified{clinic=\"1\"} 1.0")
+        assertContains(body, "backup_restore_test_ok 1.0")
+        assertContains(body, "ops_check_age_seconds{check=\"backup_restore_test\"}")
+        assertContains(body, "ops_check_age_seconds{check=\"access_log:1\"}")
     }
 
     @Test

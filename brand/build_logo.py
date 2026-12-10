@@ -107,4 +107,11 @@ for folder, px in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi'
 
 # iOS: opaque full-bleed square, the system applies its own mask.
 square.convert('RGB').save(os.path.join(ROOT, r'app\iosApp\iosApp\Assets.xcassets\AppIcon.appiconset\app-icon-1024.png'))
+
+# Desktop installers (F2 T6): Windows .ico, macOS .icns, Linux .png, read by app/desktopApp/build.gradle.kts.
+out = os.path.join(ROOT, 'brand', 'out')
+os.makedirs(out, exist_ok=True)
+squircle.resize((512, 512), Image.LANCZOS).save(os.path.join(out, 'icon.png'))
+squircle.save(os.path.join(out, 'icon.ico'), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+squircle.save(os.path.join(out, 'icon.icns'))
 print('ok')
