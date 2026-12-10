@@ -336,7 +336,10 @@ fun accessLogOf(db: Database, clinicId: Long, anchor: AccessLogAnchor? = null, b
         AccessLog(verifyAccessLog(db, clinicId, anchor?.latest(clinicId)), page.map(::toEntry), page.lastOrNull()?.get(AccessLogTable.id)?.takeIf { more })
     }
 
-/** R-33 (A03): [clinicId]'s chain, oldest first, with its hashes, for the export. Runs in the caller's transaction. */
+/**
+ * R-33 (A03): [clinicId]'s chain, oldest first, with its hashes (version 2 and 3, F6), for the export. Runs in the
+ * caller's transaction.
+ */
 fun accessChainOf(clinicId: Long): List<AccessLogLine> =
     AccessLogTable.selectAll().where { AccessLogTable.clinicId eq clinicId }.orderBy(AccessLogTable.id).map(::toLine)
 

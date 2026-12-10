@@ -1,7 +1,6 @@
 package com.luminesway.infinityclinic.audit
 
 import com.luminesway.infinityclinic.AccessLogTable
-import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -10,14 +9,6 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.io.IOException
-
-/**
- * R-22 (F6): one checkpoint of a clinic's access-log chain: its newest line ([lastId], [hash]; 0 and "" when it had
- * none) at [at], whether the chain verified ([intact]), and [mac], the HMAC of all that with the clinic's key
- * ([clinicKey]), empty without a key. Exported with the clinic's data (R-33, `bitacora-anclas.json`).
- */
-@Serializable
-data class Checkpoint(val clinicId: Long, val lastId: Long, val hash: String, val at: Long, val intact: Boolean, val mac: String = "")
 
 /**
  * R-22 (F6): checkpoints of each clinic's access-log chain kept outside the database, in `access-log-anchor.txt` in

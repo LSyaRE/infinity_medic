@@ -101,6 +101,9 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
             "consentimientos-adjuntos.json" to json.encodeToString(exportedConsentAttachments(id)),
             "bitacora.json" to json.encodeToString(accessLogOf(db, id, anchor)), // every line: no limit (F6)
             "bitacora-cadena.json" to json.encodeToString(accessChainOf(id)), // R-33, R-22 (A03): verifiable on its own
+            // F6: the clinic's signed checkpoints. Its key isn't in the ZIP: with it, whoever holds the ZIP could redo
+            // the chain while the clinic is active; the operator hands it to an expert or to the terminated clinic.
+            "bitacora-anclas.json" to json.encodeToString(anchor?.all(id).orEmpty()),
         )
     }
 
@@ -278,7 +281,16 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
                                       comprobarla sin el sistema: cada línea (entry) lleva prevHash, el hash de la
                                       anterior (vacío en la primera), y hash, el SHA-256 en hexadecimal de prevHash,
                                       at, email, clinicId, document y action (y member y los campos de change, si los
-                                      hay) unidos con el carácter U+0000. version 2 es esta forma de cálculo.
+                                      hay) unidos con el carácter U+0000. En las líneas version 2 el hash es el
+                                      SHA-256 de ese texto y se puede recalcular. En las version 3 es un HMAC-SHA256
+                                      del mismo texto con una clave del servidor propia de esta clínica: sin ella se
+                                      comprueba que cada prevHash sea el hash de la anterior (desde vacío), no el
+                                      contenido; el contenido lo verificó el servidor al exportar ("intact" de
+                                      bitacora.json). La clave de la clínica la puede pedir un perito, o la clínica una
+                                      vez terminada, al operador del servicio.
+            bitacora-anclas.json      Puntos de control de esa cadena guardados fuera de la base de datos: la última
+                                      línea (lastId, hash) en cada momento (at), si la cadena estaba íntegra (intact) y
+                                      su firma (mac, HMAC-SHA256 con la misma clave de la clínica).
         """.trimIndent() + "\n"
     }
 }

@@ -74,6 +74,15 @@ data class MemberChange(
 @Serializable
 data class AccessLogLine(val entry: AccessEntry, val prevHash: String, val hash: String, val version: Int)
 
+/**
+ * R-22 (F6): one checkpoint of a clinic's access-log chain, kept outside the database (the server's
+ * `AccessLogAnchor`): its newest line ([lastId], [hash]; 0 and "" when it had none) at [at], whether the chain
+ * verified ([intact]), and [mac], the HMAC-SHA256 of all that with the clinic's key, empty without a key. Exported with
+ * the clinic's data (R-33, `bitacora-anclas.json`).
+ */
+@Serializable
+data class Checkpoint(val clinicId: Long, val lastId: Long, val hash: String, val at: Long, val intact: Boolean, val mac: String = "")
+
 /** R-22 (A04): a batch of a desktop's access-log lines of one clinic, oldest first, sent by its administrator. */
 @Serializable
 data class AccessLogImport(val nodeId: String, val lines: List<AccessLogLine>)
