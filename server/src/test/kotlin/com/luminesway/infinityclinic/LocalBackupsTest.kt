@@ -19,6 +19,7 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -119,7 +120,7 @@ class LocalBackupsTest {
         transaction(db) { logAccess("a@b.c", kept, "0999999999", AccessAction.READ, 3) }
         val clinic = Clinic(id = ended, name = "C")
         ExportService(db).export(clinic, "a@b.c")
-        assertEquals(ExportService.Termination.Done, ExportService(db).terminate(clinic, "C", "a@b.c"))
+        assertIs<ExportService.Termination.Done>(ExportService(db).terminate(clinic, "C", "a@b.c"))
 
         backups.restoreOnNextStart(before, "admin@b.c")
         backups.applyPendingRestore()

@@ -19,6 +19,17 @@ enum class AccessAction {
 }
 
 /**
+ * Whether a line with this action changed data the clinic export holds (R-33, C37): only these make an export
+ * stale for termination. Reads, prints, exports and sync listings don't; they reach the clinic in the termination's
+ * log tail. A `when` on purpose: a new action must decide.
+ */
+val AccessAction.changesData: Boolean get() = when (this) {
+    AccessAction.CREATE, AccessAction.UPDATE, AccessAction.DELETE, AccessAction.RESTORE, AccessAction.ERASE_CONTACT,
+    AccessAction.MEMBER_ADD, AccessAction.MEMBER_UPDATE, AccessAction.MEMBER_REMOVE, AccessAction.LOG_BROKEN -> true
+    AccessAction.READ, AccessAction.EXPORT, AccessAction.PRINT, AccessAction.REVEAL_NAME, AccessAction.SYNC_PULL -> false
+}
+
+/**
  * One line of the access log (R-22): who ([email]) did [action] on which patient ([document]) of [clinicId], and
  * when ([at], epoch millis). [document] is empty for clinic-wide lines (a whole export, the clinic's termination) and
  * team changes; for these [member] is the e-mail of the team member who was added, edited or removed, and [change]

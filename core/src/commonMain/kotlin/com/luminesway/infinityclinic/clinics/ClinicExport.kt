@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.clinics
 
+import com.luminesway.infinityclinic.audit.AccessEntry
 import com.luminesway.infinityclinic.consultations.Consent
 import com.luminesway.infinityclinic.consultations.ConsentAttachment
 import com.luminesway.infinityclinic.consultations.Consultation
@@ -16,6 +17,14 @@ import kotlinx.serialization.json.JsonElement
  */
 @Serializable
 data class TerminateRequest(val clinicName: String)
+
+/**
+ * What terminating a clinic answers (R-33): the clinic as it was and the access-log lines written after its last
+ * export (only ones that change no data can be, C37), oldest first, which the app saves next to the export: the log
+ * is erased with the clinic (C20, R-22).
+ */
+@Serializable
+data class TerminationReceipt(val clinic: Clinic, val accessLogTail: List<AccessEntry>)
 
 /** R-33, like R-40: the export's file name carries only the date, nothing that identifies the clinic or its patients. */
 fun exportFileName(date: LocalDate): String = "infinity-clinic-export-$date.zip"
