@@ -393,6 +393,49 @@ object ConsentAttachments : Table("consent_attachments") {
     override val primaryKey = PrimaryKey(consentId)
 }
 
+/**
+ * F9: laboratory and imaging orders (forms 010 / 012), each written in one consultation. R-12: insert-only; annulling
+ * is a new row whose [replacesId] points at the order (unique: annulled once). [items] is the List<String> JSON; the
+ * diagnosis is the consultation's copy (R-13), null when it had none. The author's profile with [issuer] (R-11).
+ */
+object ExamOrders : Table("exam_orders") {
+    val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
+    val clinicId = long("clinic_id").references(Clinics.id)
+    val document = varchar("document", 32)
+    val consultationId = long("consultation_id").references(Consultations.id)
+    val authorEmail = varchar("author_email", 320) // R-11: from the token
+    val createdAt = long("created_at") // server clock, or the original one a sync declared
+    val receivedAt = long("received_at").nullable() // as in Consultations
+    val kind = varchar("kind", 16) // ExamKind name
+    val status = varchar("status", 16) // ExamOrderStatus name
+    val items = text("items")
+    val indication = text("indication")
+    val diagnosisCode = varchar("diagnosis_code", 16).nullable()
+    val diagnosisDescription = text("diagnosis_description").nullable()
+    val diagnosisKind = varchar("diagnosis_kind", 16).nullable()
+    val diagnosisSystem = varchar("diagnosis_system", 16).nullable()
+    val diagnosisVersion = varchar("diagnosis_version", 16).nullable()
+    internal val issuer = IssuerColumns(this)
+    val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
+    override val primaryKey = PrimaryKey(id)
+
+    init {
+        index(false, clinicId, document)
+    }
+}
+
+/** F9: the scanned result of an exam order (PNG, JPEG or PDF in Base64). Added once per order, never replaced (R-12). */
+object ExamResults : Table("exam_results") {
+    val orderId = long("order_id").references(ExamOrders.id)
+    val data = text("data")
+    val uploadedBy = varchar("uploaded_by", 320)
+    val uploadedAt = long("uploaded_at")
+    val receivedAt = long("received_at").nullable() // as in Consultations
+    override val primaryKey = PrimaryKey(orderId)
+}
+
 /** R-25: breach notices from the operator to the clinics they affect (see core Incident). */
 object Incidents : Table("incidents") {
     val id = long("id").autoIncrement()
@@ -539,7 +582,7 @@ fun opsCheck(path: String, key: String?, name: String): Boolean? =
 internal val ALL_TABLES: Array<Table> = arrayOf(
     Users, Clinics, Branches, Patients, PatientDocuments, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
     IncidentAcks, AccessLogTable, AccessLogHeads, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
-    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus,
+    ConsentAttachments, ExamOrders, ExamResults, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus,
 )
 
 private const val EPOCH = "epoch"

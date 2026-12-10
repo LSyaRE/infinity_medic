@@ -74,7 +74,7 @@ class AuthorizationMatrixTest {
         val all = root.endpoints()
         val patientPrefix = "/clinics/{id}/patients/{document}"
         val clinical = all.filter { (m, p) -> p.startsWith(patientPrefix) && "${m.value} $p" !in identification }
-        assertTrue(clinical.size >= 15, "route walk found only $clinical") // consultations 2, prescriptions 3, certificates 3, consents 5, pdf, export
+        assertTrue(clinical.size >= 20, "route walk found only $clinical") // consultations 2, prescriptions 3, certificates 3, consents 5, exam orders 5, pdf, export
         for ((method, path) in clinical) for ((who, api) in listOf("ADMINISTRACION admin" to admin, "RECEPCION" to reception)) {
             assertEquals(HttpStatusCode.Forbidden, api.send(method, concrete(path)).status, "$who → ${method.value} $path")
         }

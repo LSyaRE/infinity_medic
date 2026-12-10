@@ -13,6 +13,8 @@ import com.luminesway.infinityclinic.patients.historyPdfRoutes
 import com.luminesway.infinityclinic.consultations.ConsentService
 import com.luminesway.infinityclinic.consultations.RestCertificateService
 import com.luminesway.infinityclinic.consultations.consentRoutes
+import com.luminesway.infinityclinic.consultations.ExamOrderService
+import com.luminesway.infinityclinic.consultations.examOrderRoutes
 import com.luminesway.infinityclinic.consultations.restCertificateRoutes
 import com.luminesway.infinityclinic.consultations.PrescriptionService
 import com.luminesway.infinityclinic.consultations.prescriptionRoutes
@@ -196,6 +198,7 @@ fun Application.module(
                             prescriptionRoutes(PrescriptionService(db))
                             restCertificateRoutes(RestCertificateService(db))
                             consentRoutes(ConsentService(db))
+                            examOrderRoutes(ExamOrderService(db))
                             historyPdfRoutes(HistoryPdfService(db))
                             patientExportRoute(exports)
                         }

@@ -48,6 +48,15 @@ ALTER TABLE consents ADD CONSTRAINT consents_replaces_id_unique UNIQUE (replaces
 CREATE INDEX consents_clinic_id_document ON consents (clinic_id, document);
 CREATE TABLE IF NOT EXISTS consent_attachments (consent_id BIGINT PRIMARY KEY, "data" TEXT NOT NULL, uploaded_by VARCHAR(320) NOT NULL, uploaded_at BIGINT NOT NULL, received_at BIGINT NULL);
 ALTER TABLE consent_attachments ADD CONSTRAINT fk_consent_attachments_consent_id__id FOREIGN KEY (consent_id) REFERENCES consents(id) ON DELETE RESTRICT ON UPDATE RESTRICT;
+CREATE TABLE IF NOT EXISTS exam_orders (id BIGSERIAL PRIMARY KEY, uid VARCHAR(36) NOT NULL, clinic_id BIGINT NOT NULL, document VARCHAR(32) NOT NULL, consultation_id BIGINT NOT NULL, author_email VARCHAR(320) NOT NULL, created_at BIGINT NOT NULL, received_at BIGINT NULL, kind VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL, items TEXT NOT NULL, indication TEXT NOT NULL, diagnosis_code VARCHAR(16) NULL, diagnosis_description TEXT NULL, diagnosis_kind VARCHAR(16) NULL, diagnosis_system VARCHAR(16) NULL, diagnosis_version VARCHAR(16) NULL, issuer_name VARCHAR(80) NULL, issuer_profession VARCHAR(16) NULL, issuer_specialty VARCHAR(80) NULL, issuer_cedula VARCHAR(10) NULL, issuer_acess_registration VARCHAR(80) NULL, issuer_phone VARCHAR(80) NULL, replaces_id BIGINT NULL);
+ALTER TABLE exam_orders ADD CONSTRAINT fk_exam_orders_clinic_id__id FOREIGN KEY (clinic_id) REFERENCES clinics(id) ON DELETE RESTRICT ON UPDATE RESTRICT;
+ALTER TABLE exam_orders ADD CONSTRAINT fk_exam_orders_consultation_id__id FOREIGN KEY (consultation_id) REFERENCES consultations(id) ON DELETE RESTRICT ON UPDATE RESTRICT;
+ALTER TABLE exam_orders ADD CONSTRAINT fk_exam_orders_replaces_id__id FOREIGN KEY (replaces_id) REFERENCES exam_orders(id) ON DELETE RESTRICT ON UPDATE RESTRICT;
+ALTER TABLE exam_orders ADD CONSTRAINT exam_orders_replaces_id_unique UNIQUE (replaces_id);
+CREATE INDEX exam_orders_clinic_id_document ON exam_orders (clinic_id, document);
+ALTER TABLE exam_orders ADD CONSTRAINT exam_orders_uid_unique UNIQUE (uid);
+CREATE TABLE IF NOT EXISTS exam_results (order_id BIGINT PRIMARY KEY, "data" TEXT NOT NULL, uploaded_by VARCHAR(320) NOT NULL, uploaded_at BIGINT NOT NULL, received_at BIGINT NULL);
+ALTER TABLE exam_results ADD CONSTRAINT fk_exam_results_order_id__id FOREIGN KEY (order_id) REFERENCES exam_orders(id) ON DELETE RESTRICT ON UPDATE RESTRICT;
 CREATE TABLE IF NOT EXISTS erasure_requests (id BIGSERIAL PRIMARY KEY, clinic_id BIGINT NOT NULL, document VARCHAR(32) NOT NULL, requested_by VARCHAR(320) NOT NULL, "at" BIGINT NOT NULL);
 CREATE INDEX erasure_requests_clinic_id ON erasure_requests (clinic_id);
 CREATE TABLE IF NOT EXISTS clinic_exports (id BIGSERIAL PRIMARY KEY, clinic_id BIGINT NOT NULL, created_at BIGINT NOT NULL, zip bytea NOT NULL);
