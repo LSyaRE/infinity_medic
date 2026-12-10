@@ -20,6 +20,8 @@ enum class AccessAction {
     LIST,
     /** A04 (R-22): a desktop's uploaded log didn't verify; [AccessEntry.document] is its node id without dashes. */
     NODE_LOG_BROKEN,
+    /** F8 (R-22): booked, rescheduled or changed the status of one of this patient's appointments. */
+    SCHEDULE,
 }
 
 /**
@@ -30,7 +32,7 @@ enum class AccessAction {
 val AccessAction.changesData: Boolean get() = when (this) {
     AccessAction.CREATE, AccessAction.UPDATE, AccessAction.DELETE, AccessAction.RESTORE, AccessAction.ERASE_CONTACT,
     AccessAction.MEMBER_ADD, AccessAction.MEMBER_UPDATE, AccessAction.MEMBER_REMOVE, AccessAction.LOG_BROKEN,
-    AccessAction.NODE_LOG_BROKEN -> true
+    AccessAction.NODE_LOG_BROKEN, AccessAction.SCHEDULE -> true
     AccessAction.READ, AccessAction.EXPORT, AccessAction.PRINT, AccessAction.REVEAL_NAME, AccessAction.SYNC_PULL,
     AccessAction.LIST -> false
 }
