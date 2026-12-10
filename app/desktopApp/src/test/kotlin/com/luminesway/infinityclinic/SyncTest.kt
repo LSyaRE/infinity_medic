@@ -14,6 +14,8 @@ import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.consultations.*
+import com.luminesway.infinityclinic.medications.Medication
+import com.luminesway.infinityclinic.medications.MedicationApi
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientApi
 import com.luminesway.infinityclinic.patients.PatientSummary
@@ -26,6 +28,7 @@ import com.luminesway.infinityclinic.sync.SyncFailure
 import com.luminesway.infinityclinic.sync.SyncState
 import com.luminesway.infinityclinic.sync.SyncStorage
 import com.luminesway.infinityclinic.sync.connectRemote
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -942,5 +945,102 @@ class SyncTest {
         sync(state)
         assertEquals(1, rExams.list(remoteToken, rClinic.id, doc).value().size)
         assertEquals(1, exams.list(token, clinic.id, doc).value().size)
+    }
+
+    private val paracetamol = Medication(genericName = "Zzmed", concentration = "10 mg", form = "Tableta", route = "Oral", unit = "tableta")
+
+    /** Two servers, the clinic "Norte" created here by its administrator, and a syncer for any account. */
+    private inner class MedicationSetup {
+        val here = startServer()
+        val there = startServer()
+        val files = mutableMapOf<String, String>()
+        val storage = object : SyncStorage {
+            override fun read(name: String) = files[name]
+            override fun write(name: String, text: String) { files[name] = text }
+        }
+        val clinics = ClinicApi(server = { here })
+        val local = MedicationApi(server = { here })
+        val central = MedicationApi(server = { there })
+        suspend fun account(email: String) = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
+        val owner = runBlocking { account("doc@clinica.com") }
+        val norte = runBlocking { clinics.save(owner, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value() }
+        suspend fun sync(email: String, token: String) = SyncController(storage, there, email, token, localUrl = { here }).apply {
+            assertTrue(connect("secreto123"))
+            sync()
+            assertNull(error)
+        }
+        suspend fun remoteNorte() = ClinicApi(server = { there }).list(connectRemote(there, "doc@clinica.com", "secreto123")).value().single()
+        suspend fun remoteToken() = connectRemote(there, "doc@clinica.com", "secreto123")
+    }
+
+    /** The clinic seeded on creation here and again when it is uploaded: the same uids on both sides, nothing doubled. */
+    @Test
+    fun seededCatalogIsNotDuplicatedBySync() = runBlocking {
+        val s = MedicationSetup()
+        s.sync("doc@clinica.com", s.owner)
+        val seeded = s.local.list(s.owner, s.norte.id, includeHidden = true).value()
+        val onCentral = s.central.list(s.remoteToken(), s.remoteNorte().id, includeHidden = true).value()
+        assertTrue(seeded.size >= 60)
+        assertEquals(seeded.size, onCentral.size)
+        assertEquals(seeded.map { it.uid }.toSet(), onCentral.map { it.uid }.toSet())
+    }
+
+    @Test
+    fun newMedicationTravelsBothWays() = runBlocking {
+        val s = MedicationSetup()
+        s.sync("doc@clinica.com", s.owner)
+        val token = s.remoteToken()
+        val rid = s.remoteNorte().id
+        s.local.create(s.owner, s.norte.id, paracetamol).value()
+        s.central.create(token, rid, paracetamol.copy(genericName = "Yymed")).value()
+        s.sync("doc@clinica.com", s.owner)
+        assertEquals("10 mg", s.central.list(token, rid, "zzmed").value().single().concentration)
+        assertEquals("Tableta", s.local.list(s.owner, s.norte.id, "yymed").value().single().form)
+        assertEquals(s.local.list(s.owner, s.norte.id).value().size, s.central.list(token, rid).value().size)
+    }
+
+    @Test
+    fun newerEditWins() = runBlocking {
+        val s = MedicationSetup()
+        s.sync("doc@clinica.com", s.owner)
+        val token = s.remoteToken()
+        val rid = s.remoteNorte().id
+        val l = s.local.list(s.owner, s.norte.id).value().first()
+        val r = s.central.list(token, rid).value().single { it.uid == l.uid }
+        s.local.update(s.owner, s.norte.id, l.copy(brandName = "Local")).value()
+        delay(20)
+        s.central.update(token, rid, r.copy(brandName = "Central")).value()
+        s.sync("doc@clinica.com", s.owner)
+        assertEquals("Central", s.local.list(s.owner, s.norte.id).value().single { it.uid == l.uid }.brandName)
+        assertEquals("Central", s.central.list(token, rid).value().single { it.uid == l.uid }.brandName)
+        // Hiding travels too.
+        s.local.update(s.owner, s.norte.id, s.local.list(s.owner, s.norte.id).value().single { it.uid == l.uid }.copy(hidden = true)).value()
+        s.sync("doc@clinica.com", s.owner)
+        assertTrue(s.central.list(token, rid, includeHidden = true).value().single { it.uid == l.uid }.hidden)
+    }
+
+    /** A member who prescribes uploads its additions; reception can't write the catalog and its sync still works. */
+    @Test
+    fun memberDoctorUploadsReceptionOnlyDownloads() = runBlocking {
+        val s = MedicationSetup()
+        val matriz = s.norte.branches.single().id
+        s.clinics.addMember(s.owner, s.norte.id, Member("medico@clinica.com", Role.WORKER, matriz, staffType = StaffType.MEDICINA)).value()
+        s.clinics.addMember(s.owner, s.norte.id, Member("recepcion@clinica.com", Role.WORKER, matriz, staffType = StaffType.RECEPCION)).value()
+        val doctor = s.account("medico@clinica.com")
+        val reception = s.account("recepcion@clinica.com")
+        s.sync("doc@clinica.com", s.owner)
+        val token = s.remoteToken()
+        val rid = s.remoteNorte().id
+
+        s.local.create(doctor, s.norte.id, paracetamol).value()
+        assertTrue(s.central.list(token, rid, "zzmed").value().isEmpty())
+        s.sync("medico@clinica.com", doctor)
+        assertEquals(1, s.central.list(token, rid, "zzmed").value().size)
+
+        // Reception can't create (403 here): its sync neither fails nor sends anything up.
+        assertEquals(ApiResult.Rejected, s.local.create(reception, s.norte.id, paracetamol.copy(genericName = "Yymed")))
+        val before = s.central.list(token, rid, includeHidden = true).value().size
+        s.sync("recepcion@clinica.com", reception)
+        assertEquals(before, s.central.list(token, rid, includeHidden = true).value().size)
     }
 }

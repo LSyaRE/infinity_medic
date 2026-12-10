@@ -13,6 +13,10 @@ import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ClinicApi
 import com.luminesway.infinityclinic.clinics.Member
+import com.luminesway.infinityclinic.medications.Medication
+import com.luminesway.infinityclinic.medications.MedicationApi
+import com.luminesway.infinityclinic.medications.editsMedications
+import com.luminesway.infinityclinic.medications.sameContent
 import com.luminesway.infinityclinic.patients.CONTACT_FIELDS
 import com.luminesway.infinityclinic.consultations.Consent
 import com.luminesway.infinityclinic.consultations.ConsentApi
@@ -221,6 +225,7 @@ class SyncEngine(
         val certificates = RestCertificateApi(server = url)
         val consents = ConsentApi(server = url)
         val exams = ExamOrderApi(server = url)
+        val medications = MedicationApi(server = url)
     }
 
     /** [progress] gets (done, total) records as the upload goes. */
@@ -273,6 +278,7 @@ class SyncEngine(
         val remoteMemberOf = remote.clinics.list(remoteToken).ok(true).filter { !it.isAdmin }
         pending = memberOf.filter { lc ->
             val rc = remoteMemberOf.firstOrNull { it.id == clinicMap[lc.id] } ?: return@filter true
+            syncMedications(lc.id, rc.id, lc.editsMedications)
             done = syncPatients(lc.id, rc.id, onlyBranch = lc.myBranchId) { progress(done + it, total) } + done
             false
         }.map { it.name }
@@ -325,6 +331,7 @@ class SyncEngine(
         val here = syncBranches(lc, rc.id) // first, so the clinic's base has the branches that came down
         syncRecord(SyncTarget(SyncKind.CLINIC, lc.id), here.name, encode(Clinic.serializer(), here), encode(Clinic.serializer(), rc))
         syncMembers(lc.id, rc.id)
+        syncMedications(lc.id, rc.id, lc.editsMedications)
         val done = syncPatients(lc.id, rc.id, progress = progress)
         uploadAccessLog(lc.id, rc.id)
         return done
@@ -410,6 +417,33 @@ class SyncEngine(
                 base -= k
             }
         }
+    }
+
+    /**
+     * Medication catalog, for every member of the clinic (not only its administrator): matched by uid, the clinic's
+     * seeded rows have the same one on both sides (derived from the clinic's uid). What is on one side only is created
+     * on the other; if both have it and the content differs the latest [Medication.updatedAt] wins, with no conflict
+     * dialog: it is a catalog, not a clinical record, and a prescription copies its data when issued. Hidden rows travel
+     * too, so hiding syncs. Up to the central server only if the account [canWrite] (prescriber or administrator): the
+     * rest only download. A refused write (403, duplicate) leaves that row as is and doesn't fail the sync. Both sides
+     * end with the same content, so a next pass does nothing: no base to keep.
+     * ponytail: lists the whole catalog on every run; a "changed since" listing past a few thousand rows.
+     */
+    private suspend fun syncMedications(lid: Long, rid: Long, canWrite: Boolean) {
+        val mine = local.medications.list(localToken, lid, includeHidden = true).listedOrNull(false) ?: return
+        val theirs = remote.medications.list(remoteToken, rid, includeHidden = true).listedOrNull(true) ?: return
+        val theirsByUid = theirs.filter { it.uid != null }.associateBy { it.uid }
+        val mineUids = mine.mapNotNull { it.uid }.toSet()
+        for (l in mine) {
+            val r = theirsByUid[l.uid]
+            when {
+                r == null -> if (canWrite) remote.medications.create(remoteToken, rid, l.copy(id = 0)).createdOrNull(true)
+                l.sameContent(r) -> {}
+                r.updatedAt > l.updatedAt -> local.medications.update(localToken, lid, r.copy(id = l.id)).createdOrNull(false)
+                canWrite -> remote.medications.update(remoteToken, rid, l.copy(id = r.id)).createdOrNull(true)
+            }
+        }
+        for (r in theirs) if (r.uid !in mineUids) local.medications.create(localToken, lid, r.copy(id = 0)).createdOrNull(false)
     }
 
     /**
