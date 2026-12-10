@@ -15,6 +15,7 @@ import com.luminesway.infinityclinic.audit.logRead
 import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.clinics.isPngOrJpeg
 import com.luminesway.infinityclinic.clinics.owner
+import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.documentLabel
 import com.luminesway.infinityclinic.patients.establishment
@@ -109,12 +110,15 @@ class ConsentService(private val db: Database) {
             }.singleOrNull() ?: return@transaction Outcome.NoOriginal
             if (!Consents.selectAll().where { Consents.replacesId eq original }.empty()) return@transaction Outcome.AlreadyRevoked
         }
+        val representing = needsRepresentative(patient.birthDate, patient.legallyIncapable, today)
         val representative = when {
             synced -> sentRepresentative
-            needsRepresentative(patient.birthDate, patient.legallyIncapable, today) ->
+            representing ->
                 listOf(patient.representativeName, patient.representativeDocument, patient.representativeRelation, patient.representativePhone)
             else -> listOf(null, null, null, null)
         }
+        // F3, R-02: the kind of ID the representative signed with travels with the copy.
+        val representativeType = if (synced) c.representativeDocumentType else patient.representativeDocumentType.takeIf { representing }
         val id = Consents.insert {
             it[consultationId] = c.consultationId
             it[Consents.clinicId] = clinicId
@@ -131,6 +135,7 @@ class ConsentService(private val db: Database) {
             it[representativeDocument] = representative[1]
             it[representativeRelation] = representative[2]
             it[representativePhone] = representative[3]
+            it[representativeDocumentType] = representativeType?.name
             it[replacesId] = c.replacesId
             Consents.issuer.write(it, c.issuer.orProfileOf(by, syncedAt != null))
         }[Consents.id]
@@ -257,13 +262,14 @@ class ConsentService(private val db: Database) {
             if (consent.representativeName != null) {
                 heading("Firma del representante legal")
                 field("Nombre", consent.representativeName)
-                field("Cédula", consent.representativeDocument)
+                // F3, R-02: by the kind of ID it is; null (before F3) is a cédula.
+                field(documentLabel(consent.representativeDocumentType ?: DocumentType.CEDULA), consent.representativeDocument)
                 field("Parentesco", consent.representativeRelation)
                 field("Teléfono", consent.representativePhone)
             } else {
                 heading("Firma del paciente")
                 field("Nombre", patient.displayLabel)
-                field("Cédula", patient.document)
+                field(patient.documentType?.let(::documentLabel) ?: "Documento", patient.document)
             }
             if (consent.refusedToSign) {
                 text("El paciente se negó a firmar.")
@@ -326,6 +332,7 @@ internal fun toConsents(rows: List<ResultRow>): List<Consent> {
             representativeDocument = r[Consents.representativeDocument],
             representativeRelation = r[Consents.representativeRelation],
             representativePhone = r[Consents.representativePhone],
+            representativeDocumentType = r[Consents.representativeDocumentType]?.let(DocumentType::valueOf),
             replacedById = revokedBy[r[Consents.id]],
             hasAttachment = r[Consents.id] in attached,
             issuer = r.issuer(Consents.issuer, r[Consents.authorEmail]),

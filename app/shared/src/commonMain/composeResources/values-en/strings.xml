@@ -120,7 +120,8 @@
     <string name="new_patient_legally_incapable">Legally incapable (needs a legal representative)</string>
     <string name="new_patient_catastrophic">Catastrophic or rare disease (the ID will be shown instead of the name)</string>
     <string name="new_patient_representative_name">Representative’s name *</string>
-    <string name="new_patient_representative_document">Representative’s cédula *</string>
+    <string name="new_patient_representative_document">Representative’s ID number *</string>
+    <string name="new_patient_document_too_long">At most 32 characters.</string>
     <string name="new_patient_representative_relation">Relationship *</string>
     <string name="new_patient_representative_phone">Phone *</string>
     <string name="new_patient_blood_type">Blood type</string>

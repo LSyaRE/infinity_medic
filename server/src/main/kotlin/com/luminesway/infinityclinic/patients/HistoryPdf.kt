@@ -116,7 +116,7 @@ private fun PdfWriter.identification(p: PatientSummary, now: Long) {
     if (p.legallyIncapable) field("Capacidad legal", "Declarado incapaz")
     field( // R-06: who signs for the patient
         "Representante legal",
-        listOfNotNull(p.representativeName, p.representativeRelation?.let { "($it)" }, p.representativeDocument?.let { "C.I. $it" }, p.representativePhone).joinToString(" "),
+        listOfNotNull(p.representativeName, p.representativeRelation?.let { "($it)" }, p.representativeDocument?.let { "${p.representativeDocumentType?.let(::documentLabel) ?: "C.I."} $it" }, p.representativePhone).joinToString(" "),
     )
 }
 

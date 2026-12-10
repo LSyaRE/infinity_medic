@@ -121,7 +121,8 @@
     <string name="new_patient_legally_incapable">Declarado incapaz (necesita representante legal)</string>
     <string name="new_patient_catastrophic">Enfermedad catastrófica o rara (se mostrará el documento en lugar del nombre)</string>
     <string name="new_patient_representative_name">Nombre del representante *</string>
-    <string name="new_patient_representative_document">Cédula del representante *</string>
+    <string name="new_patient_representative_document">Número de documento del representante *</string>
+    <string name="new_patient_document_too_long">Máximo 32 caracteres.</string>
     <string name="new_patient_representative_relation">Parentesco *</string>
     <string name="new_patient_representative_phone">Teléfono *</string>
     <string name="new_patient_blood_type">Grupo sanguíneo</string>

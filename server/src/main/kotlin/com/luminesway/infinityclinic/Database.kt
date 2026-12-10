@@ -135,6 +135,7 @@ object Patients : Table("patients") {
     val representativeDocument = varchar("representative_document", 32).nullable()
     val representativeRelation = varchar("representative_relation", 80).nullable()
     val representativePhone = varchar("representative_phone", 40).nullable()
+    val representativeDocumentType = varchar("representative_document_type", 16).nullable() // DocumentType name; null = cédula (F3)
     val branchId = long("branch_id").references(Branches.id).nullable()
     val createdAt = long("created_at") // epoch millis, for "newest first"
     /** Soft delete: out of every list and search, still stored, and restorable. Its document stays taken in the clinic. */
@@ -332,6 +333,7 @@ object Consents : Table("consents") {
     val representativeDocument = varchar("representative_document", 32).nullable()
     val representativeRelation = varchar("representative_relation", 80).nullable()
     val representativePhone = varchar("representative_phone", 40).nullable()
+    val representativeDocumentType = varchar("representative_document_type", 16).nullable() // DocumentType name; null = cédula (F3)
     internal val issuer = IssuerColumns(this)
     val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
     override val primaryKey = PrimaryKey(id)
