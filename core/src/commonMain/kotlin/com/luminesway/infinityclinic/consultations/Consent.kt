@@ -2,7 +2,8 @@ package com.luminesway.infinityclinic.consultations
 
 import com.luminesway.infinityclinic.clinics.MAX_CONTACT
 import com.luminesway.infinityclinic.clinics.StaffType
-import com.luminesway.infinityclinic.clinics.isPngOrJpeg
+import com.luminesway.infinityclinic.ScanProblem
+import com.luminesway.infinityclinic.scannedFileProblem
 import com.luminesway.infinityclinic.patients.DocumentType
 import kotlinx.serialization.Serializable
 
@@ -152,10 +153,10 @@ const val MAX_CONSENT_ATTACHMENT_BYTES = 5_000_000
 fun isPdf(bytes: ByteArray): Boolean = "%PDF-".encodeToByteArray().let { m -> bytes.size >= m.size && m.indices.all { bytes[it] == m[it] } }
 
 /** R-15: the signed paper, scanned. PNG, JPEG or PDF by their magic bytes (never by the name) and at most [MAX_CONSENT_ATTACHMENT_BYTES]. */
-fun consentAttachmentErrors(bytes: ByteArray?): Set<ConsentError> = when {
-    bytes == null || !(isPngOrJpeg(bytes) || isPdf(bytes)) -> setOf(ConsentError.ATTACHMENT_INVALID)
-    bytes.size > MAX_CONSENT_ATTACHMENT_BYTES -> setOf(ConsentError.ATTACHMENT_TOO_BIG)
-    else -> emptySet()
+fun consentAttachmentErrors(bytes: ByteArray?): Set<ConsentError> = when (scannedFileProblem(bytes, MAX_CONSENT_ATTACHMENT_BYTES)) {
+    ScanProblem.INVALID -> setOf(ConsentError.ATTACHMENT_INVALID)
+    ScanProblem.TOO_BIG -> setOf(ConsentError.ATTACHMENT_TOO_BIG)
+    null -> emptySet()
 }
 
 /**
