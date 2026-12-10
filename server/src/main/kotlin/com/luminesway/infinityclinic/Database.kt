@@ -438,13 +438,24 @@ object ServerMeta : Table("server_meta") {
 }
 
 /**
+ * A07/A12: results of operational checks (restore test, access-log verification `access_log:<clinic id>`, see
+ * [com.luminesway.infinityclinic.audit.verifyAccessLogs]), read by the metrics. No personal data.
+ */
+object OpsChecks : Table("ops_checks") {
+    val name = varchar("name", 80)
+    val ok = bool("ok")
+    val at = long("at")
+    override val primaryKey = PrimaryKey(name)
+}
+
+/**
  * Every table, parents before children. A07: each must match the Flyway migrations of both dialects (see SchemaTest);
  * a new table or column is a `V<n>__*.sql` in `db/migration/sqlite/` and in `db/migration/postgres/`.
  */
 internal val ALL_TABLES: Array<Table> = arrayOf(
     Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
     IncidentAcks, AccessLogTable, AccessLogHeads, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
-    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions,
+    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks,
 )
 
 private const val EPOCH = "epoch"

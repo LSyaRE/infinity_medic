@@ -1,6 +1,8 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
 import com.luminesway.infinityclinic.audit.carryOverAccessLog
+import com.luminesway.infinityclinic.audit.clinicsInLog
 import com.luminesway.infinityclinic.audit.deriveAccessLogKey
 import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.audit.terminatedSince
@@ -33,9 +35,14 @@ internal const val BEFORE_RESTORE_DAYS = 30L
  * patients as the database. Only the newest [KEEP] are kept; they are copies of the same database, not records,
  * so dropping old ones doesn't touch R-30. The current database, kept before a restore, is `before-restore-*.db.enc`
  * and is dropped after [BEFORE_RESTORE_DAYS] (R-32: it may hold contacts erased since). A restore doesn't undo an
- * erasure request (R-32): see [applyPendingRestore].
+ * erasure request (R-32): see [applyPendingRestore]. [anchor] holds the access log's checkpoints (F6, R-22).
  */
-class LocalBackups(private val dbPath: String, private val key: String, private val dir: File) : Backups {
+class LocalBackups(
+    private val dbPath: String,
+    private val key: String,
+    private val dir: File,
+    private val anchor: AccessLogAnchor? = null,
+) : Backups {
     private val statusFile = File(dir, "last.txt")
     private val pendingFile = File(dir, "restore-pending.txt")
 
@@ -110,7 +117,9 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         // Read before anything changes: if the current database can't be read, the restore stops here.
         val (erasures, log, intact) = if (db.exists()) {
             val currentDb = connectKeyed(dbPath)
-            transaction(currentDb) { Triple(ErasureRequests.selectAll().toList(), AccessLogTable.selectAll().toList(), verifyAccessLog(currentDb)) }
+            // F6: each clinic from its latest checkpoint (after a key change the whole chain no longer recomputes).
+            val verified = anchor?.let { a -> clinicsInLog(currentDb).all { verifyAccessLog(currentDb, it, a.latest(it)) } }
+            transaction(currentDb) { Triple(ErasureRequests.selectAll().toList(), AccessLogTable.selectAll().toList(), verified ?: verifyAccessLog(currentDb)) }
         } else Triple(emptyList<ResultRow>(), emptyList<ResultRow>(), true)
         val current = File(dir, "$BEFORE_RESTORE${STAMP.format(LocalDateTime.now())}${if (intact) "" else BROKEN_LOG}$SUFFIX")
         if (db.exists()) {
@@ -130,6 +139,8 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         } finally {
             restored.delete()
         }
+        // F6: the restored chains have other ids and hashes than the last checkpoints; verified whole, from here on.
+        anchor?.let { a -> connectKeyed(dbPath).let { d -> clinicsInLog(d).forEach { a.write(d, it, fromStart = true) } } }
     }
 
     /**

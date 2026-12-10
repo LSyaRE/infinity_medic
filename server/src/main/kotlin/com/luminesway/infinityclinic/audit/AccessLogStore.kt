@@ -3,6 +3,7 @@ package com.luminesway.infinityclinic.audit
 import com.luminesway.infinityclinic.AccessLogHeads
 import com.luminesway.infinityclinic.AccessLogTable
 import com.luminesway.infinityclinic.Clinics
+import com.luminesway.infinityclinic.OpsChecks
 import com.luminesway.infinityclinic.pdf.PDF_ZONE
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -25,6 +26,8 @@ import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
+import org.jetbrains.exposed.v1.jdbc.upsert
+import org.jetbrains.exposed.v1.jdbc.select
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import java.time.Instant
@@ -255,17 +258,57 @@ fun chainIntact(lines: List<AccessLogLine>, genesis: String = "", key: ByteArray
  * chain from "" in stored order, and its [AccessLogHeads] row holds its newest line's hash, so removing the newest
  * lines is seen too. A head without lines, or lines without a head, is a break as well. F6: version 3 lines need the
  * database's key (no "links only" here), and no version 2 line may come after the first version 3 one in the table.
+ *
+ * [since] (F6), a [Checkpoint] of [clinicId] from its [AccessLogAnchor]: only the lines after it are verified, from
+ * its hash; the line it names must still be there with that hash (so removing the newest lines and moving the head
+ * back, or redoing the chain, is seen), and a checkpoint that wasn't intact keeps the clinic not intact. The rest was
+ * verified when the checkpoint was written.
  */
-fun verifyAccessLog(db: Database, clinicId: Long? = null): Boolean = transaction(db) {
+fun verifyAccessLog(db: Database, clinicId: Long? = null, since: Checkpoint? = null): Boolean = transaction(db) {
+    require(since == null || since.clinicId == clinicId) { "a checkpoint verifies its own clinic" }
+    if (since?.intact == false || !versionRuleHolds()) return@transaction false
     val key = accessLogKeyOf(db)
-    if (!versionRuleHolds()) return@transaction false
-    val lines = AccessLogTable.selectAll().let { q -> clinicId?.let { c -> q.where { AccessLogTable.clinicId eq c } } ?: q }
-        .orderBy(AccessLogTable.id).map(::toLine).groupBy { it.entry.clinicId }
+    val from = since?.lastId ?: 0L
+    val rows = AccessLogTable.selectAll()
+        .let { q -> clinicId?.let { c -> q.where { (AccessLogTable.clinicId eq c) and (AccessLogTable.id greaterEq from) } } ?: q }
+        .orderBy(AccessLogTable.id).map { it[AccessLogTable.id] to toLine(it) }.groupBy { it.second.entry.clinicId }
     val heads = AccessLogHeads.selectAll().let { q -> clinicId?.let { c -> q.where { AccessLogHeads.clinicId eq c } } ?: q }
         .associate { it[AccessLogHeads.clinicId] to it[AccessLogHeads.lastHash] }
-    heads.keys == lines.keys && lines.all { (c, chain) ->
+    heads.keys == rows.keys && rows.all { (c, idLines) ->
+        var chain = idLines.map { it.second }
+        var genesis = ""
+        if (since != null && from > 0) {
+            val (firstId, first) = idLines.first()
+            if (firstId != from || first.hash != since.hash) return@all false
+            chain = chain.drop(1)
+            genesis = since.hash
+        }
         (key != null || chain.none { it.version == KEYED }) &&
-            chainIntact(chain, "", key?.let { clinicKey(it, c) }) && heads[c] == chain.last().hash
+            chainIntact(chain, genesis, key?.let { clinicKey(it, c) }) && heads[c] == idLines.last().second.hash
+    }
+}
+
+/** The clinics with access-log lines or a head (R-22). */
+fun clinicsInLog(db: Database): List<Long> = transaction(db) {
+    (AccessLogTable.select(AccessLogTable.clinicId).withDistinct().map { it[AccessLogTable.clinicId] } +
+        AccessLogHeads.selectAll().map { it[AccessLogHeads.clinicId] }).distinct()
+}
+
+/**
+ * R-22, R-25 (F6, A12): verifies every clinic's access log, from its latest checkpoint, writing a new one to [anchor]
+ * when given, and records the result as `ops_checks("access_log:<id>")` for the metrics. Run hourly by the
+ * `verify-access-logs` job, on the central server and on the desktop.
+ */
+fun verifyAccessLogs(db: Database, anchor: AccessLogAnchor? = null, now: Long = System.currentTimeMillis()) {
+    for (id in clinicsInLog(db)) {
+        val ok = anchor?.write(db, id, now = now)?.intact ?: verifyAccessLog(db, id, anchor?.latest(id))
+        transaction(db) {
+            OpsChecks.upsert {
+                it[name] = "access_log:$id"
+                it[OpsChecks.ok] = ok
+                it[at] = now
+            }
+        }
     }
 }
 
@@ -313,9 +356,13 @@ internal fun hashOf(prev: String, e: AccessEntry, key: ByteArray? = null): Strin
     val text = (listOf(prev, e.at, e.email, e.clinicId, e.document, e.action.name) + listOfNotNull(e.member) +
         listOfNotNull(e.change?.run { listOf(role, branch, staffType, oldRole, oldBranch, oldStaffType).joinToString("\u0001") }))
         .joinToString("\u0000")
-    val digest = key?.let { hmac(it, text) } ?: MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
-    return digest.joinToString("") { "%02x".format(it) }
+    return key?.let { hashOfText(text, it) } ?: MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).hex()
 }
+
+/** HMAC-SHA256 of [text] with [key], in hex: a version 3 hash, or an anchor line's mac (F6). */
+internal fun hashOfText(text: String, key: ByteArray): String = hmac(key, text).hex()
+
+private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
 /**
  * R-33, R-22 (C20, A03): erases [clinicId]'s chain and its head when its contract ends; its lines went to the clinic

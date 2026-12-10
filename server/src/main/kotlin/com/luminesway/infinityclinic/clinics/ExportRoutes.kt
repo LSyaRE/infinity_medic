@@ -19,6 +19,7 @@ import com.luminesway.infinityclinic.RestCertificates
 import com.luminesway.infinityclinic.Prescriptions
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessEntry
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
 import com.luminesway.infinityclinic.audit.changesData
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.audit.accessChainOf
@@ -55,9 +56,10 @@ import java.util.zip.ZipOutputStream
 
 /**
  * R-33 (Reglamento LOPDP art. 46): when the contract ends, the clinic gets **all** its data, and only then are the
- * copies erased. Who may call this (the administrator) is the route's check.
+ * copies erased. Who may call this (the administrator) is the route's check. [anchor]: the access log's checkpoints
+ * (F6, R-22), exported with the clinic and written afresh after a termination.
  */
-class ExportService(private val db: Database) {
+class ExportService(private val db: Database, private val anchor: AccessLogAnchor? = null) {
 
     sealed interface Termination {
         /** [accessLogTail]: the lines after the last export, oldest first, which the ZIP lacks (C37, see [TerminationReceipt]). */
@@ -106,9 +108,13 @@ class ExportService(private val db: Database) {
      * Erases [clinic] and everything in it, physically: the only purge of clinical records there is, asked for by the
      * clinic itself after receiving its data (R-33). Needs [typedName] to be its name and an export at or after its
      * last change. Its access-log chain goes too (C20, R-22 vs R-33: it is in the export), without touching the other
-     * clinics' chains (A03, see [eraseAccessLogOf]); the DELETE line logged last is all that stays of it.
+     * clinics' chains (A03, see [eraseAccessLogOf]); the DELETE line logged last is all that stays of it. Its chain
+     * then starts again at that line, so a fresh checkpoint verified from the start is written (F6).
      */
-    fun terminate(clinic: Clinic, typedName: String, by: String): Termination = transaction(db) {
+    fun terminate(clinic: Clinic, typedName: String, by: String): Termination = terminateInDb(clinic, typedName, by)
+        .also { if (it is Termination.Done) anchor?.write(db, clinic.id, fromStart = true) }
+
+    private fun terminateInDb(clinic: Clinic, typedName: String, by: String): Termination = transaction(db) {
         val id = clinic.id
         if (typedName.trim() != clinic.name) return@transaction Termination.NameMismatch
         val exportedAt = Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.exportedAt]

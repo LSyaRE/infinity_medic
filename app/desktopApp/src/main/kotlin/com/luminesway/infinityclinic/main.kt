@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.Window
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
+import com.luminesway.infinityclinic.audit.deriveAccessLogKey
 import com.luminesway.infinityclinic.ui.logoPainter
 import androidx.compose.ui.window.application
 import java.io.File
@@ -25,7 +27,9 @@ fun main() {
     }
     // R-23: backups next to the database. A restore asked for in Settings applies here, before the database opens.
     // ponytail: assumes no other window of the app has this database open; check the port first if that happens.
-    val backups = LocalBackups(db.path, key, File(localDataDir, "backups"))
+    // F6, R-22: the access log's checkpoints, next to the database, signed with the key derived from the database key.
+    val anchorDir = File(localDataDir, "anchor")
+    val backups = LocalBackups(db.path, key, File(localDataDir, "backups"), AccessLogAnchor(anchorDir, deriveAccessLogKey(key)))
     try {
         backups.applyPendingRestore()
     } catch (e: Exception) {
@@ -35,7 +39,10 @@ fun main() {
     desktopBackups = backups
     desktopSyncKey = key // R-23: the sync state is encrypted with a key derived from it (F1 T7)
     // false: something already serves the port, the app uses it. A07, R-23: a schema migration waits for a verified backup.
-    startLocalServer(db.path, key = key, beforeMigrating = { backups.backUp().error?.let { error("Backup before migrating failed: $it") } })
+    startLocalServer(
+        db.path, key = key, anchorDir = anchorDir,
+        beforeMigrating = { backups.backUp().error?.let { error("Backup before migrating failed: $it") } },
+    )
     runApp()
 }
 

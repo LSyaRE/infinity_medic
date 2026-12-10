@@ -39,3 +39,5 @@ CREATE INDEX clinic_exports_clinic_id ON clinic_exports (clinic_id);
 CREATE TABLE IF NOT EXISTS server_meta ("key" VARCHAR(40) NOT NULL PRIMARY KEY, "value" TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token_hash VARCHAR(64) PRIMARY KEY, email VARCHAR(320) NOT NULL, created_at BIGINT NOT NULL, last_seen_at BIGINT NOT NULL);
 CREATE INDEX sessions_email ON sessions (email);
+-- A07/A12 (created early by F6): results of operational checks (restore test, access-log verification). No personal data.
+CREATE TABLE IF NOT EXISTS ops_checks ("name" VARCHAR(80) PRIMARY KEY, ok BOOLEAN NOT NULL, "at" BIGINT NOT NULL);

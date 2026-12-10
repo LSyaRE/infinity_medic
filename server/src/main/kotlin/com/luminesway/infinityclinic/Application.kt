@@ -35,6 +35,11 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
+import com.luminesway.infinityclinic.audit.accessLogKeyOf
+import com.luminesway.infinityclinic.audit.verifyAccessLogs
+import java.io.File
 
 /**
  * The central server. A07: on PostgreSQL from CLINIC_DB_URL (see [centralDb]); only in development (gradlew
@@ -50,8 +55,10 @@ fun main() {
         System.err.println(e.message)
         exitProcess(2)
     }
+    val anchorDir = System.getenv("ACCESS_LOG_ANCHOR_DIR")?.takeIf { it.isNotBlank() }?.let(::File)
     embeddedServer(Netty, port = serverPort(System.getenv("PORT")), host = "0.0.0.0") {
-        module(db, accessLogKey = logKey)
+        if (anchorDir == null && !development) log.warn("Access log anchor is off (R-22): set ACCESS_LOG_ANCHOR_DIR")
+        module(db, accessLogKey = logKey, anchorDir = anchorDir)
         requireClientVersion()
     }.start(wait = true)
 }
@@ -68,7 +75,7 @@ internal fun serverPort(env: String?): Int = env?.trim()?.toIntOrNull() ?: SERVE
  * e.g. by another open window or `gradlew :server:run`. The database opens first, so a wrong key fails here, loudly.
  * Apps older than [minClientVersion] get 426 (A06, R-12; tests raise it to play an outdated desktop).
  * [beforeMigrating] runs before a schema migration (A07, R-23: the desktop backs up there, see [connectDatabase]).
- * The access log is keyed with [deriveAccessLogKey] of [key] (F6, R-22).
+ * The access log is keyed with [deriveAccessLogKey] of [key], with its checkpoints in [anchorDir] (F6, R-22).
  */
 fun startLocalServer(
     dbPath: String,
@@ -76,11 +83,12 @@ fun startLocalServer(
     key: String? = null,
     minClientVersion: String = MIN_CLIENT_VERSION,
     beforeMigrating: () -> Unit = {},
+    anchorDir: File? = null,
 ): Boolean = try {
     val db = connectDatabase(dbPath, key, beforeMigrating = beforeMigrating)
     embeddedServer(Netty, port = port, host = "127.0.0.1") {
         // The desktop never exposes metrics, whatever its environment says.
-        module(db, metricsToken = null, accessLogKey = key?.let(::deriveAccessLogKey))
+        module(db, metricsToken = null, accessLogKey = key?.let(::deriveAccessLogKey), anchorDir = anchorDir)
         requireClientVersion(minClientVersion)
     }.start(wait = false)
     true
@@ -91,14 +99,19 @@ fun startLocalServer(
 /**
  * [metricsToken]: `/metrics` exists only with it (A12, see [installMetrics]); the desktop passes null.
  * [accessLogKey]: signs the access log (F6, R-22, see [setAccessLogKey]); null leaves a key set before as it is.
+ * [anchorDir]: where the access log's checkpoints go ([AccessLogAnchor]); null: verified from the chain alone.
  */
 fun Application.module(
     db: Database = connectDatabase(),
     operatorToken: String? = System.getenv("OPERATOR_TOKEN"),
     metricsToken: String? = System.getenv("METRICS_TOKEN"),
     accessLogKey: ByteArray? = null,
+    anchorDir: File? = null,
 ) {
     accessLogKey?.let { setAccessLogKey(db, it) }
+    val anchor = anchorDir?.let { AccessLogAnchor(it, accessLogKeyOf(db)) }
+    // F6, R-22, R-25: each clinic's log verified from its checkpoint every hour, here and on the desktop (A12 reads it).
+    scheduleJob(db, "verify-access-logs", 1.hours) { verifyAccessLogs(db, anchor) }
     val authService = AuthService(db)
     metricsToken?.takeIf { it.isNotBlank() }?.let { installMetrics(it) }
     // Development only (IntelliJ runs with -Dio.ktor.development=true): a known account to try the app.
@@ -134,9 +147,9 @@ fun Application.module(
         get("/health/live") { call.respond(HttpStatusCode.OK) }
         get("/health/ready") { call.respond(if (databaseReady(db)) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable) }
         authRoutes(authService)
-        clinicRoutes(ClinicService(db), PatientService(db), MemberService(db), ConsultationService(db))
+        clinicRoutes(ClinicService(db), PatientService(db, anchor), MemberService(db), ConsultationService(db))
         incidentRoutes(IncidentService(db), ClinicService(db), operatorToken)
-        exportRoutes(ExportService(db), ClinicService(db))
+        exportRoutes(ExportService(db, anchor), ClinicService(db))
         historyPdfRoutes(HistoryPdfService(db), ClinicService(db))
         restCertificateRoutes(RestCertificateService(db), ClinicService(db))
         prescriptionRoutes(PrescriptionService(db), ClinicService(db))

@@ -9,6 +9,7 @@ import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.ACCESS_LOG_BATCH
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
 import com.luminesway.infinityclinic.audit.AccessLogImport
 import com.luminesway.infinityclinic.audit.AccessLogImported
 import com.luminesway.infinityclinic.audit.AccessLogLine
@@ -90,7 +91,8 @@ internal fun reapplyErasures(db: Database, requests: List<ResultRow>) = transact
     }
 }
 
-class PatientService(private val db: Database) {
+/** [anchor]: the access log's checkpoints, so a clinic's log is verified from its latest one (F6, R-22). */
+class PatientService(private val db: Database, private val anchor: AccessLogAnchor? = null) {
 
     /**
      * Live patients of [clinicIds], newest first like the app's table; with [branchId], only that branch's. Logs, in the
