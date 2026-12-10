@@ -650,7 +650,13 @@
     <string name="prescription_dose">Dose*</string>
     <string name="prescription_frequency">Frequency*</string>
     <string name="prescription_days">Duration (days)*</string>
-    <string name="prescription_quantity">Total quantity*</string>
+    <string name="prescription_amount">Quantity*</string>
+    <string name="prescription_unit">Unit or presentation*</string>
+    <string name="prescription_antimicrobial">Antimicrobial (the prescription is valid for 3 days)</string>
+    <string name="prescription_indications">Instructions for the patient</string>
+    <string name="prescription_indications_hint">Printed on the prescription's tear-off part, with each medicine's dosage. Optional.</string>
+    <string name="prescription_warning_signs">Warning signs</string>
+    <string name="prescription_recommendations">Recommendations</string>
     <string name="prescription_add_item">Add medicine</string>
     <string name="prescription_remove_item">Remove medicine</string>
     <string name="prescription_issue">Issue prescription</string>
@@ -665,6 +671,8 @@
     <string name="prescription_void_title">Void the prescription?</string>
     <string name="prescription_void_body">It stays in the record marked as voided, with your name and the date. This cannot be undone.</string>
     <string name="prescription_voided_done">Prescription voided.</string>
+    <string name="prescription_error_amount">Enter a number from 1 to 999</string>
+    <string name="prescription_error_note_too_long">Warning signs and recommendations take up to 1000 characters each</string>
     <string name="prescription_error_no_items">Add at least one medicine</string>
     <string name="prescription_error_incomplete">Fill in the fields marked * for each medicine</string>
     <string name="prescription_error_duration">The duration must be a number of days above zero</string>
