@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.resources.*
+import com.luminesway.infinityclinic.ui.AllergyStrip
 import com.luminesway.infinityclinic.ui.EmptyState
 import com.luminesway.infinityclinic.ui.LabeledValue
 import com.luminesway.infinityclinic.ui.SectionHeader
@@ -21,8 +22,8 @@ internal fun PatientSummary.hasBaseline(): Boolean =
 
 /**
  * The «Allergies and history» section of a patient's record: blood type, allergies, chronic conditions and current
- * medication, for the health chain only (R-21). Allergies come first and stand out (patient safety), in
- * `secondaryContainer`, never in `error`, which is kept for errors.
+ * medication, for the health chain only (R-21). Allergies come first, in the same [AllergyStrip] as everywhere else
+ * (patient safety).
  *
  * Edits go through the patient form («Editar», the page's main action, drawn by the caller); the server keeps every
  * replaced version (R-12), shown by [onShowHistory]. Without any of the four fields an [EmptyState] offers to record them.
@@ -56,16 +57,7 @@ fun PatientBaselineScreen(
             }
             return@Column
         }
-        Surface(shape = MaterialTheme.shapes.large, color = colors.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text(stringResource(Res.string.baseline_allergies), style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    patient.allergies?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.baseline_no_allergies),
-                    style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer,
-                )
-            }
-        }
+        AllergyStrip(patient.allergies) // R-43: the same strip as the band and the prescription
         if (listOf(patient.bloodType, patient.conditions, patient.medications).all { it.isNullOrBlank() }) return@Column
         Spacer(Modifier.height(12.dp))
         Surface(

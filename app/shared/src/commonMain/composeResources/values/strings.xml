@@ -631,7 +631,7 @@
     <string name="rest_certificate_employer">Empresa</string>
     <string name="rest_certificate_job">Puesto de trabajo</string>
     <string name="rest_certificate_symptomatic">Presenta síntomas</string>
-    <string name="rest_certificate_issue">Emitir</string>
+    <string name="rest_certificate_issue">Emitir certificado</string>
     <string name="rest_certificate_issued">Certificado emitido.</string>
     <string name="rest_certificate_issue_failed">No se pudo emitir el certificado. Revisa los datos e inténtalo de nuevo.</string>
     <string name="rest_certificate_already_annulled">Alguien ya anuló ese certificado. Se muestra el que lo reemplaza.</string>
@@ -727,7 +727,7 @@
     <string name="consent_revoke">Revocar</string>
     <string name="consent_revoke_title">¿Revocar el consentimiento?</string>
     <string name="consent_revoke_body">Se añadirá una revocatoria; el consentimiento original se conserva. Imprímela para que la firme el paciente o su representante.</string>
-    <string name="consent_record">Registrar</string>
+    <string name="consent_record">Registrar consentimiento</string>
     <string name="consent_saved">Consentimiento registrado.</string>
     <string name="consent_revoked_done">Consentimiento revocado.</string>
     <string name="consent_save_failed">No se pudo registrar. Revisa los datos e inténtalo de nuevo.</string>
@@ -901,8 +901,6 @@
     <string name="baseline_empty_title">Sin antecedentes registrados</string>
     <string name="baseline_empty_body">Registra grupo sanguíneo, alergias, enfermedades crónicas y medicación antes de atender.</string>
     <string name="baseline_record">Registrar antecedentes</string>
-    <string name="baseline_allergies">Alergias</string>
-    <string name="baseline_no_allergies">Sin alergias registradas (no significa que no tenga).</string>
     <string name="prescriptions_empty_title">Sin recetas</string>
     <string name="prescriptions_empty_body">Las recetas se emiten desde una consulta de la historia clínica.</string>
     <string name="prescriptions_error_title">No se pudieron cargar las recetas</string>
@@ -1000,4 +998,29 @@
         <item quantity="one">%1$d consentimiento</item>
         <item quantity="other">%1$d consentimientos</item>
     </plurals>
+    <string name="step_optional">Opcional · %1$s</string>
+    <string name="review_step">Revisar</string>
+    <string name="review_step_hint">Comprueba lo que se guardará.</string>
+    <string name="review_action">Revisar</string>
+    <string name="review_locked">Una vez guardado, no se puede editar ni borrar.</string>
+    <string name="review_correct_later">Si algo está mal, se corrige con un registro nuevo y el original se conserva.</string>
+    <string name="review_yes">Sí</string>
+    <string name="prescription_step_medicines">Medicamentos</string>
+    <string name="prescription_step_medicines_hint">Nombre genérico (DCI) primero; dosis, frecuencia y duración de cada uno.</string>
+    <string name="consent_step_kind">Tipo y estado</string>
+    <string name="consent_step_kind_hint">Si el paciente acepta o se niega, y qué tipo de procedimiento y de atención es.</string>
+    <string name="consent_step_procedure">Procedimiento</string>
+    <string name="consent_step_procedure_hint">Qué se hará, en qué servicio, cómo y cuánto dura.</string>
+    <string name="consent_step_risks">Beneficios y riesgos</string>
+    <string name="consent_step_risks_hint">Lo que el paciente gana y lo que arriesga, también lo propio de su caso.</string>
+    <string name="consent_step_after">Alternativas y cuidados posteriores</string>
+    <string name="consent_step_after_hint">Otras opciones, el manejo después y qué pasa si no se hace.</string>
+    <string name="consent_group_decision">Decisión</string>
+    <string name="consent_group_kind">Tipo de procedimiento</string>
+    <string name="consent_group_setting">Tipo de atención</string>
+    <string name="exam_kind">Tipo de examen</string>
+    <string name="date_placeholder">dd/mm/aaaa</string>
+    <string name="date_invalid">Esa fecha no existe; escríbela como dd/mm/aaaa</string>
+    <string name="date_before_min">No puede ser antes del %1$s</string>
+    <string name="date_after_max">No puede ser después del %1$s</string>
 </resources>

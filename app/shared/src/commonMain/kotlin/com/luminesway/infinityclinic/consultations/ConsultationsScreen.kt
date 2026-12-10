@@ -28,7 +28,10 @@ import com.luminesway.infinityclinic.ui.LabeledValue
 import com.luminesway.infinityclinic.ui.SectionHeader
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
+import com.luminesway.infinityclinic.ui.DialogStep
+import com.luminesway.infinityclinic.ui.ReviewStep
 import com.luminesway.infinityclinic.ui.StepDialog
+import com.luminesway.infinityclinic.ui.StepFlow
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
@@ -383,13 +386,18 @@ private val DiagnosisKind.label get() = when (this) {
 }
 
 /** The form is split in steps ([StepDialog]), like the new patient one, so it never shows a wall of fields. */
-private enum class ConsultationStep(val title: StringResource, val hint: StringResource) {
+private enum class ConsultationStep(override val title: StringResource, override val hint: StringResource) : DialogStep {
     REASON(Res.string.consultation_step_reason, Res.string.consultation_step_reason_hint),
     VITALS(Res.string.consultation_step_vitals, Res.string.consultation_step_vitals_hint),
     EXAM(Res.string.consultation_step_exam, Res.string.consultation_step_exam_hint),
     DIAGNOSES(Res.string.consultation_step_diagnoses, Res.string.consultation_step_diagnoses_hint),
     PLAN(Res.string.consultation_step_plan, Res.string.consultation_step_plan_hint),
+    /** R-12: what will be stored, before saving it for good. */
+    REVIEW(Res.string.review_step, Res.string.review_step_hint),
 }
+
+/** A [StepDialog]'s content width when the window is 600dp or wider: fields go in two columns from here. */
+internal val TwoColumnDialog = 480.dp
 
 private val ConsultationError.step get() = when (this) {
     ConsultationError.REASON_REQUIRED, ConsultationError.ATTENDED_IN_FUTURE, ConsultationError.ATTENDED_TIME_INVALID -> ConsultationStep.REASON
@@ -405,7 +413,10 @@ private val ConsultationError.message get() = when (this) {
     ConsultationError.ATTENDED_TIME_INVALID -> Res.string.consultation_attended_time_invalid
 }
 
-/** New consultation or correction ([ConsultationDraft.replaces]), [allergies] on top; [onSave] gets it cleaned and valid. */
+/**
+ * New consultation or correction ([ConsultationDraft.replaces]), [allergies] on top; [onSave] gets it cleaned and
+ * valid. It ends on a [ReviewStep] of what will be stored (R-12).
+ */
 @Composable
 private fun ConsultationDialog(
     initial: ConsultationDraft,
@@ -415,41 +426,29 @@ private fun ConsultationDialog(
     onSave: (Consultation) -> Unit,
 ) {
     var d by remember { mutableStateOf(initial) }
-    var step by remember { mutableStateOf(ConsultationStep.REASON) }
-    var attempted by remember { mutableStateOf(emptySet<ConsultationStep>()) }
+    val flow = remember { StepFlow(ConsultationStep.REASON) }
+    val step = flow.step
     var query by remember { mutableStateOf("") }
     var confirmDiscard by remember { mutableStateOf(false) }
-    val steps = ConsultationStep.entries
-    val isLast = step == steps.last()
     val errors = d.errors(Clock.System.now().toEpochMilliseconds())
-    fun errorOf(s: ConsultationStep) = errors.firstOrNull { it.step == s && s in attempted }?.message
-    fun errorOf(e: ConsultationError) = e.message.takeIf { e in errors && e.step in attempted }
-    val next: () -> Unit = {
-        attempted = attempted + step
-        when {
-            errors.any { it.step == step } -> Unit
-            !isLast -> step = steps[step.ordinal + 1]
-            errors.isEmpty() -> onSave(d.toConsultation())
-            else -> step = errors.minOf { it.step }.also { attempted = attempted + it }
-        }
-    }
+    fun errorOf(s: ConsultationStep) = errors.firstOrNull { it.step == s && flow.showsErrors(s) }?.message
+    fun errorOf(e: ConsultationError) = e.message.takeIf { e in errors && flow.showsErrors(e.step) }
     val cancel: () -> Unit = { if (d != initial) confirmDiscard = true else onDismiss() }
 
     StepDialog(
         title = stringResource(if (initial.replaces == null) Res.string.consultation_new else Res.string.consultation_correct_title),
-        step = step.ordinal,
-        stepCount = steps.size,
-        stepTitle = stringResource(step.title),
-        stepHint = stringResource(step.hint),
+        flow = flow,
+        steps = ConsultationStep.entries,
+        invalid = errors.mapTo(HashSet()) { it.step },
         saveLabel = stringResource(Res.string.consultation_save),
         saving = saving,
         onCancel = cancel,
-        onBack = { step = steps[step.ordinal - 1] },
-        onNext = next,
+        onSave = { onSave(d.toConsultation()) },
+        review = true,
         header = { AllergyStrip(allergies, Modifier.padding(bottom = 8.dp)) }, // R-43: in sight on every step
     ) {
         // R-12: say up front that the original is kept.
-        if (initial.replaces != null) {
+        if (initial.replaces != null && step != ConsultationStep.REVIEW) {
             Text(stringResource(Res.string.consultation_correct_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
         }
@@ -478,11 +477,23 @@ private fun ConsultationDialog(
                 Field(d.history, { d = d.copy(history = it) }, Res.string.consultation_history, multiline = true)
             }
             ConsultationStep.VITALS -> {
-                Vital.entries.forEach { v ->
-                    Field(
-                        d.vitals[v].orEmpty(), { d = d.copy(vitals = d.vitals + (v to it)) }, v.label,
-                        keyboardType = if (v.decimal) KeyboardType.Decimal else KeyboardType.Number,
-                    )
+                BoxWithConstraints {
+                    // Two columns once the dialog is at its full width (window 600dp or more).
+                    val perRow = if (maxWidth >= TwoColumnDialog) 2 else 1
+                    Column {
+                        Vital.entries.chunked(perRow).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                row.forEach { v ->
+                                    Box(Modifier.weight(1f)) {
+                                        Field(
+                                            d.vitals[v].orEmpty(), { d = d.copy(vitals = d.vitals + (v to it)) }, v.label,
+                                            keyboardType = if (v.decimal) KeyboardType.Decimal else KeyboardType.Number,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 errorOf(step)?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
@@ -500,6 +511,29 @@ private fun ConsultationDialog(
                 errorOf(step)?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
             ConsultationStep.PLAN -> Field(d.plan, { d = d.copy(plan = it) }, Res.string.consultation_plan, multiline = true)
+            ConsultationStep.REVIEW -> {
+                val c = d.toConsultation()
+                val attended = c.attendedAt
+                val kinds = DiagnosisKind.entries.associateWith { stringResource(it.label) }
+                ReviewStep(
+                    listOf(
+                        Res.string.consultation_reason to c.reason,
+                        Res.string.consultation_attended_on to when {
+                            attended == null -> localDay(Clock.System.now().toEpochMilliseconds()).display()
+                            c.attendedDayOnly -> localDay(attended).display()
+                            else -> displayTime(attended)
+                        },
+                        Res.string.consultation_transcribed to stringResource(Res.string.review_yes).takeIf { c.transcribedFromPaper },
+                        Res.string.consultation_current_illness to c.currentIllness,
+                        Res.string.consultation_history to c.history,
+                    ) + Vital.entries.map { it.label to d.vitals[it]?.trim() } + listOf(
+                        Res.string.consultation_exam to c.exam,
+                        Res.string.consultation_step_diagnoses to c.diagnoses.joinToString("\n") { "${it.code} ${it.description} (${kinds[it.kind]})" },
+                        Res.string.consultation_plan to c.plan,
+                    ),
+                    correctionHint = initial.replaces?.let { stringResource(Res.string.consultation_correct_hint) },
+                )
+            }
         }
     }
 

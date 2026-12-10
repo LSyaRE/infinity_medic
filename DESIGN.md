@@ -180,8 +180,8 @@ surfaces get lighter, it is not an inversion of light. "Personalizado" derives t
 
 **The One Voice Rule.** Teal marks what you can act on. If it is teal and you cannot click it, it is wrong.
 
-**The Red Means Danger Rule.** `error` is for errors, destructive actions and no-shows; never for emphasis or
-decoration.
+**The Red Means Danger Rule.** `error` is for errors, destructive actions, no-shows and the patient's allergies
+(`errorContainer` in the `AllergyStrip`, with its icon and «Alergias:»); never for emphasis or decoration.
 
 **The Not Color Alone Rule.** Every state carried by color (error, status, sync, selection) also has an icon or a
 word.
@@ -295,10 +295,11 @@ screen follows:
   disabled meanwhile), `ConfirmDialog` (yes/no before delete, remove or discard; confirm in `error`, "Cancelar" or
   "Seguir editando" beside it), `PasswordField` (masked, full width, password keyboard; an eye button shows or hides each field on its own),
   `DiagnosisPicker` (CIE‑10 search field by code or words, up to 8 matches below it; the only way to enter a diagnosis, R-13),
-  `DateField` (read-only dd/mm/yyyy field with a calendar button; a click opens the Material date picker, limited to `min`..`max`; every date the user enters),
+  `DateField` (dd/mm/yyyy typed as digits, slashes added on their own, or picked from the calendar button; only real days in `min`..`max` reach the caller, a wrong one says why in the supporting line and leaving the field brings back the last good day; every date the user enters),
   `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive),
   `CheckboxRow` (checkbox and its label as one toggle target; every yes/no option of a form),
-  `StepDialog` (long form in steps: progress bar, "Paso n de m · …" and hint, Cancelar / Volver / Siguiente; new patient, consultation),
+  `StepDialog` + `StepFlow` (long form in steps: one height on every step (the window's, up to 720dp) so the buttons never jump, only the fields scroll; step chips that jump to any step before the first invalid one (✓ / ⚠ once left), "Paso n de m · …" and hint («Opcional · …» on optional steps); Cancelar left, Volver / Siguiente / save right, in two rows below 480dp; a step's errors show when leaving it; new patient, consultation, prescription, consent),
+  `ReviewStep` (last step before storing a clinical record, R-12: an icon note that it can't be edited once saved and how it is corrected (for a correction, that the original is kept), then the non-blank values as `LabeledValue`s; its button names the consequence, the one before it reads «Revisar»),
   `LabeledValue` (muted `labelMedium` label above its `bodyMedium` value; every read-only field, drops out when blank),
   `SectionHeader` (back arrow, `headlineSmall` title named like its overview tile, secondary controls at the end; every screen that replaces the patient overview),
   `PatientBand` (the open patient's title row: «Pacientes ›» breadcrumb to the list, initials avatar, name in `headlineSmall` (document instead under R-08), "Doc. · edad · sucursal", the page action / ⋮ / ✕ at the end, `AllergyStrip` below for the health chain only; pinned above the overview and every patient section),
@@ -347,8 +348,15 @@ screen follows:
   "Certificado" (with diagnoses and a rest limit, R-44), "Consentimiento", "Exámenes" (opens a new order on that
   consultation in Exámenes). What was issued from it sits collapsed behind one summary line ("› 1 receta ·
   1 certificado · 1 consentimiento", none when nothing was issued); expanded, each document has its own ⋮. The
-  card's ⋮ → "Corregir" opens the 5-step form (motivo → signos vitales → examen → diagnósticos with
-  `DiagnosisPicker` → plan) on its data and saves a new version (R-12). "Ver versiones anteriores (n)" lists the
+  card's ⋮ → "Corregir" opens the same form (motivo → signos vitales, two columns from a 600dp window → examen →
+  diagnósticos with `DiagnosisPicker` → plan → revisar) on its data, every step reachable from the chips, and saves a
+  new version (R-12). Every clinical record ends on a `ReviewStep` before "Guardar consulta" / "Emitir receta" /
+  "Registrar consentimiento" (step dialogs) or "Emitir certificado" / "Pedir exámenes" (a short dialog whose
+  "Revisar" swaps the form for the review, "Volver" back). The prescription is a `StepDialog` (Medicamentos: one
+  outlined block per medicine, concentration · form and dose · frequency · duration on one row from a 600dp window →
+  Indicaciones → Revisar); the consent follows form 024 (Tipo y estado, with the chip groups «Decisión», «Tipo de
+  procedimiento», «Tipo de atención» → Procedimiento → Beneficios y riesgos → Alternativas y cuidados posteriores,
+  with the witness and the fixed text → Revisar). "Ver versiones anteriores (n)" lists the
   replaced ones, muted and marked "Reemplazada el …". The consultation form and the new-prescription dialog keep the
   `AllergyStrip` on top, outside their scroll (R-43). "Recetas" in the overview is a read-only list with one muted
   line saying prescriptions are issued from a consultation in Historia clínica.
@@ -357,8 +365,9 @@ screen follows:
   never shows more than ~4 fields at once: 1 Identificación (full name*, ID document*, date of birth* with picker
   and live age, biological sex* as chips), 2 Contacto (phone, email, address), 3 Contacto de emergencia (name,
   relationship, phone), 4 Salud (blood type chips, tap again to clear; allergies, chronic conditions, current
-  medication). Only step 1 is required; the rest can be passed with "Siguiente". A step's errors appear when the
-  user tries to leave it, then update live; space for the message is always reserved so fields don't jump.
+  medication). Only step 1 is required: "Guardar paciente" is on every step, enabled once step 1 is valid, beside an
+  outlined "Siguiente"; steps 2–4 say «Opcional · …» and are reached with "Siguiente" or the step chips. A step's
+  errors appear when the user tries to leave it, then update live; space for the message is always reserved so fields don't jump.
   Vitals (weight, height, pressure) are not asked here: they belong to each consultation. Clicking outside doesn't close it (no lost typing); Esc
   and "Cancelar" do. On save the patient goes first in the list and their overview opens.
 - **Pagination (reusable, `ui/Pagination.kt`):** hidden until the list fills one page. any paged list uses

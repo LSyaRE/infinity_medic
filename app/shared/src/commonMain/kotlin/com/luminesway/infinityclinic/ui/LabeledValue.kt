@@ -18,10 +18,15 @@ import org.jetbrains.compose.resources.stringResource
  * clinical baseline). Nothing is drawn when [value] is null or blank, so optional fields simply drop out.
  */
 @Composable
-fun LabeledValue(label: StringResource, value: String?, modifier: Modifier = Modifier) {
+fun LabeledValue(label: StringResource, value: String?, modifier: Modifier = Modifier) =
+    LabeledValue(stringResource(label), value, modifier)
+
+/** [LabeledValue] with a label already resolved ([ReviewStep] drops the form's «*»). */
+@Composable
+fun LabeledValue(label: String, value: String?, modifier: Modifier = Modifier) {
     if (value.isNullOrBlank()) return
     Column(modifier) {
-        Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }

@@ -22,21 +22,30 @@ import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DateField
+import com.luminesway.infinityclinic.ui.DialogStep
 import com.luminesway.infinityclinic.ui.StepDialog
+import com.luminesway.infinityclinic.ui.StepFlow
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.number
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** The form is split in short steps so registering doesn't feel like a wall of fields. */
-enum class NewPatientStep(val title: StringResource, val hint: StringResource) {
+/**
+ * The form is split in short steps so registering doesn't feel like a wall of fields. Only identification (and the
+ * representative, when there is one) is required: the patient can be saved from there and the rest is [optional].
+ */
+enum class NewPatientStep(
+    override val title: StringResource,
+    override val hint: StringResource,
+    override val optional: Boolean = false,
+) : DialogStep {
     IDENTITY(Res.string.new_patient_step_identity, Res.string.new_patient_step_identity_hint),
     /** R-06: only shown for minors and the legally incapable. */
     REPRESENTATIVE(Res.string.new_patient_step_representative, Res.string.new_patient_step_representative_hint),
-    CONTACT(Res.string.new_patient_step_contact, Res.string.new_patient_step_contact_hint),
-    EMERGENCY(Res.string.new_patient_step_emergency, Res.string.new_patient_step_emergency_hint),
-    HEALTH(Res.string.new_patient_step_health, Res.string.new_patient_step_health_hint),
+    CONTACT(Res.string.new_patient_step_contact, Res.string.new_patient_step_contact_hint, optional = true),
+    EMERGENCY(Res.string.new_patient_step_emergency, Res.string.new_patient_step_emergency_hint, optional = true),
+    HEALTH(Res.string.new_patient_step_health, Res.string.new_patient_step_health_hint, optional = true),
 }
 
 /** Where each validation problem is shown: its step and its message. */
@@ -82,7 +91,8 @@ internal fun patientSteps(showClinical: Boolean, withRepresentative: Boolean): L
 
 /**
  * New patient form in a modal, one short step at a time. UI only: the caller decides where the patient goes.
- * Only identification is required; the other steps can be passed with "Siguiente" and filled in later.
+ * Only identification is required: "Guardar paciente" is on every step, enabled once it is valid; the other steps can
+ * be reached with "Siguiente" or the step list and filled in now or later.
  * The caller closes it once the server confirms; while [saving], the save button is disabled.
  * Clicking outside doesn't close it, so typed data isn't lost by accident; Esc and "Cancelar" do.
  * With [branches], the user picks the one registering the patient ([initialBranchId] preselected); it is required.
@@ -122,10 +132,11 @@ fun NewPatientDialog(
     val uid = remember { p?.uid ?: newUid() }
     var confirmDocument by remember { mutableStateOf<PatientSummary?>(null) }
     val save: (PatientSummary) -> Unit = { if (p != null && it.document != p.document) confirmDocument = it else onSave(it) }
-    var step by remember {
+    val flow = remember {
         val offered = patientSteps(showClinical, needsRepresentative(p?.birthDate, p?.legallyIncapable ?: false, today()))
-        mutableStateOf(initialStep.takeIf { it in offered } ?: NewPatientStep.IDENTITY)
+        StepFlow(initialStep.takeIf { it in offered } ?: NewPatientStep.IDENTITY)
     }
+    val step = flow.step
     var firstSurname by remember { mutableStateOf(p?.firstSurname ?: initialName) }
     var secondSurname by remember { mutableStateOf(p?.secondSurname.orEmpty()) }
     var firstName by remember { mutableStateOf(p?.firstName.orEmpty()) }
@@ -154,8 +165,6 @@ fun NewPatientDialog(
     var representativeDocumentType by remember { mutableStateOf(p?.representativeDocumentType ?: DocumentType.CEDULA) }
     var representativeRelation by remember { mutableStateOf(p?.representativeRelation.orEmpty()) }
     var representativePhone by remember { mutableStateOf(p?.representativePhone.orEmpty()) }
-    // A step shows its errors only after the user tried to leave it, then they update live while fixing.
-    var attempted by remember { mutableStateOf(emptySet<NewPatientStep>()) }
     val today = remember { today() }
     val withRepresentative = needsRepresentative(birthDate, legallyIncapable, today)
     // Typed representative data is dropped (not validated, not saved) once the step no longer applies.
@@ -167,53 +176,51 @@ fun NewPatientDialog(
         representativeDocument = rep(representativeDocument), representativeRelation = rep(representativeRelation),
         representativePhone = rep(representativePhone), representativeDocumentType = representativeDocumentType,
     )
-    fun errorOf(vararg kinds: PatientError) = kinds.firstOrNull { it in errors && it.step in attempted }?.message
+    // A step shows its errors only after the user tried to leave it, then they update live while fixing.
+    fun errorOf(vararg kinds: PatientError) = kinds.firstOrNull { it in errors && flow.showsErrors(it.step) }?.message
 
     val steps = patientSteps(showClinical, withRepresentative)
-    val index = steps.indexOf(step)
-    val isLast = step == steps.last()
-    val next: () -> Unit = next@{
-        if (saving) return@next
-        attempted = attempted + step
-        val date = birthDate
-        when {
-            errors.any { it.step == step } -> Unit // stay and show this step's errors
-            !isLast -> step = steps[index + 1]
-            // Editing keeps what the form doesn't show (clinic, branch name...); a reviewed name no longer needs review (R-01).
-            errors.isEmpty() && date != null -> save(
-                (p ?: PatientSummary("", "", "", date)).copy(
-                    uid = uid,
-                    nameNeedsReview = false,
-                    firstSurname = cleanName(firstSurname),
-                    secondSurname = cleanName(secondSurname).ifEmpty { null },
-                    firstName = cleanName(firstName),
-                    middleName = cleanName(middleName).ifEmpty { null },
-                    document = document.trim(),
-                    documentType = documentType,
-                    birthDate = date,
-                    phone = phone.orNull(),
-                    email = email.orNull(),
-                    sex = sex,
-                    address = address.orNull(),
-                    emergencyName = emergencyName.orNull(),
-                    emergencyRelation = emergencyRelation.orNull(),
-                    emergencyPhone = emergencyPhone.orNull(),
-                    bloodType = bloodType,
-                    allergies = allergies.orNull(),
-                    conditions = conditions.orNull(),
-                    medications = medications.orNull(),
-                    branchId = branchId,
-                    legallyIncapable = legallyIncapable,
-                    catastrophic = catastrophic,
-                    representativeName = cleanName(rep(representativeName)).ifEmpty { null },
-                    representativeDocument = rep(representativeDocument).orNull(),
-                    representativeRelation = rep(representativeRelation).orNull(),
-                    representativePhone = rep(representativePhone).orNull(),
-                    representativeDocumentType = representativeDocumentType.takeIf { withRepresentative },
-                ),
-            )
-            // An earlier step went invalid after leaving it (e.g. edited back): send the user there.
-            else -> step = errors.minOf { it.step }
+    val invalid = errors.mapTo(HashSet()) { it.step }
+    val saveValid: () -> Unit = saveValid@{
+        val date = birthDate ?: return@saveValid
+        // Editing keeps what the form doesn't show (clinic, branch name...); a reviewed name no longer needs review (R-01).
+        save(
+            (p ?: PatientSummary("", "", "", date)).copy(
+                uid = uid,
+                nameNeedsReview = false,
+                firstSurname = cleanName(firstSurname),
+                secondSurname = cleanName(secondSurname).ifEmpty { null },
+                firstName = cleanName(firstName),
+                middleName = cleanName(middleName).ifEmpty { null },
+                document = document.trim(),
+                documentType = documentType,
+                birthDate = date,
+                phone = phone.orNull(),
+                email = email.orNull(),
+                sex = sex,
+                address = address.orNull(),
+                emergencyName = emergencyName.orNull(),
+                emergencyRelation = emergencyRelation.orNull(),
+                emergencyPhone = emergencyPhone.orNull(),
+                bloodType = bloodType,
+                allergies = allergies.orNull(),
+                conditions = conditions.orNull(),
+                medications = medications.orNull(),
+                branchId = branchId,
+                legallyIncapable = legallyIncapable,
+                catastrophic = catastrophic,
+                representativeName = cleanName(rep(representativeName)).ifEmpty { null },
+                representativeDocument = rep(representativeDocument).orNull(),
+                representativeRelation = rep(representativeRelation).orNull(),
+                representativePhone = rep(representativePhone).orNull(),
+                representativeDocumentType = representativeDocumentType.takeIf { withRepresentative },
+            ),
+        )
+    }
+    // Enter / Done in a step's last field: on to the next step, or save on the last one.
+    val next: () -> Unit = {
+        if (!saving) {
+            if (step == steps.last()) { if (flow.finish(steps, invalid)) saveValid() } else flow.next(steps, invalid)
         }
     }
 
@@ -235,15 +242,14 @@ fun NewPatientDialog(
 
     StepDialog(
         title = stringResource(if (p == null) Res.string.patients_create else Res.string.patient_edit_title),
-        step = index,
-        stepCount = steps.size,
-        stepTitle = stringResource(step.title),
-        stepHint = stringResource(step.hint),
+        flow = flow,
+        steps = steps,
+        invalid = invalid,
         saveLabel = stringResource(if (p == null) Res.string.new_patient_save else Res.string.action_save_changes),
         saving = saving,
         onCancel = cancel,
-        onBack = { step = steps[index - 1] },
-        onNext = next,
+        onSave = saveValid,
+        saveFromFirstStep = true,
     ) {
         when (step) {
             NewPatientStep.IDENTITY -> {

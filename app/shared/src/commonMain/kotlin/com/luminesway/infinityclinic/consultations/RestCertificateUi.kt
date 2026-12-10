@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.luminesway.infinityclinic.patients.display
 import com.luminesway.infinityclinic.patients.today
 import com.luminesway.infinityclinic.ui.CheckboxRow
@@ -18,6 +19,7 @@ import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
+import com.luminesway.infinityclinic.ui.ReviewStep
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
@@ -81,6 +83,7 @@ internal fun RestCertificateDialog(
     var maternity by remember { mutableStateOf(replacing?.deliveredOn != null) }
     var delivered by remember { mutableStateOf(replacing?.deliveredOn) }
     var attempted by remember { mutableStateOf(false) }
+    var reviewing by remember { mutableStateOf(false) }
     val uid = remember { newUid() } // A08: one per dialog, so issuing twice stores one certificate
     val count = days.toIntOrNull()?.takeIf { it >= 1 }
     val cert = RestCertificate(
@@ -104,11 +107,30 @@ internal fun RestCertificateDialog(
     val hospitalizationError = stringResource(Res.string.rest_certificate_hospitalization_invalid)
         .takeIf { attempted && (hospitalizationMissing || RestCertificateError.HOSPITALIZATION_INVALID in errors) }
 
+    val valid = count != null && !hospitalizationMissing && errors.isEmpty()
+
+    // R-12: the form, then a review of what will be issued; Esc and Cancelar close it, a click outside doesn't.
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(if (replacing == null) Res.string.rest_certificate_new else Res.string.rest_certificate_replace)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (reviewing) Column(Modifier.verticalScroll(rememberScrollState())) {
+                ReviewStep(
+                    listOf(
+                        Res.string.rest_certificate_diagnosis to "${cert.diagnosis.code} · ${cert.diagnosis.description}",
+                        Res.string.rest_certificate_days_label to
+                            "${daysText(cert.days)} · ${stringResource(Res.string.rest_certificate_range, cert.from.display(), cert.to.display())}",
+                        Res.string.rest_certificate_admitted to cert.hospitalizedFrom?.display(),
+                        Res.string.rest_certificate_discharged to cert.hospitalizedTo?.display(),
+                        Res.string.rest_certificate_delivered to cert.deliveredOn?.display(),
+                        Res.string.rest_certificate_employer to cert.employer,
+                        Res.string.rest_certificate_job to cert.jobTitle,
+                        Res.string.rest_certificate_symptomatic to stringResource(Res.string.review_yes).takeIf { cert.symptomatic == true },
+                    ),
+                    correctionHint = replacing?.let { stringResource(Res.string.rest_certificate_replace_hint, it.id) },
+                )
+            } else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 replacing?.let {
                     Text(stringResource(Res.string.rest_certificate_replace_hint, it.id), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -154,10 +176,14 @@ internal fun RestCertificateDialog(
             }
         },
         confirmButton = {
-            LoadingButton(stringResource(Res.string.rest_certificate_issue), loading = saving, onClick = {
-                attempted = true
-                if (count != null && !hospitalizationMissing && errors.isEmpty()) onIssue(cert)
-            })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (reviewing) {
+                    OutlinedButton(onClick = { reviewing = false }) { Text(stringResource(Res.string.action_back)) }
+                    LoadingButton(stringResource(Res.string.rest_certificate_issue), loading = saving, onClick = { if (valid) onIssue(cert) })
+                } else {
+                    Button(onClick = { attempted = true; reviewing = valid }) { Text(stringResource(Res.string.review_action)) }
+                }
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
     )

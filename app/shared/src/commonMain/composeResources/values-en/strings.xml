@@ -630,7 +630,7 @@
     <string name="rest_certificate_employer">Employer</string>
     <string name="rest_certificate_job">Job title</string>
     <string name="rest_certificate_symptomatic">Has symptoms</string>
-    <string name="rest_certificate_issue">Issue</string>
+    <string name="rest_certificate_issue">Issue certificate</string>
     <string name="rest_certificate_issued">Certificate issued.</string>
     <string name="rest_certificate_issue_failed">Couldn’t issue the certificate. Check the data and try again.</string>
     <string name="rest_certificate_already_annulled">Someone already annulled that certificate. Its replacement is shown.</string>
@@ -726,7 +726,7 @@
     <string name="consent_revoke">Revoke</string>
     <string name="consent_revoke_title">Revoke the consent?</string>
     <string name="consent_revoke_body">A revocation will be added; the original consent is kept. Print it for the patient or their representative to sign.</string>
-    <string name="consent_record">Record</string>
+    <string name="consent_record">Record consent</string>
     <string name="consent_saved">Consent recorded.</string>
     <string name="consent_revoked_done">Consent revoked.</string>
     <string name="consent_save_failed">Couldn't record it. Check the data and try again.</string>
@@ -900,8 +900,6 @@
     <string name="baseline_empty_title">No history recorded</string>
     <string name="baseline_empty_body">Record blood type, allergies, chronic conditions and medication before seeing the patient.</string>
     <string name="baseline_record">Record history</string>
-    <string name="baseline_allergies">Allergies</string>
-    <string name="baseline_no_allergies">No allergies recorded (that doesn't mean there are none).</string>
     <string name="prescriptions_empty_title">No prescriptions</string>
     <string name="prescriptions_empty_body">Prescriptions are issued from a consultation in the clinical history.</string>
     <string name="prescriptions_error_title">Couldn't load the prescriptions</string>
@@ -999,4 +997,29 @@
         <item quantity="one">%1$d consent</item>
         <item quantity="other">%1$d consents</item>
     </plurals>
+    <string name="step_optional">Optional · %1$s</string>
+    <string name="review_step">Review</string>
+    <string name="review_step_hint">Check what will be stored.</string>
+    <string name="review_action">Review</string>
+    <string name="review_locked">Once saved, it can't be edited or deleted.</string>
+    <string name="review_correct_later">If something is wrong, it is corrected with a new record and the original is kept.</string>
+    <string name="review_yes">Yes</string>
+    <string name="prescription_step_medicines">Medicines</string>
+    <string name="prescription_step_medicines_hint">Generic name (INN) first; dose, frequency and duration of each.</string>
+    <string name="consent_step_kind">Type and status</string>
+    <string name="consent_step_kind_hint">Whether the patient accepts or refuses, and what type of procedure and care it is.</string>
+    <string name="consent_step_procedure">Procedure</string>
+    <string name="consent_step_procedure_hint">What will be done, in which service, how and how long it takes.</string>
+    <string name="consent_step_risks">Benefits and risks</string>
+    <string name="consent_step_risks_hint">What the patient gains and risks, including what is specific to their case.</string>
+    <string name="consent_step_after">Alternatives and aftercare</string>
+    <string name="consent_step_after_hint">Other options, care afterwards and what happens if it isn't done.</string>
+    <string name="consent_group_decision">Decision</string>
+    <string name="consent_group_kind">Type of procedure</string>
+    <string name="consent_group_setting">Type of care</string>
+    <string name="exam_kind">Type of exam</string>
+    <string name="date_placeholder">dd/mm/yyyy</string>
+    <string name="date_invalid">That date doesn't exist; type it as dd/mm/yyyy</string>
+    <string name="date_before_min">It can't be before %1$s</string>
+    <string name="date_after_max">It can't be after %1$s</string>
 </resources>

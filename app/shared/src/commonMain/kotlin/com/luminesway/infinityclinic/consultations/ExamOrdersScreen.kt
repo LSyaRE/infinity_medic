@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.confidentialFileName
@@ -24,6 +25,7 @@ import com.luminesway.infinityclinic.ui.LabeledValue
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
+import com.luminesway.infinityclinic.ui.ReviewStep
 import com.luminesway.infinityclinic.ui.SectionHeader
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
@@ -267,15 +269,32 @@ private fun ExamOrderDialog(
 ) {
     var d by remember { mutableStateOf(initial) }
     var attempted by remember { mutableStateOf(false) }
+    var reviewing by remember { mutableStateOf(false) }
     val errors = d.errors()
     val consultation = consultations.firstOrNull { it.id == d.consultationId }
     fun errorOf(vararg kinds: ExamOrderError) = kinds.firstOrNull { attempted && it in errors }?.message
 
+    val diagnoses = consultation?.diagnoses.orEmpty()
+    val diagnosis = diagnoses.firstOrNull { it.code == d.diagnosisCode } ?: diagnoses.firstOrNull()
+
+    // R-12: the form, then a review of what will be ordered; Esc and Cancelar close it, a click outside doesn't.
     AlertDialog(
-        onDismissRequest = {},
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(Res.string.exam_new)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (reviewing) Column(Modifier.verticalScroll(rememberScrollState())) {
+                val order = d.toOrder()
+                ReviewStep(
+                    listOf(
+                        Res.string.exam_kind to stringResource(d.kind.label),
+                        Res.string.exam_consultation to consultation?.let { "${it.reason} · ${displayTime(it.attendedAt ?: it.createdAt)}" },
+                        Res.string.exam_diagnosis to diagnosis?.let { "${it.code} ${it.description}" },
+                        Res.string.exam_items to order.items.joinToString("\n"),
+                        Res.string.exam_indication to order.indication,
+                    ),
+                )
+            } else Column(Modifier.verticalScroll(rememberScrollState())) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     ExamKind.entries.forEachIndexed { index, kind ->
                         SegmentedButton(
@@ -288,14 +307,13 @@ private fun ExamOrderDialog(
                     consultation, consultations, { "${it.reason} · ${displayTime(it.attendedAt ?: it.createdAt)}" },
                     { d = d.copy(consultationId = it.id, diagnosisCode = null) }, Res.string.exam_consultation,
                 )
-                val diagnoses = consultation?.diagnoses.orEmpty()
                 if (diagnoses.size > 1) {
                     ChoiceField(
-                        diagnoses.firstOrNull { it.code == d.diagnosisCode } ?: diagnoses.first(), diagnoses, { "${it.code} ${it.description}" },
+                        diagnosis, diagnoses, { "${it.code} ${it.description}" },
                         { d = d.copy(diagnosisCode = it.code) }, Res.string.exam_diagnosis,
                     )
                 } else {
-                    LabeledValue(Res.string.exam_diagnosis, diagnoses.firstOrNull()?.let { "${it.code} ${it.description}" }, Modifier.padding(bottom = 8.dp))
+                    LabeledValue(Res.string.exam_diagnosis, diagnosis?.let { "${it.code} ${it.description}" }, Modifier.padding(bottom = 8.dp))
                 }
                 Field(
                     d.itemsText, { d = d.copy(itemsText = it) }, Res.string.exam_items, multiline = true,
@@ -308,10 +326,14 @@ private fun ExamOrderDialog(
             }
         },
         confirmButton = {
-            LoadingButton(stringResource(Res.string.exam_order), loading = saving, onClick = {
-                attempted = true
-                if (errors.isEmpty()) onSave(d.toOrder())
-            })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (reviewing) {
+                    OutlinedButton(onClick = { reviewing = false }) { Text(stringResource(Res.string.action_back)) }
+                    LoadingButton(stringResource(Res.string.exam_order), loading = saving, onClick = { if (errors.isEmpty()) onSave(d.toOrder()) })
+                } else {
+                    Button(onClick = { attempted = true; reviewing = errors.isEmpty() }) { Text(stringResource(Res.string.review_action)) }
+                }
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
     )

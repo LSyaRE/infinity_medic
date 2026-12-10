@@ -3,8 +3,6 @@ package com.luminesway.infinityclinic.consultations
 import com.luminesway.infinityclinic.newUid
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,9 +17,12 @@ import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.AllergyStrip
 import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
-import com.luminesway.infinityclinic.ui.LoadingButton
+import com.luminesway.infinityclinic.ui.DialogStep
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
+import com.luminesway.infinityclinic.ui.ReviewStep
+import com.luminesway.infinityclinic.ui.StepDialog
+import com.luminesway.infinityclinic.ui.StepFlow
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
@@ -154,17 +155,7 @@ internal fun PrescriptionCard(p: Prescription, newer: Prescription?, actions: Li
                         style = typography.labelMedium, color = colors.error,
                     )
                 }
-                // LOS art. 7 g: the generic name first.
-                p.items.forEach { i ->
-                    Text(
-                        stringResource(
-                            Res.string.prescription_item_line,
-                            listOfNotNull(i.genericName, i.brandName?.let { "($it)" }, i.concentration, i.form).joinToString(" "),
-                            i.dose, i.frequency, i.route, i.durationDays, i.quantityText(),
-                        ),
-                        style = typography.bodyMedium,
-                    )
-                }
+                p.items.forEach { i -> Text(prescriptionLine(i), style = typography.bodyMedium) }
             }
             OverflowMenu(actions)
         }
@@ -234,7 +225,14 @@ private val PrescriptionError.message get() = when (this) {
     PrescriptionError.NOTE_TOO_LONG -> Res.string.prescription_error_note_too_long
 }
 
-/** Issue or reissue form; [onSave] gets it cleaned and valid. Errors show after the first try. */
+/** The prescription form's steps (R-43): the medicines, the tear-off indications, then the review (R-12). */
+private enum class PrescriptionStep(override val title: StringResource, override val hint: StringResource) : DialogStep {
+    MEDICINES(Res.string.prescription_step_medicines, Res.string.prescription_step_medicines_hint),
+    INDICATIONS(Res.string.prescription_indications, Res.string.prescription_indications_hint),
+    REVIEW(Res.string.review_step, Res.string.review_step_hint),
+}
+
+/** Issue or reissue form, a [StepDialog] with [allergies] on top; [onSave] gets it cleaned and valid. */
 @Composable
 private fun PrescriptionDialog(
     initial: PrescriptionDraft,
@@ -246,77 +244,152 @@ private fun PrescriptionDialog(
     onSave: (Prescription) -> Unit,
 ) {
     var d by remember { mutableStateOf(initial) }
-    var attempted by remember { mutableStateOf(false) }
+    val flow = remember { StepFlow(PrescriptionStep.MEDICINES) }
     val problems = d.toPrescription().validate(documentType)
-    // A bad amount shows on its own field; the rest below the items.
-    val errors = (problems - PrescriptionError.QUANTITY_AMOUNT_INVALID).map { it.message } +
+    // A bad amount shows on its own field; a long note under the indications; the rest below the items.
+    val itemErrors = (problems - PrescriptionError.QUANTITY_AMOUNT_INVALID - PrescriptionError.NOTE_TOO_LONG).map { it.message } +
         listOfNotNull(Res.string.prescription_error_diagnosis.takeIf { d.controlled && !hasDiagnosis })
+    val invalid = setOfNotNull(
+        PrescriptionStep.MEDICINES.takeIf { itemErrors.isNotEmpty() || PrescriptionError.QUANTITY_AMOUNT_INVALID in problems },
+        PrescriptionStep.INDICATIONS.takeIf { PrescriptionError.NOTE_TOO_LONG in problems },
+    )
+    val showItemErrors = flow.showsErrors(PrescriptionStep.MEDICINES)
     fun setItem(index: Int, item: ItemDraft) { d = d.copy(items = d.items.toMutableList().also { it[index] = item }) }
+    @Composable
+    fun ErrorLines(errors: List<StringResource>) = errors.distinct().forEach {
+        Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
 
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text(stringResource(if (initial.replaces == null) Res.string.prescription_new else Res.string.prescription_replace_title)) },
-        text = {
-            // R-43: the allergies stay in sight above the scrolling items.
-            Column {
-                AllergyStrip(allergies, Modifier.padding(bottom = 12.dp))
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    if (initial.replaces != null) {
-                        Text(stringResource(Res.string.prescription_replace_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    CheckboxRow(d.controlled, { d = d.copy(controlled = it) }, stringResource(Res.string.prescription_controlled))
-                    if (d.controlled) {
-                        Text(stringResource(Res.string.prescription_controlled_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    d.items.forEachIndexed { index, item ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
-                            Text(stringResource(Res.string.prescription_item, index + 1), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            if (d.items.size > 1) {
-                                IconButton(onClick = { d = d.copy(items = d.items.filterIndexed { i, _ -> i != index }) }) {
-                                    Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.prescription_remove_item))
-                                }
-                            }
+    StepDialog(
+        title = stringResource(if (initial.replaces == null) Res.string.prescription_new else Res.string.prescription_replace_title),
+        flow = flow,
+        steps = PrescriptionStep.entries,
+        invalid = invalid,
+        saveLabel = stringResource(Res.string.prescription_issue),
+        saving = saving,
+        onCancel = onDismiss,
+        onSave = { onSave(d.toPrescription()) },
+        review = true,
+        header = { AllergyStrip(allergies, Modifier.padding(bottom = 8.dp)) }, // R-43: in sight on every step
+    ) {
+        when (flow.step) {
+            PrescriptionStep.MEDICINES -> {
+                if (initial.replaces != null) {
+                    Text(stringResource(Res.string.prescription_replace_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                CheckboxRow(d.controlled, { d = d.copy(controlled = it) }, stringResource(Res.string.prescription_controlled))
+                if (d.controlled) {
+                    Text(stringResource(Res.string.prescription_controlled_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                BoxWithConstraints {
+                    val wide = maxWidth >= TwoColumnDialog
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
+                        d.items.forEachIndexed { index, item ->
+                            ItemBlock(
+                                index, item, wide, removable = d.items.size > 1,
+                                amountInvalid = showItemErrors && item.amount.trim().toIntOrNull() !in 1..999,
+                                onChange = { setItem(index, it) },
+                                onRemove = { d = d.copy(items = d.items.filterIndexed { i, _ -> i != index }) },
+                            )
                         }
-                        Field(item.generic, { setItem(index, item.copy(generic = it)) }, Res.string.prescription_generic)
-                        Field(item.brand, { setItem(index, item.copy(brand = it)) }, Res.string.prescription_brand)
-                        Field(item.concentration, { setItem(index, item.copy(concentration = it)) }, Res.string.prescription_concentration)
-                        Field(item.form, { setItem(index, item.copy(form = it)) }, Res.string.prescription_form)
-                        Field(item.route, { setItem(index, item.copy(route = it)) }, Res.string.prescription_route)
-                        Field(item.dose, { setItem(index, item.copy(dose = it)) }, Res.string.prescription_dose)
-                        Field(item.frequency, { setItem(index, item.copy(frequency = it)) }, Res.string.prescription_frequency)
-                        Field(item.days, { setItem(index, item.copy(days = it)) }, Res.string.prescription_days, keyboardType = KeyboardType.Number)
-                        // R-43: the quantity in numbers (spelled out on the PDF) next to its unit.
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.weight(1f)) {
-                                Field(
-                                    item.amount, { setItem(index, item.copy(amount = it)) }, Res.string.prescription_amount,
-                                    error = Res.string.prescription_error_amount.takeIf { attempted && item.amount.trim().toIntOrNull() !in 1..999 },
-                                    keyboardType = KeyboardType.Number,
-                                )
-                            }
-                            Box(Modifier.weight(2f)) { Field(item.quantity, { setItem(index, item.copy(quantity = it)) }, Res.string.prescription_unit) }
-                        }
-                        CheckboxRow(item.antimicrobial, { setItem(index, item.copy(antimicrobial = it)) }, stringResource(Res.string.prescription_antimicrobial))
                     }
-                    if (!d.controlled) {
-                        TextButton(onClick = { d = d.copy(items = d.items + ItemDraft()) }) { Text(stringResource(Res.string.prescription_add_item)) }
-                    }
-                    Text(stringResource(Res.string.prescription_indications), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                    Text(stringResource(Res.string.prescription_indications_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
-                    Field(d.warningSigns, { d = d.copy(warningSigns = it) }, Res.string.prescription_warning_signs, multiline = true)
-                    Field(d.recommendations, { d = d.copy(recommendations = it) }, Res.string.prescription_recommendations, multiline = true)
-                    if (attempted) errors.distinct().forEach {
-                        Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                if (!d.controlled) {
+                    TextButton(onClick = { d = d.copy(items = d.items + ItemDraft()) }) { Text(stringResource(Res.string.prescription_add_item)) }
+                }
+                if (showItemErrors) ErrorLines(itemErrors)
+            }
+            PrescriptionStep.INDICATIONS -> {
+                Field(d.warningSigns, { d = d.copy(warningSigns = it) }, Res.string.prescription_warning_signs, multiline = true)
+                Field(d.recommendations, { d = d.copy(recommendations = it) }, Res.string.prescription_recommendations, multiline = true)
+                if (flow.showsErrors(PrescriptionStep.INDICATIONS) && PrescriptionError.NOTE_TOO_LONG in problems) {
+                    ErrorLines(listOf(PrescriptionError.NOTE_TOO_LONG.message))
+                }
+            }
+            PrescriptionStep.REVIEW -> {
+                val p = d.toPrescription()
+                ReviewStep(
+                    listOf(
+                        Res.string.prescription_controlled to stringResource(Res.string.review_yes).takeIf { p.controlled },
+                        Res.string.prescription_step_medicines to p.items.map { i -> prescriptionLine(i) }.joinToString("\n"),
+                        Res.string.prescription_warning_signs to p.warningSigns,
+                        Res.string.prescription_recommendations to p.recommendations,
+                    ),
+                    correctionHint = initial.replaces?.let { stringResource(Res.string.prescription_replace_hint) },
+                )
+            }
+        }
+    }
+}
+
+/** One medicine as the card and the review list it (LOS art. 7 g: the generic name first). */
+@Composable
+private fun prescriptionLine(i: PrescriptionItem) = stringResource(
+    Res.string.prescription_item_line,
+    listOfNotNull(i.genericName, i.brandName?.let { "($it)" }, i.concentration, i.form).joinToString(" "),
+    i.dose, i.frequency, i.route, i.durationDays, i.quantityText(),
+)
+
+/**
+ * One medicine's fields in an outlined block. When [wide], concentration · form and dose · frequency · duration share
+ * a row; narrower, they stack.
+ */
+@Composable
+private fun ItemBlock(
+    index: Int,
+    item: ItemDraft,
+    wide: Boolean,
+    removable: Boolean,
+    amountInvalid: Boolean,
+    onChange: (ItemDraft) -> Unit,
+    onRemove: () -> Unit,
+) {
+    @Composable
+    fun Fields(vararg fields: @Composable () -> Unit) {
+        if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { fields.forEach { Box(Modifier.weight(1f)) { it() } } }
+        else fields.forEach { it() }
+    }
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(Res.string.prescription_item, index + 1), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                if (removable) {
+                    IconButton(onClick = onRemove) {
+                        Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.prescription_remove_item))
                     }
                 }
             }
-        },
-        confirmButton = {
-            LoadingButton(stringResource(Res.string.prescription_issue), loading = saving, onClick = {
-                attempted = true
-                if (errors.isEmpty() && problems.isEmpty()) onSave(d.toPrescription())
-            })
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
-    )
+            Column(Modifier.padding(end = 8.dp)) {
+                Field(item.generic, { onChange(item.copy(generic = it)) }, Res.string.prescription_generic)
+                Field(item.brand, { onChange(item.copy(brand = it)) }, Res.string.prescription_brand)
+                Fields(
+                    { Field(item.concentration, { onChange(item.copy(concentration = it)) }, Res.string.prescription_concentration) },
+                    { Field(item.form, { onChange(item.copy(form = it)) }, Res.string.prescription_form) },
+                )
+                Field(item.route, { onChange(item.copy(route = it)) }, Res.string.prescription_route)
+                Fields(
+                    { Field(item.dose, { onChange(item.copy(dose = it)) }, Res.string.prescription_dose) },
+                    { Field(item.frequency, { onChange(item.copy(frequency = it)) }, Res.string.prescription_frequency) },
+                    { Field(item.days, { onChange(item.copy(days = it)) }, Res.string.prescription_days, keyboardType = KeyboardType.Number) },
+                )
+                // R-43: the quantity in numbers (spelled out on the PDF) next to its unit.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        Field(
+                            item.amount, { onChange(item.copy(amount = it)) }, Res.string.prescription_amount,
+                            error = Res.string.prescription_error_amount.takeIf { amountInvalid },
+                            keyboardType = KeyboardType.Number,
+                        )
+                    }
+                    Box(Modifier.weight(2f)) { Field(item.quantity, { onChange(item.copy(quantity = it)) }, Res.string.prescription_unit) }
+                }
+                CheckboxRow(item.antimicrobial, { onChange(item.copy(antimicrobial = it)) }, stringResource(Res.string.prescription_antimicrobial))
+            }
+        }
+    }
 }
