@@ -6,6 +6,8 @@ import com.luminesway.infinityclinic.defaultHttpClient
 import com.luminesway.infinityclinic.currentServerUrl
 import io.ktor.client.*
 import io.ktor.client.request.*
+import com.luminesway.infinityclinic.patients.SYNC_EDITED_AT_HEADER
+import com.luminesway.infinityclinic.patients.SYNC_EDITED_BY_HEADER
 import io.ktor.http.*
 
 /** Patients of one clinic (plus those of the account's other sharing clinics, if it shares). */
@@ -42,10 +44,21 @@ class PatientApi(
         }
     }
 
-    /** Replaces its details; the server keeps the version it replaces (R-12). Document and branch don't change. */
-    suspend fun update(token: String, clinicId: Long, patient: PatientSummary): ApiResult<PatientSummary> = apiCall {
-        client.put("$baseUrl/clinics/$clinicId/patients/${patient.document.encodeURLPathPart()}") {
+    /**
+     * Replaces its details; the server keeps the version it replaces (R-12). The branch doesn't change. A16 (R-02):
+     * [document] is the one it has now; a different [PatientSummary.document] corrects it ([ApiResult.Conflict] if
+     * another patient ever had it). [edited]: who and when made the edit on the other server; only sync passes it
+     * (A10, R-11).
+     */
+    suspend fun update(
+        token: String, clinicId: Long, patient: PatientSummary, document: String = patient.document, edited: Pair<String, Long>? = null,
+    ): ApiResult<PatientSummary> = apiCall {
+        client.put("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}") {
             bearerAuth(token)
+            edited?.let { (by, at) ->
+                header(SYNC_EDITED_BY_HEADER, by)
+                header(SYNC_EDITED_AT_HEADER, at.toString())
+            }
             contentType(ContentType.Application.Json)
             setBody(patient)
         }

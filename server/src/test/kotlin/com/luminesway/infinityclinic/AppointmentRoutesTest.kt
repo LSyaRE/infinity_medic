@@ -194,6 +194,24 @@ class AppointmentRoutesTest {
         assertEquals(HttpStatusCode.Conflict, f.reception.postJson("${f.base}/appointments/${other.id}/reschedule", Reschedule(at(8, 40), at(9, 0))).status)
     }
 
+    /** A16: correcting the patient's document keeps their appointments, found by the new number and the old one. */
+    @Test
+    fun aDocumentCorrectionKeepsTheAppointments() = testApplication {
+        val f = fixture()
+        val a = f.reception.postJson("${f.base}/appointments", f.appointment(8, 0)).body<Appointment>()
+        val patient = f.admin.get("${f.base}/patients/$doc").body<PatientSummary>()
+        val corrected = "1710034065"
+        assertEquals(HttpStatusCode.OK, f.admin.putJson("${f.base}/patients/$doc", patient.copy(document = corrected)).status)
+        for (asked in listOf(corrected, doc)) {
+            val mine = f.reception.get("${f.base}/appointments?document=$asked").body<List<Appointment>>()
+            assertEquals(listOf(a.id), mine.map { it.id }, asked)
+            assertEquals(corrected, mine.single().document)
+            assertEquals("Torres Luis", mine.single().patientLabel)
+        }
+        // Still movable: the status change finds the patient under the new document.
+        assertEquals(HttpStatusCode.OK, f.reception.postJson("${f.base}/appointments/${a.id}/status", StatusChange(AppointmentStatus.CONFIRMED)).status)
+    }
+
     @Test
     fun catastrophicPatientIsLabelledByDocument() = testApplication {
         val f = fixture(catastrophic = true)

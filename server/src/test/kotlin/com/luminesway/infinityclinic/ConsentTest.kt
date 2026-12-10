@@ -157,7 +157,8 @@ class ConsentTest {
             setBody(
                 PatientSummary(
                     firstSurname = "Torres", firstName = "Leo", document = "1700000002", birthDate = LocalDate(2020, 1, 1), sex = Sex.MALE,
-                    representativeName = "Luis Torres", representativeDocument = "1710034065", representativeRelation = "Padre", representativePhone = "0991234567",
+                    representativeName = "Luis Torres", representativeDocument = "AB123456", representativeRelation = "Padre", representativePhone = "0991234567",
+                    representativeDocumentType = com.luminesway.infinityclinic.patients.DocumentType.PASAPORTE, // F3, R-02
                 ),
             )
         }
@@ -171,7 +172,8 @@ class ConsentTest {
         assertEquals("Luis Torres", consent.representativeName)
         assertEquals("Padre", consent.representativeRelation)
         val pdf = doc.pdfText("$url/${consent.id}/pdf")
-        for (expected in listOf("Firma del representante legal", "Luis Torres", "1710034065", "Padre", "0991234567")) {
+        assertEquals(com.luminesway.infinityclinic.patients.DocumentType.PASAPORTE, consent.representativeDocumentType)
+        for (expected in listOf("Firma del representante legal", "Luis Torres", "Pasaporte: AB123456", "Padre", "0991234567")) {
             assertTrue(expected in pdf, "$expected not in:\n$pdf")
         }
 

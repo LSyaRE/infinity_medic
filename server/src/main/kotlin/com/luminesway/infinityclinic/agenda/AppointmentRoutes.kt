@@ -3,6 +3,8 @@ package com.luminesway.infinityclinic.agenda
 import com.luminesway.infinityclinic.AppointmentEvents
 import com.luminesway.infinityclinic.Appointments
 import com.luminesway.infinityclinic.Branches
+import com.luminesway.infinityclinic.Clinics
+import com.luminesway.infinityclinic.PatientDocuments
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.ScheduleBlocks
 import com.luminesway.infinityclinic.Specialties
@@ -76,8 +78,9 @@ class AppointmentService(private val db: Database) {
      * by start; only [professional]'s or [document]'s if given. With [document] (a patient's appointments section)
      * logs one READ for that patient (R-22); the day's agenda doesn't log per patient, like the patient list.
      */
-    fun list(clinic: Clinic, clinicIds: List<Long>, me: String, from: LocalDate?, to: LocalDate?, professional: String? = null, document: String? = null): List<Appointment> =
+    fun list(clinic: Clinic, clinicIds: List<Long>, me: String, from: LocalDate?, to: LocalDate?, professional: String? = null, asked: String? = null): List<Appointment> =
         transaction(db) {
+            val document = asked?.let { currentDocument(clinicIds, it) ?: it } // A16: an earlier document finds them too
             val query = Appointments.selectAll().where { Appointments.clinicId eq clinic.id }
             from?.let { d -> query.andWhere { Appointments.start greaterEq d.atTime(0, 0).stored() } }
             to?.let { d -> query.andWhere { Appointments.start less d.plus(1, DateTimeUnit.DAY).atTime(0, 0).stored() } }
@@ -232,6 +235,13 @@ class AppointmentService(private val db: Database) {
         it[AppointmentEvents.reason] = reason
     }
 
+    /** A16: the live document of the patient who has or had [document] among [clinicIds]; null if nobody did. */
+    private fun currentDocument(clinicIds: List<Long>, document: String): String? {
+        val uid = PatientDocuments.selectAll().where { (PatientDocuments.clinicId inList clinicIds) and (PatientDocuments.document eq document) }
+            .firstOrNull()?.get(PatientDocuments.patientUid) ?: return null
+        return Patients.selectAll().where { Patients.uid eq uid }.firstOrNull()?.get(Patients.document)
+    }
+
     /** The clinic among [clinicIds] holding [document], deleted or not (an old appointment still names its patient). */
     private fun patientClinic(clinicIds: List<Long>, document: String): Long? =
         Patients.selectAll().where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) }.firstOrNull()?.get(Patients.clinicId)
@@ -269,6 +279,20 @@ class AppointmentService(private val db: Database) {
         createdBy = r[Appointments.createdBy],
         createdAt = r[Appointments.createdAt],
     )
+}
+
+/**
+ * A16 (R-02): a patient of [clinicId] had their document corrected from [old] to [new]. Their appointments move to
+ * [new]: unlike clinical records (R-12), which keep the document they were written with, appointments are
+ * administrative and are listed, labelled and booked by the live document. They may have been booked from any clinic
+ * that shares patients with [clinicId] (R-03: one document per patient there), so those move too. Runs in the
+ * caller's transaction; the patient update logs the change (R-22).
+ */
+internal fun moveAppointments(clinicId: Long, old: String, new: String) {
+    val clinic = Clinics.selectAll().where { Clinics.id eq clinicId }.single()
+    val group = if (!clinic[Clinics.sharePatients]) listOf(clinicId) else Clinics.select(Clinics.id)
+        .where { (Clinics.ownerEmail eq clinic[Clinics.ownerEmail]) and (Clinics.sharePatients eq true) }.map { it[Clinics.id] }
+    Appointments.update({ (Appointments.clinicId inList group) and (Appointments.document eq old) }) { it[document] = new }
 }
 
 /**

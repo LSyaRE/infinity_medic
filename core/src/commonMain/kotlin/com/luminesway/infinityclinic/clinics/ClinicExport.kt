@@ -52,7 +52,13 @@ data class ExportedPatientRecord(
     val prescriptions: List<Prescription> = emptyList(),
     val consents: List<Consent> = emptyList(),
     val consentAttachments: List<ConsentAttachment> = emptyList(),
+    /** A16 (R-02): every document the patient has had, current included. */
+    val documents: List<ExportedPatientDocument> = emptyList(),
 )
+
+/** A16 (R-02, R-11): one entry of documentos-pacientes.json: [document] is (or was) patient [patientUid]'s since [since], given by [by]. */
+@Serializable
+data class ExportedPatientDocument(val patientUid: String, val document: String, val documentType: String?, val since: Long, val by: String)
 
 // R-33: entries of the clinic export's JSON files (see the server's ExportService and the LEEME.txt it writes).
 

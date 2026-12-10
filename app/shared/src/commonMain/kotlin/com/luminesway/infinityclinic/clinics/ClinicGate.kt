@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.clinics
 
+import com.luminesway.infinityclinic.newUid
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.APP_TITLE
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.auth.AuthResponse
+import com.luminesway.infinityclinic.auth.MfaSetupFlow
 import com.luminesway.infinityclinic.patients.MainScreen
 import com.luminesway.infinityclinic.ui.logoPainter
 import com.luminesway.infinityclinic.resources.*
@@ -95,6 +97,7 @@ fun SignedInApp(
         }
     }
     val list = clinics?.map { it.copy(logo = it.logoHash?.let(logos::get)) }
+    val active = list?.let { l -> l.firstOrNull { it.id == activeId } ?: l.firstOrNull() }
     when {
         list == null -> GateScaffold(snackbar) {
             if (loadFailed) {
@@ -116,7 +119,7 @@ fun SignedInApp(
             )
             Spacer(Modifier.height(8.dp))
             ClinicForm(
-                initial = Clinic(name = ""),
+                initial = remember { Clinic(name = "", uid = newUid()) }, // A08: one uid, so a retried create stores one clinic
                 saving = creating,
                 submitLabel = Res.string.clinic_create_action,
                 onSubmit = { clinic ->
@@ -137,8 +140,23 @@ fun SignedInApp(
                 secondaryAction = { TextButton(onClick = onLogout) { Text(stringResource(Res.string.auth_logout)) } },
             )
         }
-        else -> {
-            val active = list.firstOrNull { it.id == activeId } ?: list.first()
+        // F4, R-24, D4: the central server asks this account for a second factor here; nothing opens until it has one.
+        active?.mfaSetupRequired == true -> GateScaffold(snackbar) {
+            Text(stringResource(Res.string.mfa_gate_title), style = MaterialTheme.typography.headlineMedium)
+            Text(
+                stringResource(Res.string.mfa_gate_body, active.name),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            MfaSetupFlow(session.token, onDone = { attempt++ }, onSessionExpired = onSessionExpired, modifier = Modifier.widthIn(max = 400.dp))
+            // Clinics that don't ask for it (e.g. where this account is reception) stay open meanwhile.
+            for (other in list.filter { !it.mfaSetupRequired }) {
+                TextButton(onClick = { activeId = other.id }) { Text(stringResource(Res.string.mfa_gate_open_other, other.name)) }
+            }
+            TextButton(onClick = onLogout) { Text(stringResource(Res.string.auth_logout)) }
+        }
+        active != null -> {
             // The taskbar / browser tab names the clinic too, so two windows of two clinics are told apart.
             LaunchedEffect(active.name) { onTitleChange("${active.name} — $APP_TITLE") }
             MainScreen(

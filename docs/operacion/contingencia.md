@@ -61,10 +61,9 @@ Cuando el sistema vuelva:
 
 1. Transcriba primero las admisiones (001) y luego las consultas (002), en orden cronológico.
 2. Copie el contenido tal cual. No complete ni corrija de memoria: si algo falta en el papel, déjelo vacío.
-3. Registre la **fecha real** de la atención, no la de la transcripción, y márquela como **transcrita desde
-   papel**, para no falsear la cronología de la historia (AM 115 art. 5). *Las consultas aún no existen en la
-   app; estos campos llegan con ellas (tarea T19: `attendedAt` y `transcribedFromPaper`). Hasta entonces, anote en
-   el texto «Transcrito desde papel, atención del dd/mm/aaaa hh:mm».*
+3. Al crear la consulta, marque **«Transcrita de un registro en papel»** y escriba la **fecha de atención** real
+   y, si consta en la hoja, la **hora**. Sin hora, la consulta muestra e imprime solo el día, no «00:00». El sistema
+   guarda además la fecha en que se transcribió, así que la cronología de la historia no se falsea (AM 115 art. 5).
 4. Conserve las hojas originales en el archivo físico de la historia; no las destruya.
 5. Si un paciente quedó duplicado (creado en papel y en otra sucursal), no lo borre: avise al responsable para
    unificarlo.

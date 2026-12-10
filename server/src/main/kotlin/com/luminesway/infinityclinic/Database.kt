@@ -2,6 +2,8 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.consultations.IssuerColumns
 import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
+import com.luminesway.infinityclinic.auth.AuthEvents
+import com.luminesway.infinityclinic.auth.MfaRecoveryCodes
 import com.luminesway.infinityclinic.auth.Sessions
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.ExportService
@@ -31,7 +33,6 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.util.HexFormat
 import java.util.Properties
-import java.util.UUID
 
 object Users : Table("users") {
     val email = varchar("email", 320)
@@ -48,12 +49,20 @@ object Users : Table("users") {
     val cedula = varchar("cedula", 10).nullable()
     val profession = varchar("profession", 16).nullable() // Profession name
     val specialty = varchar("specialty", 80).nullable()
+    // F4, R-24: the TOTP second factor (see auth/MfaService.kt). Account data, never synced: each server enrolls its own.
+    val mfaSecret = varchar("mfa_secret", 64).nullable()
+    val mfaPendingSecret = varchar("mfa_pending_secret", 64).nullable()
+    val mfaEnabledAt = long("mfa_enabled_at").nullable()
+    /** The last TOTP step accepted: a code is never accepted twice. */
+    val mfaLastStep = long("mfa_last_step").nullable()
     override val primaryKey = PrimaryKey(email)
 }
 
 /** Clinics belong to the account that created them. */
 object Clinics : Table("clinics") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val ownerEmail = varchar("owner_email", 320).index()
     /** R-31: who owned it before their account was purged; [ownerEmail] then holds an unusable `purged:<id>` marker. */
     val formerOwnerEmail = varchar("former_owner_email", 320).nullable()
@@ -76,6 +85,8 @@ object Clinics : Table("clinics") {
 /** Branches (sucursales) of a clinic. They share the clinic's patients. */
 object Branches : Table("branches") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val clinicId = long("clinic_id").references(Clinics.id).index()
     val name = varchar("name", 80)
     val address = varchar("address", 200).default("") // required by validation; "" only for branches made before addresses
@@ -114,7 +125,10 @@ object Members : Table("members") {
  */
 object Patients : Table("patients") {
     val clinicId = long("clinic_id").references(Clinics.id)
+    /** R-02: the current document; A16: an attribute that can be corrected, every one it had is in [PatientDocuments]. */
     val document = varchar("document", 32)
+    /** A16 (R-03): the patient's identity, the same on every server; made like [Clinics.uid] (A08), never changes. */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     // R-01: names as on the cédula. 200, not MAX_NAME_PART: first_name holds whole names from before the split.
     val firstSurname = varchar("first_surname", 200)
     val secondSurname = varchar("second_surname", 200).nullable()
@@ -136,6 +150,7 @@ object Patients : Table("patients") {
     val representativeDocument = varchar("representative_document", 32).nullable()
     val representativeRelation = varchar("representative_relation", 80).nullable()
     val representativePhone = varchar("representative_phone", 40).nullable()
+    val representativeDocumentType = varchar("representative_document_type", 16).nullable() // DocumentType name; null = cédula (F3)
     val branchId = long("branch_id").references(Branches.id).nullable()
     val createdAt = long("created_at") // epoch millis, for "newest first"
     /** Soft delete: out of every list and search, still stored, and restorable. Its document stays taken in the clinic. */
@@ -144,6 +159,25 @@ object Patients : Table("patients") {
     val version = integer("version").default(1)
     /** R-32: the latest [ErasureRequests] row's time, so lists carry it without a join. */
     val contactErasedAt = long("contact_erased_at").nullable()
+    /** A10 (R-11): who last changed it and when; for an edit a sync brought, who made it and when (see PatientSummary). */
+    val updatedBy = varchar("updated_by", 320).nullable()
+    val updatedAt = long("updated_at").nullable()
+    override val primaryKey = PrimaryKey(clinicId, document)
+}
+
+/**
+ * R-02, R-03, R-12 (A16): every document a patient has had in its clinic, current or earlier, to its [Patients.uid].
+ * A document stays reserved here for good, so the clinical rows keep the one they were written with and still find
+ * their patient, and a paper record with an old number too. Insert-only; erased with the clinic (R-33).
+ */
+object PatientDocuments : Table("patient_documents") {
+    val clinicId = long("clinic_id")
+    val document = varchar("document", 32)
+    val documentType = varchar("document_type", 16).nullable()
+    val patientUid = varchar("patient_uid", UID_LENGTH).index()
+    /** When it became the patient's document, and who gave it (R-11). */
+    val since = long("since")
+    val by = varchar("by", 320)
     override val primaryKey = PrimaryKey(clinicId, document)
 }
 
@@ -173,6 +207,9 @@ object PatientVersions : Table("patient_versions") {
     val data = text("data")
     val replacedBy = varchar("replaced_by", 320)
     val replacedAt = long("replaced_at")
+    /** A10 (R-11): a sync brought this edit; [replacedBy]/[replacedAt] are then what it declared, [receivedAt] when it came. */
+    val viaSync = bool("via_sync").default(false)
+    val receivedAt = long("received_at").nullable()
     override val primaryKey = PrimaryKey(clinicId, document, version)
 }
 
@@ -204,6 +241,9 @@ object PatientClinicalVersions : Table("patient_clinical_versions") {
     val catastrophic = bool("catastrophic").default(false) // R-08
     val replacedBy = varchar("replaced_by", 320)
     val replacedAt = long("replaced_at")
+    /** A10 (R-11): a sync brought this edit; [replacedBy]/[replacedAt] are then what it declared, [receivedAt] when it came. */
+    val viaSync = bool("via_sync").default(false)
+    val receivedAt = long("received_at").nullable()
     override val primaryKey = PrimaryKey(clinicId, document, version)
 }
 
@@ -214,6 +254,8 @@ object PatientClinicalVersions : Table("patient_clinical_versions") {
  */
 object Consultations : Table("consultations") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
     val branchId = long("branch_id").references(Branches.id).nullable()
@@ -256,6 +298,8 @@ object ConsultationDiagnoses : Table("consultation_diagnoses") {
  */
 object RestCertificates : Table("rest_certificates") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val consultationId = long("consultation_id").references(Consultations.id)
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
@@ -290,6 +334,8 @@ object RestCertificates : Table("rest_certificates") {
  */
 object Prescriptions : Table("prescriptions") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
     val consultationId = long("consultation_id").references(Consultations.id)
@@ -299,6 +345,8 @@ object Prescriptions : Table("prescriptions") {
     val status = varchar("status", 16) // PrescriptionStatus name
     val controlled = bool("controlled")
     val items = text("items") // List<PrescriptionItem> JSON
+    val warningSigns = text("warning_signs").nullable() // R-43 (F3): tear-off indications
+    val recommendations = text("recommendations").nullable()
     internal val issuer = IssuerColumns(this) // R-11, R-42: the author's profile when issued
     val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
     override val primaryKey = PrimaryKey(id)
@@ -316,6 +364,8 @@ object Prescriptions : Table("prescriptions") {
  */
 object Consents : Table("consents") {
     val id = long("id").autoIncrement()
+    /** A08: identity across servers, unique; the creating app's, or one made here. Never changes (R-03, R-12). */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     val consultationId = long("consultation_id").references(Consultations.id)
     val clinicId = long("clinic_id").references(Clinics.id)
     val document = varchar("document", 32)
@@ -331,6 +381,7 @@ object Consents : Table("consents") {
     val representativeDocument = varchar("representative_document", 32).nullable()
     val representativeRelation = varchar("representative_relation", 80).nullable()
     val representativePhone = varchar("representative_phone", 40).nullable()
+    val representativeDocumentType = varchar("representative_document_type", 16).nullable() // DocumentType name; null = cédula (F3)
     internal val issuer = IssuerColumns(this)
     val replacesId = long("replaces_id").references(id).nullable().uniqueIndex()
     override val primaryKey = PrimaryKey(id)
@@ -575,9 +626,9 @@ fun opsCheck(path: String, key: String?, name: String): Boolean? =
  * a new table or column is a `V<n>__*.sql` in `db/migration/sqlite/` and in `db/migration/postgres/`.
  */
 internal val ALL_TABLES: Array<Table> = arrayOf(
-    Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
+    Users, Clinics, Branches, Patients, PatientDocuments, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
     IncidentAcks, AccessLogTable, AccessLogHeads, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
-    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus,
+    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions, OpsChecks, NodeStatus, MfaRecoveryCodes, AuthEvents,
     Specialties, WorkingHoursTable, ScheduleBlocks, Appointments, AppointmentEvents,
 )
 
@@ -593,7 +644,7 @@ fun databaseEpoch(db: Database): String =
 
 /** Gives [db] a new [databaseEpoch]. Call it on a restored copy before it replaces the database (A09). */
 fun renewEpoch(db: Database) {
-    transaction(db) { ServerMeta.update({ ServerMeta.key eq EPOCH }) { it[value] = UUID.randomUUID().toString() } }
+    transaction(db) { ServerMeta.update({ ServerMeta.key eq EPOCH }) { it[value] = newUid() } }
 }
 
 /** Flyway folder of the SQLite migrations: the desktop, tests and `gradlew :server:run` (A07). */
@@ -642,7 +693,7 @@ internal fun migrate(dataSource: DataSource, migrations: String, beforeMigrating
 /** Gives a new database its [databaseEpoch] (A09). Random, so it can't come from a migration shared by every database. */
 internal fun ensureEpoch(db: Database) = transaction(db) {
     if (ServerMeta.selectAll().where { ServerMeta.key eq EPOCH }.empty()) {
-        ServerMeta.insert { it[ServerMeta.key] = EPOCH; it[ServerMeta.value] = UUID.randomUUID().toString() }
+        ServerMeta.insert { it[ServerMeta.key] = EPOCH; it[ServerMeta.value] = newUid() }
     }
 }
 
@@ -720,6 +771,8 @@ fun purgeClosedAccounts(db: Database, now: Long = System.currentTimeMillis()): I
         }
     }
     Members.deleteWhere { Members.email inList emails } // its places in other clinics; its own clinics' teams stay
+    MfaRecoveryCodes.deleteWhere { MfaRecoveryCodes.email inList emails } // F4: account data, not clinical (R-31)
+    AuthEvents.deleteWhere { AuthEvents.email inList emails }
     Users.deleteWhere { Users.email inList emails }
 }
 

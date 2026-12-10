@@ -89,7 +89,8 @@ internal fun ClinicDangerZone(
 }
 
 /**
- * Asks for the clinic's name before erasing it; a refusal (no fresh export, wrong name) stays here as the field's error.
+ * Asks for the clinic's name before erasing it; a refusal (no fresh export, wrong name, records of a clinic that shares
+ * patients) stays here as the field's error.
  * [onTerminated] gets the access-log lines written after the export (C37).
  */
 @Composable
@@ -112,11 +113,11 @@ private fun TerminateClinicDialog(
         if (matches && !sending) {
             sending = true
             scope.launch {
-                val result = api.terminate(session.token, clinic.id, typed)
+                val (result, sharedRecords) = api.terminate(session.token, clinic.id, typed)
                 sending = false
                 when (result) {
                     is ApiResult.Ok -> onTerminated(result.value.accessLogTail)
-                    ApiResult.Conflict -> error = Res.string.clinic_terminate_not_exported
+                    ApiResult.Conflict -> error = if (sharedRecords) Res.string.clinic_terminate_shared_records else Res.string.clinic_terminate_not_exported
                     ApiResult.Rejected -> error = Res.string.clinic_terminate_wrong_name
                     ApiResult.SessionExpired -> onSessionExpired()
                     else -> error = Res.string.clinic_terminate_failed

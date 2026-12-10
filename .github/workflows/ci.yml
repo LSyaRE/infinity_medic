@@ -75,8 +75,8 @@ jobs:
           java -jar server/build/libs/server-all.jar > server.log 2>&1 &
           for _ in $(seq 60); do curl -fsS http://127.0.0.1:9090/health/ready && break; sleep 1; done
           kill %1
-          $PG psql -U postgres -d clinic -v ON_ERROR_STOP=1 -c "INSERT INTO clinics (owner_email, name, created_at) VALUES ('ci@example.ec', 'CI', 0)" \
-            -c "INSERT INTO patients (clinic_id, document, first_surname, first_name, birth_date, created_at) SELECT id, '0000000001', 'Prueba', 'CI', '1990-01-01', 0 FROM clinics"
+          $PG psql -U postgres -d clinic -v ON_ERROR_STOP=1 -c "INSERT INTO clinics (uid, owner_email, name, created_at) VALUES ('00000000-0000-4000-8000-000000000001', 'ci@example.ec', 'CI', 0)" \
+            -c "INSERT INTO patients (clinic_id, document, uid, first_surname, first_name, birth_date, created_at) SELECT id, '0000000001', '00000000-0000-4000-8000-000000000002', 'Prueba', 'CI', '1990-01-01', 0 FROM clinics"
           $PG pg_dump -U postgres -Fc clinic > clinic.dump
           $PG createdb -U postgres clinic_restore_test
           $PG pg_restore --no-owner -U postgres -d clinic_restore_test < clinic.dump

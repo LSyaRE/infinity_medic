@@ -14,6 +14,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PatientTest {
+    /** A16 (R-02): a temporary code may become a real document, never the other way round. */
+    @Test
+    fun aDocumentNeverGoesBackToATemporaryCode() {
+        val temporary = com.luminesway.infinityclinic.patients.PatientError.DOCUMENT_CHANGE_TO_TEMPORARY
+        assertEquals(emptySet(), com.luminesway.infinityclinic.patients.documentChangeErrors(DocumentType.SIN_DOCUMENTO, DocumentType.CEDULA))
+        assertEquals(setOf(temporary), com.luminesway.infinityclinic.patients.documentChangeErrors(DocumentType.CEDULA, DocumentType.SIN_DOCUMENTO))
+        assertEquals(setOf(temporary), com.luminesway.infinityclinic.patients.documentChangeErrors(null, DocumentType.SIN_DOCUMENTO))
+    }
+
     private val today = LocalDate(2026, 12, 2)
     private val adult = PatientSummary("Torres", "Ana", "AB1", LocalDate(1990, 1, 1), sex = Sex.FEMALE)
     private val minor = adult.copy(birthDate = LocalDate(2008, 12, 3)) // turns 18 tomorrow

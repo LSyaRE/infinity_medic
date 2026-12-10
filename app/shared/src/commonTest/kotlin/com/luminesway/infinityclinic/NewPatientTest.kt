@@ -8,6 +8,7 @@ import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.MAX_NAME_PART
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.cleanName
+import com.luminesway.infinityclinic.patients.validate
 import com.luminesway.infinityclinic.patients.validateNewPatient
 import com.luminesway.infinityclinic.patients.patientSteps
 import com.luminesway.infinityclinic.clinics.StaffType
@@ -85,7 +86,23 @@ class NewPatientTest {
     }
 
     @Test
-    fun cleansNames() = assertEquals("Ana Torres Vega", cleanName("  Ana   Torres  Vega "))
+    fun representativeMayUseAPassport() {
+        // R-06, R-02 (F3): a cédula (or no type, records from before F3), passport or refugee card; never "without document".
+        val minor = PatientSummary(
+            "Torres", "Luis", "1710034065", LocalDate(2020, 1, 1), sex = Sex.MALE, documentType = DocumentType.CEDULA,
+            representativeName = "Rosa Torres", representativeRelation = "Madre", representativePhone = "0991234567",
+        )
+        fun errors(type: DocumentType?, doc: String) = minor.copy(representativeDocumentType = type, representativeDocument = doc).validate(emptySet(), today)
+        assertTrue(errors(DocumentType.PASAPORTE, "AB123456").isEmpty())
+        assertTrue(errors(DocumentType.REFUGIADO, "R-0012345").isEmpty())
+        assertTrue(errors(null, "1710034065").isEmpty())
+        assertEquals(setOf(REPRESENTATIVE_DOCUMENT_INVALID), errors(null, "AB123456"))
+        assertEquals(setOf(REPRESENTATIVE_DOCUMENT_INVALID), errors(DocumentType.PASAPORTE, "A".repeat(33)))
+        assertEquals(setOf(REPRESENTATIVE_DOCUMENT_INVALID), errors(DocumentType.SIN_DOCUMENTO, "12345678901234567"))
+    }
+
+    @Test
+    fun cleansNames() =assertEquals("Ana Torres Vega", cleanName("  Ana   Torres  Vega "))
 
     @Test
     fun receptionNeverGetsTheHealthStepWhenCreatingOrEditing() {

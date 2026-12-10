@@ -8,6 +8,13 @@ import com.luminesway.infinityclinic.Consultations
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.RestCertificates
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.patients.documentsOf
+import com.luminesway.infinityclinic.patients.patientKey
+import com.luminesway.infinityclinic.UidMatch
+import com.luminesway.infinityclinic.newUid
+import com.luminesway.infinityclinic.requireValidUids
+import com.luminesway.infinityclinic.retryingUidRace
+import com.luminesway.infinityclinic.uidMatch
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logRead
@@ -54,6 +61,10 @@ class RestCertificateService(private val db: Database) {
 
     sealed interface Outcome {
         data class Created(val certificate: RestCertificate) : Outcome
+        /** A08: [RestCertificate.uid] was already stored for this patient by the same author: that record, unchanged. */
+        data class Existing(val certificate: RestCertificate) : Outcome
+        /** A08: [RestCertificate.uid] is another patient's or another author's record. */
+        data object UidTaken : Outcome
         data object NoPatient : Outcome
         /** [RestCertificate.consultationId] is not a consultation of this patient. */
         data object NoConsultation : Outcome
@@ -61,6 +72,8 @@ class RestCertificateService(private val db: Database) {
         /** [RestCertificate.replacesId] is not a certificate of this patient. */
         data object NoOriginal : Outcome
         data object AlreadyReplaced : Outcome
+        /** R-42 (F3): the issuer's profile lacks something [gaps] asks for. */
+        data object ProfileIncomplete : Outcome
     }
 
     /**
@@ -68,7 +81,9 @@ class RestCertificateService(private val db: Database) {
      * With [syncPull] (the desktop sync, [com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER]) it logs [logSyncPull] instead (A02).
      */
     fun list(clinicIds: List<Long>, document: String, by: String, syncPull: Boolean = false): List<RestCertificate>? = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
         logRead(by, clinicId, document, syncPull)
         certificatesOf(clinicId, document)
     }
@@ -80,10 +95,18 @@ class RestCertificateService(private val db: Database) {
      * ([syncedCreatedAt]), kept with its [RestCertificate.issuer] copy (whose specialty then sets the limit).
      */
     fun create(clinic: Clinic, clinicIds: List<Long>, document: String, c: RestCertificate, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
+        val key = patientKey(clinicIds, document) ?: return@transaction Outcome.NoPatient
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
+        when (val m = uidMatch(c.uid, RestCertificates.uid, RestCertificates.id, RestCertificates.clinicId, RestCertificates.document, RestCertificates.authorEmail, clinicId, key.documents, by)) {
+            // A08: sent again (a retry, a double click, a second sync): the stored one, with no new log line (R-22).
+            is UidMatch.Same -> return@transaction Outcome.Existing(certificatesOf(clinicId, document).single { it.id == m.id })
+            UidMatch.Taken -> return@transaction Outcome.UidTaken
+            UidMatch.None -> {}
+        }
         val consultation = toConsultations(
             Consultations.selectAll().where {
-                (Consultations.id eq c.consultationId) and (Consultations.clinicId eq clinicId) and (Consultations.document eq document)
+                (Consultations.id eq c.consultationId) and (Consultations.clinicId eq clinicId) and (Consultations.document inList documentsOf(clinicId, document))
             }.toList(),
         ).singleOrNull() ?: return@transaction Outcome.NoConsultation
         val typology = consultation.branchId?.let { id -> Branches.selectAll().where { Branches.id eq id }.singleOrNull() }
@@ -95,15 +118,19 @@ class RestCertificateService(private val db: Database) {
             c.validate(clinic.myStaffType, issuer.specialty, typology, consultation.diagnoses, attendedOn, issuedOn)
         }
         if (errors.isNotEmpty()) return@transaction Outcome.Invalid(errors)
+        // R-42 (F3): only a complete professional profile issues (after NOT_ALLOWED, so staff who can't issue still get
+        // 403); a sync copy keeps the issuer it had.
+        if (syncedAt == null && issuer.gaps().isNotEmpty()) return@transaction Outcome.ProfileIncomplete
         c.replacesId?.let { original ->
             RestCertificates.selectAll()
-                .where { (RestCertificates.id eq original) and (RestCertificates.clinicId eq clinicId) and (RestCertificates.document eq document) }
+                .where { (RestCertificates.id eq original) and (RestCertificates.clinicId eq clinicId) and (RestCertificates.document inList documentsOf(clinicId, document)) }
                 .singleOrNull() ?: return@transaction Outcome.NoOriginal
             if (!RestCertificates.selectAll().where { RestCertificates.replacesId eq original }.empty()) return@transaction Outcome.AlreadyReplaced
         }
         // The consultation's own copy of the diagnosis, whatever description was sent.
         val dx = consultation.diagnoses.first { it.code == c.diagnosis.code }
         val id = RestCertificates.insert {
+            it[RestCertificates.uid] = c.uid ?: newUid()
             it[consultationId] = consultation.id
             it[RestCertificates.clinicId] = clinicId
             it[RestCertificates.document] = document
@@ -135,7 +162,9 @@ class RestCertificateService(private val db: Database) {
      * a PRINT by [by] (R-22). Null, and nothing logged, if there is no such certificate.
      */
     fun pdf(clinicIds: List<Long>, document: String, id: Long, by: String, now: Long = System.currentTimeMillis()): ByteArray? = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
         val cert = certificatesOf(clinicId, document).singleOrNull { it.id == id } ?: return@transaction null
         val patientRow = patients.patientRows.selectAll()
             .where { (Patients.clinicId eq clinicId) and (Patients.document eq document) }.single()
@@ -176,14 +205,15 @@ class RestCertificateService(private val db: Database) {
             field("Fecha de alta", cert.hospitalizedTo?.let(::day))
             field("Presenta síntomas", cert.symptomatic?.let { if (it) "Sí" else "No" })
 
-            issuerSection(issuer, cert.authorEmail) // R-42, as when issued (R-11)
+            // R-42, as when issued (R-11). R-44 (F3, D-F3-1 option A): the specialty behind 7 days is self-declared.
+            issuerSection(issuer, cert.authorEmail, specialtyLabel = "Especialidad (declarada por el profesional)")
             text("\n\n\nFirma y sello: ______________________________")
         }
     }
 
     private fun certificatesOf(clinicId: Long, document: String): List<RestCertificate> {
         val rows = RestCertificates.selectAll()
-            .where { (RestCertificates.clinicId eq clinicId) and (RestCertificates.document eq document) }
+            .where { (RestCertificates.clinicId eq clinicId) and (RestCertificates.document inList documentsOf(clinicId, document)) }
             .orderBy(RestCertificates.id, SortOrder.ASC).toList()
         return toRestCertificates(rows)
     }
@@ -223,6 +253,7 @@ internal fun toRestCertificates(rows: List<ResultRow>): List<RestCertificate> {
             createdAt = r[RestCertificates.createdAt],
             replacedById = replacedBy[r[RestCertificates.id]],
             issuer = r.issuer(RestCertificates.issuer, r[RestCertificates.authorEmail]),
+            uid = r[RestCertificates.uid],
         )
     }
 }
@@ -269,9 +300,12 @@ fun Route.restCertificateRoutes(service: RestCertificateService) {
             val clinic = call.clinic
             val visible = call.visibleClinics
             val sent = call.receive<RestCertificate>().cleaned()
+            requireValidUids(sent.uid)
             val syncedAt = call.syncedCreatedAt(sent.authorEmail)
-            when (val outcome = service.create(clinic, visible, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt)) {
+            when (val outcome = retryingUidRace { service.create(clinic, visible, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt) }) {
                 is RestCertificateService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.certificate)
+                is RestCertificateService.Outcome.Existing -> call.respond(outcome.certificate)
+                RestCertificateService.Outcome.UidTaken -> call.respond(HttpStatusCode.Conflict, listOf("UID_TAKEN"))
                 RestCertificateService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
                 RestCertificateService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
                 is RestCertificateService.Outcome.Invalid -> call.respond(
@@ -280,6 +314,7 @@ fun Route.restCertificateRoutes(service: RestCertificateService) {
                 )
                 RestCertificateService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
                 RestCertificateService.Outcome.AlreadyReplaced -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_REPLACED"))
+                RestCertificateService.Outcome.ProfileIncomplete -> call.respond(HttpStatusCode.BadRequest, listOf(PROFILE_INCOMPLETE))
             }
         }
         get("/{certificateId}/pdf") {

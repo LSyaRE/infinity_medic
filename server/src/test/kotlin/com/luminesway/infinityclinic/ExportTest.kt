@@ -21,6 +21,7 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ExportedClinic
 import com.luminesway.infinityclinic.clinics.ExportedClinicalVersion
 import com.luminesway.infinityclinic.clinics.ExportedPatient
+import com.luminesway.infinityclinic.clinics.ExportedPatientDocument
 import com.luminesway.infinityclinic.clinics.ExportedPatientRecord
 import com.luminesway.infinityclinic.clinics.ExportedPatientVersion
 import com.luminesway.infinityclinic.clinics.ExportService
@@ -118,7 +119,7 @@ class ExportTest {
         assertTrue(Regex("""infinity-clinic-export-\d{4}-\d{2}-\d{2}\.zip""").containsMatchIn(disposition), disposition)
         val files = unzip(response.body<ByteArray>())
         assertEquals(
-            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "citas.json", "horarios.json", "bitacora.json", "bitacora-cadena.json", "bitacora-anclas.json"),
+            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "documentos-pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "citas.json", "horarios.json", "bitacora.json", "bitacora-cadena.json", "bitacora-anclas.json"),
             files.keys,
         )
         val json = Json { ignoreUnknownKeys = true }
@@ -132,6 +133,9 @@ class ExportTest {
         assertEquals("0991234567", patients[0].patient.phone)
         assertEquals("Penicilina, látex", patients[0].patient.allergies) // R-14: joined from patient_clinical
         assertEquals(listOf(null, true), patients.map { p -> p.deletedAt?.let { it > 0 } })
+        // A16 (R-02): every document each patient had, tied to its uid.
+        val documents = json.decodeFromString<List<ExportedPatientDocument>>(files.getValue("documentos-pacientes.json"))
+        assertEquals(patients.map { it.patient.uid to it.patient.document }, documents.map { it.patientUid to it.document })
         val version = json.decodeFromString<List<ExportedPatientVersion>>(files.getValue("versiones-pacientes.json")).single()
         assertEquals("admin@clinica.com", version.replacedBy)
         assertNull(json.decodeFromJsonElement<PatientSummary>(version.data).phone) // the version before the edit
@@ -174,7 +178,7 @@ class ExportTest {
         assertEquals(emptyList(), admin.get("/clinics").body<List<Clinic>>())
         // Erased for real: no row of it is left, and the access log is still whole.
         transaction(db) {
-            for (table in listOf("clinics", "branches", "members", "patients", "patient_versions", "patient_clinical", "patient_clinical_versions", "consultations", "consultation_diagnoses", "consents", "consent_attachments")) {
+            for (table in listOf("clinics", "branches", "members", "patients", "patient_documents", "patient_versions", "patient_clinical", "patient_clinical_versions", "consultations", "consultation_diagnoses", "consents", "consent_attachments")) {
                 var count = -1
                 exec("SELECT count(*) FROM $table") { rs -> rs.next(); count = rs.getInt(1) }
                 assertEquals(0, count, table)
@@ -191,6 +195,34 @@ class ExportTest {
         admin.get("/clinics/${clinic.id}/export")
         admin.put("/clinics/${clinic.id}") { contentType(ContentType.Application.Json); setBody(clinic.copy(name = "Sur")) }
         assertEquals(HttpStatusCode.Conflict, admin.terminate(clinic.id, "Sur").status)
+    }
+
+    /**
+     * R-33, R-12: a consultation written from Sur on a patient of Norte (shared patients) keeps Sur's branch, and that
+     * record is Norte's. Terminating Sur alone would have to rewrite it: 409, and nothing is erased.
+     */
+    @Test
+    fun terminateRefusesWhenAnotherClinicReferencesItsBranches() = testApplication {
+        application { module(testDatabase()) }
+        val admin = signUp("admin@clinica.com")
+        suspend fun newClinic(c: Clinic) = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(c) }.body<Clinic>()
+        val norte = newClinic(Clinic(name = "Norte", sharePatients = true, branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        val sur = newClinic(Clinic(name = "Sur", sharePatients = true, branches = listOf(Branch(name = "Matriz", address = "Av. 2"))))
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = norte.branches.single().id)
+        admin.post("/clinics/${norte.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+        val made = admin.post("/clinics/${sur.id}/patients/1700000001/consultations") {
+            contentType(ContentType.Application.Json)
+            setBody(Consultation(reason = "Tos", branchId = sur.branches.single().id))
+        }
+        assertEquals(HttpStatusCode.Created, made.status, made.bodyAsText())
+        assertEquals(sur.branches.single().id, made.body<Consultation>().branchId)
+
+        admin.get("/clinics/${sur.id}/export")
+        val response = admin.terminate(sur.id, "Sur")
+        assertEquals(HttpStatusCode.Conflict, response.status)
+        assertEquals(listOf("SHARED_RECORDS"), response.body<List<String>>())
+        assertEquals(listOf("Norte", "Sur"), admin.get("/clinics").body<List<Clinic>>().map { it.name })
+        assertEquals(HttpStatusCode.OK, admin.get("/clinics/${norte.id}/patients/1700000001/consultations").status)
     }
 
     /** A13: the logo is left out of `/clinics` answers, not out of the export (R-33); removing it needs another export. */

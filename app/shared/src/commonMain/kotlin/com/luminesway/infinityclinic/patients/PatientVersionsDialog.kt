@@ -84,6 +84,14 @@ fun PatientVersionsDialog(
                             stringResource(Res.string.patient_versions_by, displayTime(version.replacedAt), version.replacedBy),
                             style = MaterialTheme.typography.titleSmall,
                         )
+                        // A10 (R-11): a synced edit shows its author's time above and here when it really arrived.
+                        val received = version.receivedAt
+                        if (version.viaSync && received != null) {
+                            Text(
+                                stringResource(Res.string.patient_version_synced, displayTime(received)),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (fields.isEmpty()) {
                             Text(
                                 stringResource(Res.string.patient_versions_no_visible_changes),

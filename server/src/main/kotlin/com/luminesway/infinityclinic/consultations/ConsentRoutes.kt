@@ -9,12 +9,20 @@ import com.luminesway.infinityclinic.Consents
 import com.luminesway.infinityclinic.Consultations
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.patients.documentsOf
+import com.luminesway.infinityclinic.patients.patientKey
+import com.luminesway.infinityclinic.UidMatch
+import com.luminesway.infinityclinic.newUid
+import com.luminesway.infinityclinic.requireValidUids
+import com.luminesway.infinityclinic.retryingUidRace
+import com.luminesway.infinityclinic.uidMatch
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.logRead
 import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.clinics.isPngOrJpeg
 import com.luminesway.infinityclinic.clinics.owner
+import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientService
 import com.luminesway.infinityclinic.patients.documentLabel
 import com.luminesway.infinityclinic.patients.establishment
@@ -54,6 +62,10 @@ class ConsentService(private val db: Database) {
 
     sealed interface Outcome {
         data class Created(val consent: Consent) : Outcome
+        /** A08: [Consent.uid] was already stored for this patient by the same author: that record, unchanged. */
+        data class Existing(val consent: Consent) : Outcome
+        /** A08: [Consent.uid] is another patient's or another author's record. */
+        data object UidTaken : Outcome
         data object NoPatient : Outcome
         /** [Consent.consultationId] is not a consultation of this patient. */
         data object NoConsultation : Outcome
@@ -75,7 +87,9 @@ class ConsentService(private val db: Database) {
      * With [syncPull] (the desktop sync, [com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER]) it logs [logSyncPull] instead (A02).
      */
     fun list(clinicIds: List<Long>, document: String, by: String, syncPull: Boolean = false): List<Consent>? = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
         logRead(by, clinicId, document, syncPull)
         consentsOf(clinicId, document)
     }
@@ -87,9 +101,17 @@ class ConsentService(private val db: Database) {
      * kept with its [Consent.issuer] and representative copies instead of now, the profile now and the record now.
      */
     fun create(clinicIds: List<Long>, document: String, c: Consent, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
+        val key = patientKey(clinicIds, document) ?: return@transaction Outcome.NoPatient
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
+        when (val m = uidMatch(c.uid, Consents.uid, Consents.id, Consents.clinicId, Consents.document, Consents.authorEmail, clinicId, key.documents, by)) {
+            // A08: sent again (a retry, a double click, a second sync): the stored one, with no new log line (R-22).
+            is UidMatch.Same -> return@transaction Outcome.Existing(consentsOf(clinicId, document).single { it.id == m.id })
+            UidMatch.Taken -> return@transaction Outcome.UidTaken
+            UidMatch.None -> {}
+        }
         Consultations.selectAll()
-            .where { (Consultations.id eq c.consultationId) and (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
+            .where { (Consultations.id eq c.consultationId) and (Consultations.clinicId eq clinicId) and (Consultations.document inList documentsOf(clinicId, document)) }
             .singleOrNull() ?: return@transaction Outcome.NoConsultation
         val patient = patients.toPatient(
             patients.patientRows.selectAll().where { (Patients.clinicId eq clinicId) and (Patients.document eq document) }.single(),
@@ -104,18 +126,22 @@ class ConsentService(private val db: Database) {
         if (errors.isNotEmpty()) return@transaction Outcome.Invalid(errors)
         c.replacesId?.let { original ->
             Consents.selectAll().where {
-                (Consents.id eq original) and (Consents.clinicId eq clinicId) and (Consents.document eq document) and
+                (Consents.id eq original) and (Consents.clinicId eq clinicId) and (Consents.document inList documentsOf(clinicId, document)) and
                     (Consents.status eq ConsentStatus.ACEPTADO.name)
             }.singleOrNull() ?: return@transaction Outcome.NoOriginal
             if (!Consents.selectAll().where { Consents.replacesId eq original }.empty()) return@transaction Outcome.AlreadyRevoked
         }
+        val representing = needsRepresentative(patient.birthDate, patient.legallyIncapable, today)
         val representative = when {
             synced -> sentRepresentative
-            needsRepresentative(patient.birthDate, patient.legallyIncapable, today) ->
+            representing ->
                 listOf(patient.representativeName, patient.representativeDocument, patient.representativeRelation, patient.representativePhone)
             else -> listOf(null, null, null, null)
         }
+        // F3, R-02: the kind of ID the representative signed with travels with the copy.
+        val representativeType = if (synced) c.representativeDocumentType else patient.representativeDocumentType.takeIf { representing }
         val id = Consents.insert {
+            it[Consents.uid] = c.uid ?: newUid()
             it[consultationId] = c.consultationId
             it[Consents.clinicId] = clinicId
             it[Consents.document] = document
@@ -131,6 +157,7 @@ class ConsentService(private val db: Database) {
             it[representativeDocument] = representative[1]
             it[representativeRelation] = representative[2]
             it[representativePhone] = representative[3]
+            it[representativeDocumentType] = representativeType?.name
             it[replacesId] = c.replacesId
             Consents.issuer.write(it, c.issuer.orProfileOf(by, syncedAt != null))
         }[Consents.id]
@@ -143,7 +170,9 @@ class ConsentService(private val db: Database) {
      * [by] added it on another server, for a desktop sync ([syncedCreatedAt]).
      */
     fun attach(clinicIds: List<Long>, document: String, id: Long, data: String, by: String, syncedAt: Long? = null): Attached = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction Attached.NoConsent
+        val key = patientKey(clinicIds, document) ?: return@transaction Attached.NoConsent
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
         consentRow(clinicId, document, id) ?: return@transaction Attached.NoConsent
         val bytes = runCatching { Base64.getDecoder().decode(data) }.getOrNull()
         val errors = consentAttachmentErrors(bytes)
@@ -167,7 +196,9 @@ class ConsentService(private val db: Database) {
      * With [syncPull] (the desktop sync copying it) it logs [logSyncPull] instead (A02).
      */
     fun attachment(clinicIds: List<Long>, document: String, id: Long, by: String, syncPull: Boolean = false): Pair<ByteArray, ContentType>? = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
         consentRow(clinicId, document, id) ?: return@transaction null
         val data = ConsentAttachments.selectAll().where { ConsentAttachments.consentId eq id }.singleOrNull()
             ?.get(ConsentAttachments.data) ?: return@transaction null
@@ -185,7 +216,9 @@ class ConsentService(private val db: Database) {
      * to print and sign; logged as a PRINT by [by] (R-22). Null, and nothing logged, if there is no such consent.
      */
     fun pdf(clinicIds: List<Long>, document: String, id: Long, by: String, now: Long = System.currentTimeMillis()): ByteArray? = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
         val all = consentsOf(clinicId, document)
         val consent = all.singleOrNull { it.id == id } ?: return@transaction null
         // A revocation prints the procedure of the consent it revokes.
@@ -257,13 +290,14 @@ class ConsentService(private val db: Database) {
             if (consent.representativeName != null) {
                 heading("Firma del representante legal")
                 field("Nombre", consent.representativeName)
-                field("Cédula", consent.representativeDocument)
+                // F3, R-02: by the kind of ID it is; null (before F3) is a cédula.
+                field(documentLabel(consent.representativeDocumentType ?: DocumentType.CEDULA), consent.representativeDocument)
                 field("Parentesco", consent.representativeRelation)
                 field("Teléfono", consent.representativePhone)
             } else {
                 heading("Firma del paciente")
                 field("Nombre", patient.displayLabel)
-                field("Cédula", patient.document)
+                field(patient.documentType?.let(::documentLabel) ?: "Documento", patient.document)
             }
             if (consent.refusedToSign) {
                 text("El paciente se negó a firmar.")
@@ -288,10 +322,10 @@ class ConsentService(private val db: Database) {
     }
 
     private fun consentRow(clinicId: Long, document: String, id: Long): ResultRow? = Consents.selectAll()
-        .where { (Consents.id eq id) and (Consents.clinicId eq clinicId) and (Consents.document eq document) }.singleOrNull()
+        .where { (Consents.id eq id) and (Consents.clinicId eq clinicId) and (Consents.document inList documentsOf(clinicId, document)) }.singleOrNull()
 
     private fun consentsOf(clinicId: Long, document: String): List<Consent> = toConsents(
-        Consents.selectAll().where { (Consents.clinicId eq clinicId) and (Consents.document eq document) }
+        Consents.selectAll().where { (Consents.clinicId eq clinicId) and (Consents.document inList documentsOf(clinicId, document)) }
             .orderBy(Consents.id, SortOrder.ASC).toList(),
     )
 }
@@ -326,11 +360,13 @@ internal fun toConsents(rows: List<ResultRow>): List<Consent> {
             representativeDocument = r[Consents.representativeDocument],
             representativeRelation = r[Consents.representativeRelation],
             representativePhone = r[Consents.representativePhone],
+            representativeDocumentType = r[Consents.representativeDocumentType]?.let(DocumentType::valueOf),
             replacedById = revokedBy[r[Consents.id]],
             hasAttachment = r[Consents.id] in attached,
             issuer = r.issuer(Consents.issuer, r[Consents.authorEmail]),
             attachedBy = attached[r[Consents.id]]?.get(ConsentAttachments.uploadedBy),
             attachedAt = attached[r[Consents.id]]?.get(ConsentAttachments.uploadedAt),
+            uid = r[Consents.uid],
         )
     }
 }
@@ -355,9 +391,12 @@ fun Route.consentRoutes(service: ConsentService) {
         post {
             if (!call.clinic.myStaffType.recordsConsents) return@post call.respond(HttpStatusCode.Forbidden)
             val sent = call.receive<Consent>().cleaned()
+            requireValidUids(sent.uid)
             val syncedAt = call.syncedCreatedAt(sent.authorEmail)
-            when (val outcome = service.create(call.visibleClinics, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt)) {
+            when (val outcome = retryingUidRace { service.create(call.visibleClinics, call.parameters["document"].orEmpty(), sent, call.owner, syncedAt) }) {
                 is ConsentService.Outcome.Created -> call.respond(HttpStatusCode.Created, outcome.consent)
+                is ConsentService.Outcome.Existing -> call.respond(outcome.consent)
+                ConsentService.Outcome.UidTaken -> call.respond(HttpStatusCode.Conflict, listOf("UID_TAKEN"))
                 ConsentService.Outcome.NoPatient -> call.respond(HttpStatusCode.NotFound)
                 ConsentService.Outcome.NoConsultation -> call.respond(HttpStatusCode.BadRequest, listOf("CONSULTATION_NOT_FOUND"))
                 is ConsentService.Outcome.Invalid -> call.respond(HttpStatusCode.BadRequest, outcome.errors.map { it.name })

@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.clinics
 
 import com.luminesway.infinityclinic.ui.ChoiceField
+import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.ui.focusRing
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.LoadingButton
@@ -475,7 +476,7 @@ fun ClinicForm(
                     if (focusNewBranch) { focusNewBranch = false; runCatching { newBranchFocus.requestFocus() } }
                 }
                 OutlinedButton(
-                    onClick = { branches = branches + Branch(name = ""); focusNewBranch = true },
+                    onClick = { branches = branches + Branch(name = "", uid = newUid()); focusNewBranch = true },
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium, // wide: pills are only for small controls
                     contentPadding = ButtonDefaults.ButtonWithIconContentPadding,

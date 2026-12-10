@@ -6,12 +6,17 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Credentials(val email: String, val password: String)
 
-/** [restored]: this sign-in reopened an account closed less than a year ago, so its data is no longer erased. */
+/**
+ * [restored]: this sign-in reopened an account closed less than a year ago, so its data is no longer erased.
+ * [mfaChallenge]: the account has a second factor (R-24, F4); [token] is then empty and `POST /auth/mfa` exchanges
+ * the challenge and a code for the session, within 5 minutes.
+ */
 @Serializable
-data class AuthResponse(val token: String, val email: String, val restored: Boolean = false)
+data class AuthResponse(val token: String, val email: String, val restored: Boolean = false, val mfaChallenge: String? = null)
 
+/** [mfaEnabled]: the account has a second factor (R-24, F4). */
 @Serializable
-data class UserResponse(val email: String)
+data class UserResponse(val email: String, val mfaEnabled: Boolean = false)
 
 /** Body for `POST /auth/delete-account`: the password again, so an unattended session can't close the account. */
 @Serializable

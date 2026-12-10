@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.luminesway.infinityclinic.ApiResult
+import com.luminesway.infinityclinic.getPlatform
 import com.luminesway.infinityclinic.clinics.*
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.PasswordField
@@ -277,6 +278,11 @@ private fun ProfileForm(
                     FormSection(Res.string.profile_section_security) {
                         SettingRow(Res.string.profile_password, Res.string.profile_password_hint) {
                             OutlinedButton(onClick = { changingPassword = true }) { Text(stringResource(Res.string.password_change)) }
+                        }
+                        // F4, R-24: only against the central server; the desktop's local one never asks for it.
+                        if (!getPlatform().hasLocalServer) {
+                            Spacer(Modifier.height(8.dp))
+                            MfaSection(session.token, notify, onSessionExpired)
                         }
                     }
 
