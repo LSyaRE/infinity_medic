@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.audit.deriveAccessLogKey
+import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.auth.AuthService
 import com.luminesway.infinityclinic.auth.authRoutes
 import com.luminesway.infinityclinic.auth.installBearer
@@ -40,14 +42,16 @@ import kotlin.time.Duration.Companion.days
  */
 fun main() {
     val development = System.getProperty("io.ktor.development") == "true"
-    val db = try {
-        centralDb(System.getenv(), development)?.let { connectPostgres(centralDataSource(it)) } ?: connectDatabase()
+    val (db, logKey) = try {
+        val env = System.getenv()
+        val logKey = accessLogKey(env, development) // F6, R-22: read first, so a missing key stops it before connecting
+        (centralDb(env, development)?.let { connectPostgres(centralDataSource(it)) } ?: connectDatabase()) to logKey
     } catch (e: ConfigError) {
         System.err.println(e.message)
         exitProcess(2)
     }
     embeddedServer(Netty, port = serverPort(System.getenv("PORT")), host = "0.0.0.0") {
-        module(db)
+        module(db, accessLogKey = logKey)
         requireClientVersion()
     }.start(wait = true)
 }
@@ -64,6 +68,7 @@ internal fun serverPort(env: String?): Int = env?.trim()?.toIntOrNull() ?: SERVE
  * e.g. by another open window or `gradlew :server:run`. The database opens first, so a wrong key fails here, loudly.
  * Apps older than [minClientVersion] get 426 (A06, R-12; tests raise it to play an outdated desktop).
  * [beforeMigrating] runs before a schema migration (A07, R-23: the desktop backs up there, see [connectDatabase]).
+ * The access log is keyed with [deriveAccessLogKey] of [key] (F6, R-22).
  */
 fun startLocalServer(
     dbPath: String,
@@ -74,7 +79,8 @@ fun startLocalServer(
 ): Boolean = try {
     val db = connectDatabase(dbPath, key, beforeMigrating = beforeMigrating)
     embeddedServer(Netty, port = port, host = "127.0.0.1") {
-        module(db, metricsToken = null) // the desktop never exposes metrics, whatever its environment says
+        // The desktop never exposes metrics, whatever its environment says.
+        module(db, metricsToken = null, accessLogKey = key?.let(::deriveAccessLogKey))
         requireClientVersion(minClientVersion)
     }.start(wait = false)
     true
@@ -82,12 +88,17 @@ fun startLocalServer(
     false
 }
 
-/** [metricsToken]: `/metrics` exists only with it (A12, see [installMetrics]); the desktop passes null. */
+/**
+ * [metricsToken]: `/metrics` exists only with it (A12, see [installMetrics]); the desktop passes null.
+ * [accessLogKey]: signs the access log (F6, R-22, see [setAccessLogKey]); null leaves a key set before as it is.
+ */
 fun Application.module(
     db: Database = connectDatabase(),
     operatorToken: String? = System.getenv("OPERATOR_TOKEN"),
     metricsToken: String? = System.getenv("METRICS_TOKEN"),
+    accessLogKey: ByteArray? = null,
 ) {
+    accessLogKey?.let { setAccessLogKey(db, it) }
     val authService = AuthService(db)
     metricsToken?.takeIf { it.isNotBlank() }?.let { installMetrics(it) }
     // Development only (IntelliJ runs with -Dio.ktor.development=true): a known account to try the app.

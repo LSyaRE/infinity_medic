@@ -1,6 +1,8 @@
 package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.carryOverAccessLog
+import com.luminesway.infinityclinic.audit.deriveAccessLogKey
+import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.audit.terminatedSince
 import com.luminesway.infinityclinic.clinics.eraseClinic
 import com.luminesway.infinityclinic.audit.verifyAccessLog
@@ -107,7 +109,7 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         val db = File(dbPath)
         // Read before anything changes: if the current database can't be read, the restore stops here.
         val (erasures, log, intact) = if (db.exists()) {
-            val currentDb = connectDatabase(dbPath, key)
+            val currentDb = connectKeyed(dbPath)
             transaction(currentDb) { Triple(ErasureRequests.selectAll().toList(), AccessLogTable.selectAll().toList(), verifyAccessLog(currentDb)) }
         } else Triple(emptyList<ResultRow>(), emptyList<ResultRow>(), true)
         val current = File(dir, "$BEFORE_RESTORE${STAMP.format(LocalDateTime.now())}${if (intact) "" else BROKEN_LOG}$SUFFIX")
@@ -118,7 +120,7 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
         val restored = File(dir, "${backup.name}.restoring").apply { delete() }
         try {
             backup.copyTo(restored)
-            val restoredDb = connectDatabase(restored.path, key)
+            val restoredDb = connectKeyed(restored.path) // F6: the carried lines and the RESTORE are keyed too
             reapplyErasures(restoredDb, erasures)
             transaction(restoredDb) { terminatedSince(log).forEach(::eraseClinic) }
             carryOverAccessLog(restoredDb, log, by, brokenCopy = current.name.removePrefix(BEFORE_RESTORE).removeSuffix(SUFFIX).takeUnless { intact })
@@ -175,6 +177,9 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
             copy.delete()
         }
     }
+
+    /** The database at [path] with its access-log key registered (F6, R-22), or its keyed lines wouldn't verify. */
+    private fun connectKeyed(path: String) = connectDatabase(path, key).also { setAccessLogKey(it, deriveAccessLogKey(key)) }
 
     private fun open(path: String): Connection = DriverManager.getConnection("jdbc:sqlite:$path", cipherProperties(key))
 

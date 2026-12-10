@@ -3,6 +3,8 @@ package com.luminesway.infinityclinic
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.MemberChange
 import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.audit.deriveAccessLogKey
+import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.verifyAccessLog
@@ -28,6 +30,10 @@ class LocalBackupsTest {
     private val key = "33".repeat(32)
     private val root = createTempDirectory("backups-test").toFile().apply { deleteOnExit() }
     private val dir = File(root, "backups")
+
+    /** Opens a desktop database as the desktop does: with its access-log key registered (F6), so its lines are keyed. */
+    private fun connectDatabase(path: String, key: String) =
+        com.luminesway.infinityclinic.connectDatabase(path, key).also { setAccessLogKey(it, deriveAccessLogKey(key)) }
 
     private fun addPatient(path: String, document: String) = transaction(connectDatabase(path, key)) {
         val clinic = Clinics.insert { it[ownerEmail] = "a@b.c"; it[name] = "C"; it[createdAt] = 0 }[Clinics.id]

@@ -12,7 +12,11 @@ import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.statements.InsertStatement
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import io.micrometer.core.instrument.Metrics
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -31,10 +35,46 @@ import java.time.Instant
  * clinic's previous row plus its own content, starting from "", and [AccessLogHeads] keeps the clinic's newest hash.
  * Changing or removing any row breaks the chain from there on, which [verifyAccessLog] detects; terminating a clinic
  * erases its chain and touches no other (R-33).
+ *
+ * F6: a plain SHA-256 chain (version 2) can be redone whole by whoever can write the database. So once the database
+ * has a key ([setAccessLogKey]: ACCESS_LOG_KEY on the central server, derived from the database key on the desktop),
+ * new lines are version 3: the same text, signed with HMAC-SHA256 and a key of their clinic ([clinicKey]). The key is
+ * never stored in the database nor logged. Version rule: no version 2 line after the first version 3 one (by id), in
+ * any clinic, so a chain can't be dropped back to SHA-256 to be redone; a version 3 line without the key isn't intact.
+ * Removing a chain's newest lines and moving its head back is what the anchor catches ([AccessLogAnchor]).
  */
 
-/** [AccessLogTable.hashVersion] of a SHA-256 line chained per clinic (A03). F6 adds 3 (keyed) next to it. */
+/** [AccessLogTable.hashVersion] of a SHA-256 line chained per clinic (A03). */
 internal const val PER_CLINIC = 2
+
+/** [AccessLogTable.hashVersion] of a line chained per clinic and signed with its clinic's key (F6, R-22). */
+internal const val KEYED = 3
+
+// Per database, not per process: the desktop sync tests run a local and a central server in one JVM (F6).
+private val keys = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Database, ByteArray>())
+
+/** R-22 (F6): the access-log key of [db] (null: unkeyed, lines stay version 2). Never stored in the database. */
+fun setAccessLogKey(db: Database, key: ByteArray?) {
+    if (key == null) keys.remove(db) else keys[db] = key
+}
+
+/** The key [setAccessLogKey] gave [db], if any. */
+internal fun accessLogKeyOf(db: Database): ByteArray? = keys[db]
+
+/**
+ * One key per clinic, derived from [master], so one clinic's chain can be checked by an expert (or by the clinic once
+ * terminated) without handing over the master key or any other clinic's (F6, R-22, R-33).
+ */
+fun clinicKey(master: ByteArray, clinicId: Long): ByteArray = hmac(master, "infinity-clinic/access-log/clinic/$clinicId")
+
+/**
+ * The desktop's access-log key: derived from its local database key (R-23, hex), so there is no new secret to lose;
+ * the recovery phrase (A14) brings back the database key and with it this one (F6).
+ */
+fun deriveAccessLogKey(databaseKeyHex: String): ByteArray = hmac(databaseKeyHex.hexToByteArray(), "infinity-clinic/access-log")
+
+private fun hmac(key: ByteArray, text: String): ByteArray =
+    Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(text.toByteArray())
 
 /**
  * Appends one line to [clinicId]'s chain. Must run inside the caller's transaction, so the action and its log line
@@ -52,7 +92,8 @@ private fun append(entry: AccessEntry, origin: (AccessLogTable.(InsertStatement<
     // writer wait for the first (SQLite has one writer anyway).
     AccessLogHeads.insertIgnore { it[clinicId] = entry.clinicId; it[lastHash] = "" }
     val prev = AccessLogHeads.selectAll().where { AccessLogHeads.clinicId eq entry.clinicId }.forUpdate().single()[AccessLogHeads.lastHash]
-    val hash = hashOf(prev, entry)
+    val key = accessLogKeyOf(TransactionManager.current().db) // F6: keyed lines once the database has a key
+    val hash = hashOf(prev, entry, key?.let { clinicKey(it, entry.clinicId) })
     AccessLogTable.insert {
         it[at] = entry.at
         it[email] = entry.email
@@ -61,7 +102,7 @@ private fun append(entry: AccessEntry, origin: (AccessLogTable.(InsertStatement<
         it[action] = entry.action.name
         it[member] = entry.member
         it[change] = entry.change?.let { c -> Json.encodeToString(c) }
-        it[hashVersion] = PER_CLINIC
+        it[hashVersion] = if (key == null) PER_CLINIC else KEYED
         it[prevHash] = prev
         it[AccessLogTable.hash] = hash
         origin?.invoke(this, it)
@@ -73,8 +114,10 @@ private fun append(entry: AccessEntry, origin: (AccessLogTable.(InsertStatement<
  * R-22 (A04): appends to [clinicId]'s chain the lines of [nodeId]'s batch it doesn't have yet (same node and origin
  * hash), keeping their author and time, with `received_at` = [now]. Never refuses a batch (losing log lines is worse
  * than keeping them flagged): if the lines don't continue the node's chain of this clinic here, from "" or from the
- * last line taken, it adds a NODE_LOG_BROKEN line. Limit: this server checks the node's chain, not a key (F6), so
- * whoever controls the computer could redo its log before uploading; once uploaded, this server's chain protects it.
+ * last line taken, it adds a NODE_LOG_BROKEN line. Version 3 lines (keyed on the desktop) are checked by their links
+ * only, since this server doesn't have the desktop's key; they are stored re-signed with this server's clinic key
+ * (F6). Limit: whoever controls the computer could redo its log before uploading; once uploaded, this server's chain
+ * protects it.
  * origin_* and received_at stay out of the hash. Returns the batch's last hash, the node's cursor. Runs in the
  * caller's transaction.
  */
@@ -189,23 +232,49 @@ private val AccessEntry.endsClinic get() = action == AccessAction.DELETE && docu
 /**
  * Whether [lines], in stored order, each match their hash and link to the one before, from [genesis] (R-22). Pure,
  * so a clinic's exported `bitacora-cadena.json` (R-33) or a desktop's upload (A04) is checked without a database.
+ * [key] is the clinic's key ([clinicKey]): with it version 3 lines are recomputed; without it only their links are
+ * checked (each `prevHash` is the hash before), which is all a clinic holding its export, or a server receiving a
+ * desktop's lines, can do (F6). A version 2 line after a version 3 one is a break either way.
  */
-fun chainIntact(lines: List<AccessLogLine>, genesis: String = ""): Boolean {
+fun chainIntact(lines: List<AccessLogLine>, genesis: String = "", key: ByteArray? = null): Boolean {
     var prev = genesis
-    return lines.all { l -> (l.prevHash == prev && l.hash == hashOf(prev, l.entry)).also { prev = l.hash } }
+    var keyed = false
+    return lines.all { l ->
+        val hashOk = when (l.version) {
+            KEYED -> key == null || l.hash == hashOf(prev, l.entry, key)
+            PER_CLINIC -> !keyed && l.hash == hashOf(prev, l.entry)
+            else -> false
+        }
+        keyed = keyed || l.version == KEYED
+        (l.prevHash == prev && hashOk).also { prev = l.hash }
+    }
 }
 
 /**
  * Whether the access log of [clinicId], or of every clinic when null, is intact (R-22, A03): each clinic's lines
  * chain from "" in stored order, and its [AccessLogHeads] row holds its newest line's hash, so removing the newest
- * lines is seen too. A head without lines, or lines without a head, is a break as well.
+ * lines is seen too. A head without lines, or lines without a head, is a break as well. F6: version 3 lines need the
+ * database's key (no "links only" here), and no version 2 line may come after the first version 3 one in the table.
  */
 fun verifyAccessLog(db: Database, clinicId: Long? = null): Boolean = transaction(db) {
+    val key = accessLogKeyOf(db)
+    if (!versionRuleHolds()) return@transaction false
     val lines = AccessLogTable.selectAll().let { q -> clinicId?.let { c -> q.where { AccessLogTable.clinicId eq c } } ?: q }
         .orderBy(AccessLogTable.id).map(::toLine).groupBy { it.entry.clinicId }
     val heads = AccessLogHeads.selectAll().let { q -> clinicId?.let { c -> q.where { AccessLogHeads.clinicId eq c } } ?: q }
         .associate { it[AccessLogHeads.clinicId] to it[AccessLogHeads.lastHash] }
-    heads.keys == lines.keys && lines.all { (c, chain) -> chainIntact(chain) && heads[c] == chain.last().hash }
+    heads.keys == lines.keys && lines.all { (c, chain) ->
+        (key != null || chain.none { it.version == KEYED }) &&
+            chainIntact(chain, "", key?.let { clinicKey(it, c) }) && heads[c] == chain.last().hash
+    }
+}
+
+/** F6 version rule: no version 2 line after the first version 3 one, in any clinic. Runs in the caller's transaction. */
+private fun versionRuleHolds(): Boolean {
+    val firstKeyed = AccessLogTable.selectAll().where { AccessLogTable.hashVersion eq KEYED }
+        .orderBy(AccessLogTable.id).limit(1).singleOrNull()?.get(AccessLogTable.id) ?: return true
+    return AccessLogTable.selectAll().where { (AccessLogTable.id greater firstKeyed) and (AccessLogTable.hashVersion neq KEYED) }
+        .limit(1).none()
 }
 
 /**
@@ -238,15 +307,15 @@ private fun toEntry(r: ResultRow) = AccessEntry(
 // Fields joined with a separator that can't appear in them, so two different rows never hash the same text.
 // [AccessEntry.member] and [AccessEntry.change] are added only when set: lines stored before they existed keep the
 // hash they were stored with (R-22). The change is hashed field by field, not as its JSON, so the JSON format can't
-// break the chain.
-internal fun hashOf(prev: String, e: AccessEntry): String =
-    MessageDigest.getInstance("SHA-256")
-        .digest(
-            (listOf(prev, e.at, e.email, e.clinicId, e.document, e.action.name) + listOfNotNull(e.member) +
-                listOfNotNull(e.change?.run { listOf(role, branch, staffType, oldRole, oldBranch, oldStaffType).joinToString("\u0001") }))
-                .joinToString("\u0000").toByteArray(),
-        )
-        .joinToString("") { "%02x".format(it) }
+// break the chain. Without [key], its SHA-256 (version 2); with a clinic's key, its HMAC-SHA256 (version 3, F6).
+// Neither hash_version nor A04's origin_* / received_at are in the text.
+internal fun hashOf(prev: String, e: AccessEntry, key: ByteArray? = null): String {
+    val text = (listOf(prev, e.at, e.email, e.clinicId, e.document, e.action.name) + listOfNotNull(e.member) +
+        listOfNotNull(e.change?.run { listOf(role, branch, staffType, oldRole, oldBranch, oldStaffType).joinToString("\u0001") }))
+        .joinToString("\u0000")
+    val digest = key?.let { hmac(it, text) } ?: MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+    return digest.joinToString("") { "%02x".format(it) }
+}
 
 /**
  * R-33, R-22 (C20, A03): erases [clinicId]'s chain and its head when its contract ends; its lines went to the clinic
