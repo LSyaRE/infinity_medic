@@ -70,7 +70,9 @@ import org.jetbrains.compose.resources.stringResource
 private val ContentMaxWidth = 960.dp
 private val WideLayout = 600.dp
 private val RailLayout = 1200.dp
-private val ClinicKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
+// Sections with a screen of their own; the rest are still «coming soon» (APPOINTMENTS waits for F8).
+private val OpenableSections = setOf(PatientSection.HISTORY)
+private val ClinicKeys =listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
  * App shell for the active [clinic]: header (its logo and name), search and side menu shared by every destination;
@@ -126,8 +128,8 @@ fun MainScreen(
     var destination by remember { mutableStateOf(Destination.DASHBOARD) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     var selectedPatient by remember { mutableStateOf<PatientSummary?>(null) }
-    // The selected patient's consultations replace their overview; another patient starts on the overview.
-    var consultationsOpen by remember(selectedPatient?.document) { mutableStateOf(false) }
+    // The open section replaces the patient's overview; another patient starts on the overview.
+    var openSection by remember(selectedPatient?.document) { mutableStateOf<PatientSection?>(null) }
     val rootFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val createPatient: (String?) -> Unit = { name ->
@@ -519,10 +521,10 @@ fun MainScreen(
                     }
                 } else if (patient == null) {
                     CenteredState { NoPatientSelected() }
-                } else if (consultationsOpen && clinic.myStaffType.seesClinical) {
+                } else if (openSection == PatientSection.HISTORY && clinic.myStaffType.seesClinical) {
                     ConsultationsScreen(
                         session.token, clinic, patient.document, profile?.specialty, snackbar,
-                        onBack = { consultationsOpen = false }, onSessionExpired = ::sessionExpired,
+                        onBack = { openSection = null }, onSessionExpired = ::sessionExpired,
                         canPrescribe = clinic.myStaffType.prescribes,
                         myEmail = session.email,
                         missingRepresentative = patient.missingRepresentative(today()),
@@ -535,8 +537,8 @@ fun MainScreen(
                     PatientOverview(
                         patient,
                         onSectionClick = { section ->
-                            // R-10: the clinical history opens the consultations; the other sections don't exist yet.
-                            if (section == PatientSection.HISTORY) consultationsOpen = true
+                            // R-21: a clinical section stays closed (falls back here) without seesClinical.
+                            if (section in OpenableSections) openSection = section
                             else scope.launch {
                                 snackbar.currentSnackbarData?.dismiss()
                                 snackbar.showSnackbar(
