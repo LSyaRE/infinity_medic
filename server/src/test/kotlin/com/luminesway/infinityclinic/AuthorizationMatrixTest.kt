@@ -83,5 +83,9 @@ class AuthorizationMatrixTest {
         }
         // Control: the health chain does get through, so the test can't pass by refusing everything.
         assertEquals(HttpStatusCode.OK, doctor.send(HttpMethod.Get, "/clinics/${clinic.id}/patients/$document/consultations").status)
+        // F8: the agenda is administrative (R-21: its note isn't clinical), so reception works with it.
+        assertTrue(all.any { it.second == "/clinics/{id}/appointments" }, "agenda routes are mounted")
+        assertEquals(HttpStatusCode.OK, reception.send(HttpMethod.Get, "/clinics/${clinic.id}/schedules").status)
+        assertEquals(HttpStatusCode.OK, reception.send(HttpMethod.Get, "/clinics/${clinic.id}/appointments?document=$document").status)
     }
 }

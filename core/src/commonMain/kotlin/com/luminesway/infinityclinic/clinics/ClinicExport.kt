@@ -1,5 +1,8 @@
 package com.luminesway.infinityclinic.clinics
 
+import com.luminesway.infinityclinic.agenda.Appointment
+import com.luminesway.infinityclinic.agenda.AppointmentEvent
+import com.luminesway.infinityclinic.agenda.ProfessionalSchedule
 import com.luminesway.infinityclinic.audit.AccessEntry
 import com.luminesway.infinityclinic.consultations.Consent
 import com.luminesway.infinityclinic.consultations.ConsentAttachment
@@ -81,3 +84,15 @@ data class ExportedClinicalVersion(
     val replacedBy: String, val replacedAt: Long,
     val catastrophic: Boolean = false, // R-08
 )
+
+/** F8: an appointment as the clinic export's `citas.json` carries it (R-33): the row and its whole trail. */
+@Serializable
+data class ExportedAppointment(val appointment: Appointment, val events: List<AppointmentEvent>)
+
+/** F8: one entry of the specialty catalog in `horarios.json`, removed ones too ([deletedAt]). */
+@Serializable
+data class ExportedSpecialty(val id: Long, val name: String, val deletedAt: Long?)
+
+/** F8: `horarios.json` of the clinic export (R-33): the specialty catalog and every stored schedule. */
+@Serializable
+data class ExportedAgenda(val specialties: List<ExportedSpecialty>, val schedules: List<ProfessionalSchedule>)

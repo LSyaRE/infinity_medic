@@ -1,5 +1,9 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.agenda.AppointmentService
+import com.luminesway.infinityclinic.agenda.ScheduleService
+import com.luminesway.infinityclinic.agenda.appointmentRoutes
+import com.luminesway.infinityclinic.agenda.scheduleRoutes
 import com.luminesway.infinityclinic.audit.deriveAccessLogKey
 import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
@@ -190,6 +194,9 @@ fun Application.module(
                     clinicIncidentRoutes(incidents)
                     exportRoutes(exports)
                     telemetryRoutes(db) // A12: desktops' health, administrators only
+                    // F8: the agenda is administrative (reception books), so outside clinical { } (R-21).
+                    scheduleRoutes(ScheduleService(db))
+                    appointmentRoutes(AppointmentService(db))
                     clinical {
                         route("/patients/{document}") {
                             consultationRoutes(ConsultationService(db))
