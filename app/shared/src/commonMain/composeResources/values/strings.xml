@@ -16,6 +16,7 @@
     <string name="error_invalid_email">Ingresa un correo electrónico válido</string>
     <string name="error_password_too_short">La contraseña debe tener al menos %1$d caracteres</string>
     <string name="error_invalid_credentials">Correo o contraseña incorrectos</string>
+    <string name="auth_too_many_attempts">Demasiados intentos. Espera 15 minutos y vuelve a intentarlo.</string>
     <string name="error_email_taken">Ya existe una cuenta con ese correo. Si la eliminaste hace menos de un año, inicia sesión para recuperarla.</string>
     <string name="error_server_unavailable">No pudimos conectarnos con la clínica. Inténtalo de nuevo en unos minutos.</string>
 
@@ -307,6 +308,7 @@
     <string name="access_action_member_remove">Quitó del equipo</string>
     <string name="access_action_log_broken">Al restaurar, la bitácora estaba alterada; se guardó la copia</string>
     <string name="access_action_sync_pull">Sincronizó</string>
+    <string name="access_action_list">Vio la lista de pacientes</string>
     <string name="action_more">Más opciones</string>
     <string name="patient_export">Exportar datos del paciente</string>
     <string name="patient_delete">Eliminar paciente</string>
@@ -315,6 +317,7 @@
     <string name="patient_pdf_failed">No se pudo descargar la historia. Inténtalo de nuevo.</string>
     <string name="patient_show_name">Mostrar nombre</string>
     <string name="patient_show_name_failed">No se pudo mostrar el nombre. Inténtalo de nuevo.</string>
+    <string name="patient_open_failed">No se pudo abrir la ficha del paciente. Revisa la conexión e inténtalo de nuevo.</string>
     <string name="patient_catastrophic">Enfermedad catastrófica o rara: se muestra el documento en lugar del nombre</string>
     <string name="patient_mark_catastrophic">Marcar enfermedad catastrófica o rara</string>
     <string name="patient_unmark_catastrophic">Quitar marca de enfermedad catastrófica</string>

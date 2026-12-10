@@ -203,14 +203,23 @@ fun MainScreen(
         selectedPatient = null
         clinicDraft = null
     }
-    // R-22: opening a record goes through the server, which logs the READ; the list alone doesn't count.
+    // R-22: opening a record goes through the server, which logs the READ. The list row lacks clinical data and a
+    // catastrophic patient's names (F1 T5, R-08, R-21), so edits wait for the record: saving the row would send them
+    // empty. If it can't be opened, the row is closed with an error instead of left on screen.
     val opened = selectedPatient
+    var recordLoaded by remember(opened?.clinicId, opened?.document) { mutableStateOf(false) }
     LaunchedEffect(opened?.clinicId, opened?.document) {
         if (opened == null) return@LaunchedEffect
         when (val result = api.get(session.token, clinic.id, opened.document)) {
-            is ApiResult.Ok -> if (selectedPatient?.document == opened.document) selectedPatient = result.value
+            is ApiResult.Ok -> if (selectedPatient?.document == opened.document) {
+                selectedPatient = result.value
+                recordLoaded = true
+            }
             ApiResult.SessionExpired -> sessionExpired()
-            else -> {} // the record stays as listed
+            else -> if (selectedPatient?.document == opened.document) {
+                selectedPatient = null
+                notify(getString(Res.string.patient_open_failed))
+            }
         }
     }
     // Switching to a clinic where the account is a worker: "Equipo" isn't there, so back to Inicio.
@@ -538,11 +547,11 @@ fun MainScreen(
                         onDownloadPdf = if (clinic.myStaffType.seesClinical) ({ downloadPdf(patient) }) else null,
                         nameShown = nameShownFor == patient.document,
                         onShowName = { revealName(patient) },
-                        onToggleCatastrophic = if (clinic.myStaffType.seesClinical) ({ toggleCatastrophic(patient) }) else null,
+                        onToggleCatastrophic = if (recordLoaded && clinic.myStaffType.seesClinical) ({ toggleCatastrophic(patient) }) else null,
                         onEraseContact = if (clinic.isAdmin && patient.clinicId == clinic.id) ({ patientToErase = patient }) else null,
                         onShowVersions = { showVersions(patient) },
                         // The server edits only this clinic's own patients, not a sharing clinic's.
-                        onEdit = if (patient.clinicId == clinic.id) ({ editPatient(patient) }) else null,
+                        onEdit = if (recordLoaded && patient.clinicId == clinic.id) ({ editPatient(patient) }) else null,
                     )
                     versionsShown?.let { PatientVersionsDialog(it, patient, nameShownFor == patient.document, onDismiss = { versionsShown = null }) }
                 }

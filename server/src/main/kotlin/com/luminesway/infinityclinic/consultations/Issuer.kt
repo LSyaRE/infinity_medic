@@ -27,6 +27,10 @@ internal val ApplicationCall.syncPull: Boolean get() = request.headers[SYNC_PULL
  * there: it must be the signed-in account, so nobody records in someone else's name, and the time can't be in the
  * future. Anything else is a 400. The row also keeps when the copy arrived (received_at), and the CREATE in the access
  * log (R-22) has the server's clock, so a declared time never hides when the server really got it.
+ *
+ * F1 T6: honoured for whoever may create the record (the route checks that first): members sync their own records
+ * too. Only the caller's own records, never in the future; a back-dated one stays visible through received_at and
+ * the history PDF's "sincronizada el…" note (A05, R-11, R-22). Pinned by `SyncHeadersTest`.
  */
 internal fun ApplicationCall.syncedCreatedAt(author: String?): Long? {
     val sent = request.headers[SYNC_CREATED_AT_HEADER] ?: return null

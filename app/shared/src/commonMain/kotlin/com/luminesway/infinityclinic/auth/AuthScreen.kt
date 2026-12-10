@@ -53,6 +53,7 @@ fun AuthScreen(
                 AuthResult.InvalidCredentials -> error = Res.string.error_invalid_credentials
                 AuthResult.EmailTaken -> error = Res.string.error_email_taken
                 AuthResult.InvalidData -> error = Res.string.error_invalid_email
+                AuthResult.TooManyAttempts -> error = Res.string.auth_too_many_attempts
                 AuthResult.NetworkError -> snackbar.showSnackbar(
                     getString(Res.string.error_server_unavailable),
                     withDismissAction = true,

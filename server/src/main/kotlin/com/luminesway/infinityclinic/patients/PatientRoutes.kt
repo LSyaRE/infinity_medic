@@ -10,6 +10,7 @@ import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.owner
@@ -86,12 +87,21 @@ internal fun reapplyErasures(db: Database, requests: List<ResultRow>) = transact
 class PatientService(private val db: Database) {
 
     /**
-     * Patients of these clinics, newest first, like the app's table.
-     * ponytail: returns every patient; add paging/search params past a few thousand.
+     * Live patients of [clinicIds], newest first like the app's table; with [branchId], only that branch's. Logs, in the
+     * same transaction and under [clinicId], who listed (R-22): one LIST per call, or for sync's [full] list at most one
+     * SYNC_PULL with an empty document per account, clinic and day ([logSyncPull]). With [limit], only that page from
+     * [offset] (A05); without it, every patient.
      */
-    fun list(clinicIds: List<Long>): List<PatientSummary> = transaction(db) {
-        patientRows.selectAll().where { (Patients.clinicId inList clinicIds) and Patients.deletedAt.isNull() }
-            .orderBy(Patients.createdAt, SortOrder.DESC).map(::toPatient)
+    fun list(
+        clinicIds: List<Long>, by: String, clinicId: Long, full: Boolean, branchId: Long? = null, offset: Long = 0, limit: Int? = null,
+    ): List<PatientSummary> = transaction(db) {
+        if (full) logSyncPull(by, clinicId, "") else logAccess(by, clinicId, "", AccessAction.LIST)
+        val query = patientRows.selectAll().where {
+            val live = (Patients.clinicId inList clinicIds) and Patients.deletedAt.isNull()
+            if (branchId == null) live else live and (Patients.branchId eq branchId)
+        }.orderBy(Patients.createdAt to SortOrder.DESC, Patients.document to SortOrder.DESC) // document: stable pages on ties
+        if (limit != null) query.limit(limit).offset(offset)
+        query.map(::toPatient)
     }
 
     /**
@@ -415,6 +425,19 @@ internal val Clinic.seesClinical: Boolean get() = myStaffType.seesClinical
 
 private fun Clinic.shown(p: PatientSummary): PatientSummary = if (seesClinical) p else p.withoutClinical()
 
+/** The most patients one page of the list may ask for (A05). */
+const val MAX_PAGE = 1000
+
+/**
+ * A05: the list's optional `offset` (default 0) and `limit` (none: the whole list). Null, for a 400, if `limit` isn't
+ * in 1..[MAX_PAGE] or `offset` isn't a number from 0.
+ */
+internal fun parsePage(query: Parameters): Pair<Long, Int?>? {
+    val offset = query["offset"]?.let { it.toLongOrNull()?.takeIf { o -> o >= 0 } ?: return null } ?: 0
+    val limit = query["limit"]?.let { it.toIntOrNull()?.takeIf { l -> l in 1..MAX_PAGE } ?: return null }
+    return offset to limit
+}
+
 /**
  * The sent patient, cleaned; null after answering 403 if [clinic]'s caller may not write the clinical fields it carries.
  * R-08: [PatientSummary.catastrophic] comes back to them in every patient, so it isn't refused but dropped: on
@@ -441,10 +464,23 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
         call.respond(service.accessLog(clinic.id))
     }
     route("/patients") {
-        // The list is not a read of anyone's record; opening one is, and is logged (R-22).
+        // F1 T5: the list is a list view, without clinical data or catastrophic names (R-08, R-21), and each call leaves a
+        // LIST line (R-22); opening a record is a READ. `?full=1` is sync's: whole records, clinical only for those who
+        // see it, and at most one SYNC_PULL a day. The administrator gets the clinic and its sharing pool, like the list;
+        // anyone else only its own branch, which is all its sync uses. Never 403: that would cut a member's sync.
+        // A05: optional `offset`/`limit` pages either; each page is a call of its own for the log.
+        // ponytail: the app still loads the whole list; page it in the app with server-side search when a clinic passes ~5k patients (A09)
         get {
             val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
-            call.respond(service.list(visible).map(clinic::shown))
+            val (offset, limit) = parsePage(call.request.queryParameters) ?: return@get call.respond(HttpStatusCode.BadRequest)
+            val patients = when {
+                call.request.queryParameters["full"] != "1" ->
+                    service.list(visible, call.owner, clinic.id, full = false, offset = offset, limit = limit).map { clinic.shown(it).listed() }
+                clinic.isAdmin -> service.list(visible, call.owner, clinic.id, full = true, offset = offset, limit = limit).map(clinic::shown)
+                clinic.myBranchId == null -> emptyList()
+                else -> service.list(listOf(clinic.id), call.owner, clinic.id, full = true, clinic.myBranchId, offset, limit).map(clinic::shown)
+            }
+            call.respond(patients)
         }
         get("/{document}") {
             val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
@@ -464,7 +500,9 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             )
             // Duplicates (here or in a sharing clinic, R-03) are left to create, so only shape problems are checked here.
             // R-06 (C24): a new minor needs a representative; a sync copy of an existing record from before R-06 doesn't.
-            // ponytail: the header is the client's word, like X-Sync-Created-At; the app's form always asks for one.
+            // R-06 (C24), F1 T6: honoured for whoever may register the patient here, members included, since their sync
+            // copies too. ponytail: the server can't prove the patient exists elsewhere; the CREATE line keeps who sent
+            // it, and the app asks for the representative on the first edit.
             val syncCopy = call.request.headers[SYNC_COPY_HEADER] == "1"
             val errors = received.validate(existingDocuments = emptySet(), today = today(), branchIds = branchIds, representativeRequired = !syncCopy)
             when {

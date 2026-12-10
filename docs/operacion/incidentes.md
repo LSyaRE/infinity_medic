@@ -21,7 +21,8 @@ paciente lleva datos clínicos).
    respaldo, error que expone datos de otra clínica) lo comunica de inmediato al **responsable de operaciones**.
    Se anota la hora: desde ahí corren los 2 días.
 2. **Contener.** Operaciones corta el acceso (revoca tokens, cierra el puerto, cambia credenciales) y conserva las
-   evidencias (registros, copias) sin alterarlas.
+   evidencias (registros, copias) sin alterarlas. Revocar tokens no pide reiniciar: las sesiones están en la tabla
+   `sessions` (`DELETE FROM sessions;` cierra todas; `... WHERE email = '...'`, las de una cuenta).
 3. **Decidir.** El responsable de operaciones, con quien lleve la protección de datos, confirma si es una
    vulneración, qué clínicas afecta (sus `id`) y qué datos. Ante la duda, se avisa.
 4. **Avisar a las clínicas** (antes de 2 días):

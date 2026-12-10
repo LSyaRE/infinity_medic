@@ -95,6 +95,8 @@ fun Application.module(
     if (developmentMode) authService.register(DEMO_EMAIL, DEMO_PASSWORD)
     // Closed accounts are erased a year after closing: checked at start-up and then once a day, on one instance (A07).
     scheduleJob(db, "purge-closed-accounts", 1.days) { purgeClosedAccounts(db) }
+    // F1 T3, R-23: expired sessions are dropped once a day.
+    scheduleJob(db, "purge-expired-sessions", 1.days) { authService.purgeExpiredSessions() }
     installObservability()
     install(ContentNegotiation) { json(WireJson) }
     // Needed by the web app, served from a different origin. Auth uses bearer tokens, not cookies.

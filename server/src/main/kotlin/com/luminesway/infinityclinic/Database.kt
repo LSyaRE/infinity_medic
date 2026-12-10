@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.consultations.IssuerColumns
 import com.luminesway.infinityclinic.auth.ACCOUNT_RETENTION_DAYS
+import com.luminesway.infinityclinic.auth.Sessions
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.ExportService
 import org.jetbrains.exposed.v1.core.DatabaseConfig
@@ -419,7 +420,7 @@ object ServerMeta : Table("server_meta") {
 internal val ALL_TABLES: Array<Table> = arrayOf(
     Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
     IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
-    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta,
+    ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions,
 )
 
 private const val EPOCH = "epoch"

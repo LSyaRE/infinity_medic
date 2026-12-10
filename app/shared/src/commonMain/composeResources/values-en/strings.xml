@@ -15,6 +15,7 @@
     <string name="error_invalid_email">Enter a valid email address</string>
     <string name="error_password_too_short">Password must be at least %1$d characters</string>
     <string name="error_invalid_credentials">Incorrect email or password</string>
+    <string name="auth_too_many_attempts">Too many attempts. Wait 15 minutes and try again.</string>
     <string name="error_email_taken">An account with that email already exists. If you deleted it less than a year ago, sign in to get it back.</string>
     <string name="error_server_unavailable">We couldn’t reach the clinic. Please try again in a few minutes.</string>
 
@@ -306,6 +307,7 @@
     <string name="access_action_member_remove">Removed from the team</string>
     <string name="access_action_log_broken">The log was altered before the restore; copy kept</string>
     <string name="access_action_sync_pull">Synced</string>
+    <string name="access_action_list">Viewed the patient list</string>
     <string name="action_more">More options</string>
     <string name="patient_export">Export patient data</string>
     <string name="patient_delete">Delete patient</string>
@@ -314,6 +316,7 @@
     <string name="patient_pdf_failed">Couldn’t download the history. Try again.</string>
     <string name="patient_show_name">Show name</string>
     <string name="patient_show_name_failed">Couldn’t show the name. Try again.</string>
+    <string name="patient_open_failed">Couldn’t open the patient’s record. Check the connection and try again.</string>
     <string name="patient_catastrophic">Catastrophic or rare disease: the ID is shown instead of the name</string>
     <string name="patient_mark_catastrophic">Mark catastrophic or rare disease</string>
     <string name="patient_unmark_catastrophic">Remove catastrophic disease mark</string>

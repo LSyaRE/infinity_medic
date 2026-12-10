@@ -10,6 +10,7 @@ import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.consultations.Consultation
 import com.luminesway.infinityclinic.consultations.Diagnosis
 import com.luminesway.infinityclinic.consultations.DiagnosisKind
+import com.luminesway.infinityclinic.consultations.SYNC_CREATED_AT_HEADER
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
@@ -109,5 +110,29 @@ class HistoryPdfTest {
         assertTrue("Consulta n.º ${dayOnly.id} · 10/03/2026\n" in all.replace("\r", ""), all)
         assertFalse("10/03/2026 00:00" in all, all)
         assertTrue("Consulta n.º ${timed.id} · 11/03/2026 09:30" in all, all)
+    }
+
+    /**
+     * A05, R-11 (F1 T6): whoever may create a record may back-date their own through sync; it can't be refused without
+     * breaking real copies, so the history shows it. Only a copy that arrived over a day after its time carries the note.
+     */
+    @Test
+    fun aConsultationSyncedOverADayLateSaysWhenItArrived() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        doc.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+        val url = "/clinics/${clinic.id}/patients/1700000001"
+        val threeDaysAgo = System.currentTimeMillis() - 3L * 24 * 60 * 60 * 1000
+        doc.post("$url/consultations") {
+            contentType(ContentType.Application.Json)
+            header(SYNC_CREATED_AT_HEADER, threeDaysAgo.toString())
+            setBody(Consultation(reason = "Tos", authorEmail = "doc@clinica.com"))
+        }
+        doc.post("$url/consultations") { contentType(ContentType.Application.Json); setBody(Consultation(reason = "Control")) }
+
+        val text = Loader.loadPDF(doc.get("$url/pdf").body<ByteArray>()).use { PDFTextStripper().getText(it) }
+        assertEquals(1, Regex("sincronizada el").findAll(text).count(), text)
     }
 }

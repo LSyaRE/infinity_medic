@@ -16,8 +16,15 @@ class PatientApi(
 ) {
     private val baseUrl get() = server()
 
-    suspend fun list(token: String, clinicId: Long): ApiResult<List<PatientSummary>> = apiCall {
-        client.get("$baseUrl/clinics/$clinicId/patients") { bearerAuth(token) }
+    /**
+     * The patient list, in list view: no clinical data, no catastrophic names (R-08, R-21); the server logs a LIST
+     * (R-22). [full] is for sync only: whole records, a member's own branch only, one SYNC_PULL a day (F1 T5).
+     */
+    suspend fun list(token: String, clinicId: Long, full: Boolean = false): ApiResult<List<PatientSummary>> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/patients") {
+            bearerAuth(token)
+            if (full) parameter("full", "1")
+        }
     }
 
     /** Opens one patient's record; the server logs it as a READ (R-22). Call it when the record is shown, not for lists. */

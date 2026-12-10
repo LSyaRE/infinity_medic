@@ -3,6 +3,7 @@ package com.luminesway.infinityclinic.auth
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
+import io.ktor.server.plugins.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -17,11 +18,18 @@ import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
-import java.util.concurrent.ConcurrentHashMap
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.core.or
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insert
 
-/** Users live in the database. ponytail: sessions stay in memory, so a server restart signs everyone out. */
-class AuthService(private val db: Database) {
-    private val sessions = ConcurrentHashMap<String, String>() // token -> email
+/**
+ * Users and their sessions live in the database. A session is stored hashed ([Sessions]) and ends after
+ * [SESSION_IDLE] without use or [SESSION_MAX] after sign-in, whichever comes first (R-24, D1).
+ */
+class AuthService(private val db: Database, private val now: () -> Long = System::currentTimeMillis) {
     private val random = SecureRandom()
 
     // Verified against when the email is unknown, so login takes the same time either way
@@ -58,7 +66,7 @@ class AuthService(private val db: Database) {
     fun closeAccount(email: String, password: String): Boolean {
         if (verifiedUser(email, password) == null) return false
         transaction(db) { Users.update({ Users.email eq email }) { it[deletedAt] = System.currentTimeMillis() } }
-        sessions.values.removeAll { it == email }
+        endSessions(email)
         return true
     }
 
@@ -96,7 +104,7 @@ class AuthService(private val db: Database) {
         if (verifiedUser(email, current) == null) return false
         val hash = PasswordHasher.hash(new)
         transaction(db) { Users.update({ Users.email eq email }) { it[passwordHash] = hash } }
-        sessions.entries.removeAll { it.value == email && it.key != keepToken }
+        endSessions(email, except = keepToken)
         return true
     }
 
@@ -109,14 +117,51 @@ class AuthService(private val db: Database) {
 
     fun createSession(email: String): String {
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
-        sessions[token] = normalizeEmail(email)
+        val at = now()
+        transaction(db) {
+            Sessions.insert {
+                it[tokenHash] = hashToken(token)
+                it[Sessions.email] = normalizeEmail(email)
+                it[createdAt] = at
+                it[lastSeenAt] = at
+            }
+        }
         return token
     }
 
-    fun emailForToken(token: String): String? = sessions[token]
+    /** The session's account, or null if the token is unknown or the session expired; each use keeps it alive. */
+    fun emailForToken(token: String): String? {
+        val hash = hashToken(token)
+        val at = now()
+        return transaction(db) {
+            val row = Sessions.selectAll().where { Sessions.tokenHash eq hash }.singleOrNull() ?: return@transaction null
+            val idle = at - row[Sessions.lastSeenAt]
+            if (idle > SESSION_IDLE.inWholeMilliseconds || at - row[Sessions.createdAt] > SESSION_MAX.inWholeMilliseconds) return@transaction null
+            // ponytail: lastSeenAt is written at most once a minute, so a session may end up to 60 s early; saves a write per request.
+            if (idle > 60_000) Sessions.update({ Sessions.tokenHash eq hash }) { it[lastSeenAt] = at }
+            row[Sessions.email]
+        }
+    }
 
     fun logout(token: String) {
-        sessions.remove(token)
+        val hash = hashToken(token)
+        transaction(db) { Sessions.deleteWhere { tokenHash eq hash } }
+    }
+
+    /** Ends every session of [email] except the one of token [except]: closing the account, a new password (R-24). */
+    fun endSessions(email: String, except: String? = null) {
+        val keep = except?.let(::hashToken) ?: ""
+        transaction(db) { Sessions.deleteWhere { (Sessions.email eq email) and (tokenHash neq keep) } }
+    }
+
+    /** Deletes the sessions past either limit and returns how many; `Application.module` runs it daily. */
+    fun purgeExpiredSessions(): Int {
+        val at = now()
+        return transaction(db) {
+            Sessions.deleteWhere {
+                (lastSeenAt less at - SESSION_IDLE.inWholeMilliseconds) or (createdAt less at - SESSION_MAX.inWholeMilliseconds)
+            }
+        }
     }
 }
 
@@ -128,25 +173,38 @@ fun AuthenticationConfig.installBearer(service: AuthService) {
     }
 }
 
-fun Route.authRoutes(service: AuthService) {
+/** The `/auth` routes. Sign-in and sign-up answer 429 past [throttle]'s limits (R-24, D2). */
+fun Route.authRoutes(service: AuthService, throttle: LoginThrottle = LoginThrottle()) {
     route("/auth") {
         post("/register") {
             val body = call.receive<Credentials>()
             val error = validateCredentials(body.email, body.password)
+            val address = call.request.origin.remoteHost
             when {
                 error != null -> call.respond(HttpStatusCode.BadRequest, error.name)
+                !throttle.mayRegister(address) -> call.respond(HttpStatusCode.TooManyRequests)
                 !service.register(body.email, body.password) -> call.respond(HttpStatusCode.Conflict)
-                else -> call.respond(HttpStatusCode.Created, AuthResponse(service.createSession(body.email), normalizeEmail(body.email)))
+                else -> {
+                    throttle.recordRegistration(address)
+                    call.respond(HttpStatusCode.Created, AuthResponse(service.createSession(body.email), normalizeEmail(body.email)))
+                }
             }
         }
         post("/login") {
             val body = call.receive<Credentials>()
-            val auth = service.login(body.email, body.password)
-            if (auth == null) {
+            val email = normalizeEmail(body.email)
+            val address = call.request.origin.remoteHost
+            // Checked before the password, so a locked attempt costs no PBKDF2 either.
+            if (throttle.isLocked(email, address)) return@post call.respond(HttpStatusCode.TooManyRequests)
+            val response = service.login(email, body.password)
+            if (response == null) {
+                throttle.recordFailure(email, address)
                 Metrics.counter("login_failures_total").increment() // A12: no e-mail label, ever (R-46)
-                return@post call.respond(HttpStatusCode.Unauthorized)
+                call.respond(HttpStatusCode.Unauthorized)
+            } else {
+                throttle.recordSuccess(email, address)
+                call.respond(response)
             }
-            call.respond(auth)
         }
         authenticate(AUTH_BEARER) {
             get("/me") {

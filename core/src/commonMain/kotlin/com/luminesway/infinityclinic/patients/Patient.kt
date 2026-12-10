@@ -114,6 +114,15 @@ data class PatientSummary(
     /** R-21: without blood type, allergies, conditions and medications: what staff outside the health chain gets. Keeps [catastrophic] (R-08). */
     fun withoutClinical(): PatientSummary = copy(bloodType = null, allergies = null, conditions = null, medications = null)
 
+    /**
+     * How the patient travels in the patient list (F1 T5): [withoutClinical] (R-21), and a [catastrophic] one without
+     * its names (R-08), so the list can't leak them whatever the app shows. [document] and [catastrophic] stay, so
+     * [displayLabel] still works; the record itself (`GET /patients/{document}`) and sync's full list keep the names.
+     */
+    fun listed(): PatientSummary = withoutClinical().let {
+        if (!catastrophic) it else it.copy(firstSurname = "", firstName = "", secondSurname = null, middleName = null)
+    }
+
     /** R-32: without the [CONTACT_FIELDS], what an erasure request leaves. */
     fun withoutContact(): PatientSummary =
         copy(phone = null, email = null, address = null, emergencyName = null, emergencyRelation = null, emergencyPhone = null)
@@ -176,7 +185,8 @@ fun cleanName(name: String): String = name.trim().split(Regex("\\s+")).filter { 
 /**
  * R-06: the header a desktop sync sends (value "1") when it copies a patient that already exists on the other side.
  * Such a copy isn't a new patient: one from before R-06 may lack its legal representative and still syncs. A new
- * patient, sent without it, can't (C24).
+ * patient, sent without it, can't (C24). Any member that may register the patient may send it (F1 T6): it only
+ * waives the required representative, and a representative's document, if given, is still checked.
  */
 const val SYNC_COPY_HEADER = "X-Sync-Copy"
 
