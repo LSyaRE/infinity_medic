@@ -1,14 +1,18 @@
-# The central server (F2 T3, D3). Packages the fat jar built outside the image:
-#   ./gradlew :server:buildFatJar && docker compose -f deploy/docker-compose.yml up -d --build
-# The jar is built on the developer's machine or in CI, not here: the Gradle build also configures the Android and
-# iOS modules, which would need the Android SDK inside the image.
-FROM eclipse-temurin:21-jre
+# The central server (F2 T3, D3): `docker compose -f deploy/docker-compose.yml up -d --build` from the repository.
+# Build context: the repository root (see .dockerignore).
 
+# 1. The fat jar. Configuring the build needs no Android SDK; iOS targets are skipped on Linux.
+FROM eclipse-temurin:21-jdk AS build
+WORKDIR /src
+COPY . .
+RUN ./gradlew --no-daemon --no-configuration-cache :server:buildFatJar
+
+# 2. The runtime: JRE only, no root.
+FROM eclipse-temurin:21-jre
 # curl for the health check only.
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --create-home --shell /usr/sbin/nologin clinic
-
-COPY server/build/libs/server-all.jar /app/server.jar
+COPY --from=build /src/server/build/libs/server-all.jar /app/server.jar
 
 USER clinic
 # Listens on the Docker network only; Caddy (or the tunnel) is the only way in, and it sets X-Forwarded-For.

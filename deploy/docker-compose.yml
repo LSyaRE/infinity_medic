@@ -36,9 +36,10 @@ services:
       postgres:
         condition: service_healthy
     # Health check: the image's (curl to /health/ready). No ports.
+    # Operational logs are kept 30 days (A12): journald with MaxRetentionSec=30day (runbook). No patient data (A01).
     logging:
-      driver: local
-      options: { max-size: "20m", max-file: "5" }
+      driver: journald
+      options: { tag: infinity-clinic-server }
 
   caddy:
     image: caddy:2

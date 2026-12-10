@@ -18,6 +18,8 @@ La app de **escritorio** sigue funcionando: trabaja con la base de datos de la p
   puede no aparecer. Si no aparece, **no lo cree de nuevo** con otros datos; regístrelo en papel (punto 2) y
   pase los datos cuando vuelva la conexión.
 - La app **web** y la de **móvil** dependen del servidor: si no cargan, siga el punto 2.
+- Quien opera el servidor lo recupera con [despliegue.md](despliegue.md) (reiniciar, sección 4; restaurar una
+  copia, sección 6).
 
 ## 2. Se cae la computadora (o la app no abre)
 

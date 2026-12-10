@@ -1,3 +1,14 @@
-# Only the server's fat jar goes into the image (server/Dockerfile). Keeps databases, .env and the rest out.
-**
-!server/build/libs/server-all.jar
+# Build context of server/Dockerfile: sources only. Never databases, secrets or local build output (R-23).
+**/build/
+.gradle/
+.kotlin/
+.idea/
+.git/
+**/node_modules/
+local.properties
+*.db
+*.db.enc
+*.sqlite
+deploy/.env
+docs/
+app/iosApp/
