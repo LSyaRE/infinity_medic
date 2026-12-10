@@ -88,7 +88,7 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
             call.respondText(sayHello("Ktor"))
         }
         get("/health") {
-            call.respond(HealthResponse(SERVICE_NAME))
+            call.respond(HealthResponse(SERVICE_NAME, APP_VERSION))
         }
         authRoutes(authService)
         clinicRoutes(ClinicService(db), PatientService(db), MemberService(db), ConsultationService(db))
