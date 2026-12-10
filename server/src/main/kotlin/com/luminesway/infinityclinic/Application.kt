@@ -104,6 +104,9 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
         get("/health") {
             call.respond(HealthResponse(SERVICE_NAME, APP_VERSION, databaseEpoch(db)))
         }
+        // A12, R-23: the process is up / it also reaches its database. Exempt from requireClientVersion like /health.
+        get("/health/live") { call.respond(HttpStatusCode.OK) }
+        get("/health/ready") { call.respond(if (databaseReady(db)) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable) }
         authRoutes(authService)
         clinicRoutes(ClinicService(db), PatientService(db), MemberService(db), ConsultationService(db))
         incidentRoutes(IncidentService(db), ClinicService(db), operatorToken)

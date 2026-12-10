@@ -8,7 +8,14 @@ import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.event.Level
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private val IDENTIFYING_PARENTS = setOf("patients", "members")
 
@@ -55,3 +62,13 @@ fun Application.installObservability() {
         }
     }
 }
+
+/**
+ * Whether [db] answers `SELECT 1` within [timeout], for `/health/ready` (A12, R-23). Never throws: a proxy only needs
+ * yes or no.
+ */
+suspend fun databaseReady(db: Database, timeout: Duration = 1.seconds): Boolean =
+    withTimeoutOrNull(timeout) {
+        // ponytail: the timeout stops waiting, not the JDBC call; a hung connection still holds its thread
+        withContext(Dispatchers.IO) { runCatching { transaction(db) { exec("SELECT 1") { } } }.isSuccess }
+    } ?: false
