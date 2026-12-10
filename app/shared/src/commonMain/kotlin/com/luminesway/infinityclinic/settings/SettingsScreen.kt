@@ -103,6 +103,7 @@ private fun ServerSettings(email: String) {
     val normalized = normalizeServerUrl(draft)
     val invalid = normalized == null && draft.isNotBlank()
     val insecure = normalized != null && !isAllowedServerUrl(normalized)
+    // D3: three groups on the desktop, a hairline between them: Servidor central · Sincronización · Respaldos.
     Section(
         if (desktop) Res.string.settings_sync_server else Res.string.settings_server_url,
         if (desktop) Res.string.settings_sync_server_body else Res.string.settings_server_body,
@@ -134,8 +135,14 @@ private fun ServerSettings(email: String) {
             ) { Text(stringResource(if (desktop) Res.string.settings_sync_remove else Res.string.settings_server_reset)) }
         }
     }
-    if (desktop) SyncSection()
-    platform.backups?.let { BackupSection(it, email) }
+    if (desktop) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SyncSection()
+    }
+    platform.backups?.let {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        BackupSection(it, email)
+    }
 }
 
 @Composable

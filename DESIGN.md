@@ -359,7 +359,8 @@ Every text goes through `stringResource` in both languages; the same action keep
   `PatientBand` (the open patient's title row: «Pacientes ›» breadcrumb to the list, initials avatar, name in `headlineSmall` (document instead under R-08), "Doc. · edad · sucursal", the page action / ⋮ / ✕ at the end, `AllergyStrip` below for the health chain only; pinned above the overview and every patient section),
   `AllergyStrip` (three states, never color alone: allergies in `errorContainer` with a warning icon and the word «Alergias:»; «Sin alergias conocidas» on neutral `surfaceContainerHigh` with a check icon, when someone asked (H17: the «Sin alergias conocidas» checkbox of the Salud step, which clears the allergies; typing allergies unchecks it); neither → muted "Alergias no registradas"; band, new-prescription dialog, consultation form, always in sight),
   `MfaCodeField` (second-factor code: number keyboard and sent on the sixth digit, or any keyboard when recovery codes are accepted; sign-in, enrolling, sync),
-  `OverflowMenu` (⋮ with a row's secondary and destructive actions; draws nothing without actions),
+  `OverflowMenu` (⋮ with a row's secondary and destructive actions; draws nothing without actions; a divider between
+  `MenuAction.group`s, e.g. the patient's: documents · data · destructive, D4),
   `WindowSize` (`ui/WindowSize.kt`: the Compact/Medium/Expanded/Large window classes the shell lays out by),
   `SystemBackHandler` (`ui/SystemBack.kt`: answers Android/iOS back while enabled; off on desktop and web),
   `WithTooltip` / `KeyHint` / `ShortcutsDialog` / `onSubmitShortcut` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard; Ctrl/⌘+Enter on a form dialog),
@@ -393,7 +394,8 @@ Every text goes through `stringResource` in both languages; the same action keep
   `outline` edge pending (light), `error` with a surface hatch only for no-shows; adjacent series and the surface at
   3:1 or more (`ChartColorsTest`), `outlineVariant` for the grid. Stacked bars with a 2dp surface gap between segments
   and a 4dp rounded top; a legend above with the same swatches; one `contentDescription` summing up the range that
-  points to the table; the same numbers per day in that table, always visible, below the chart.
+  points to the table; the same numbers per day in that table, always visible, below the chart. The dashboard's 5-column tables stay tables
+  from 600dp; narrower, each row is two lines: its first cell, then «Completadas 3 · Pendientes 1 · …» muted (D5).
 - **Search palette (documentation-style):** the header shows an input-like trigger ("Buscar paciente…" + the shortcut:
   `⌘K` on Apple keyboards, `Ctrl K` elsewhere, no hint on phones/tablets; an icon button below 600dp). It opens a full-window overlay: 50% black backdrop over everything, panel max 640dp
   near the top, options below. When nothing matches, the highlighted option is "Agregar nuevo paciente «…»".
@@ -428,7 +430,8 @@ Every text goes through `stringResource` in both languages; the same action keep
   editable field: Enter or leaving it jumps there; a page beyond the last goes to the last.
 - **Consultations (`consultations/ConsultationsScreen.kt`):** "Historia clínica" in the overview opens a screen of
   the same name (health chain only, R-21), newest consultation first. One card per current consultation (reason,
-  author · date, details) with a row of icon + verb text buttons for what the viewer may do from it: "Recetar",
+  author · date, diagnoses; antecedentes, enfermedad actual, signos vitales, examen and plan folded behind a «Ver
+  detalle» / «Ocultar detalle» text toggle with a chevron, its state read out, D1) with a row of icon + verb text buttons for what the viewer may do from it: "Recetar",
   "Certificado" (R-44), "Consentimiento", "Exámenes" (opens a new order on that
   consultation in Exámenes). A verb the profile can't use yet stays in place, disabled, with its reason in a tooltip and
   for screen readers (Recetar and Certificado with an incomplete profile, R-42; Certificado without a diagnosis). What was issued from it sits collapsed behind one summary line ("› 1 receta ·
@@ -493,10 +496,12 @@ Every text goes through `stringResource` in both languages; the same action keep
   Eliminar), patients (Eliminar paciente, also in the patient header), team (Quitar). Destructive items in `error`,
   always confirmed, then undoable from the snackbar. A row without options keeps an empty 48dp slot so columns align.
 - **Equipo** (rail, or «Más» on phones, between Agenda and Clínicas; only for the administrator and branch heads): an intro
-  line, an outlined "Agregar al equipo" block (e-mail; Rol and Sucursal chips only when there is a choice; the hint
-  that people without an account get access on sign-up; "Agregar"), then each branch's people under a teal location
+  line, then each branch's people under a teal location
   icon and its name, in one outlined list: initial, e-mail, "role · Tú / Aún no tiene cuenta", "Quitar" where the
-  account may (confirm, then a snackbar with Deshacer). No branches → an empty state pointing to "Editar clínica".
+  account may (confirm, then a snackbar with Deshacer). Under the list an outlined «Agregar persona» opens, in place, the
+  "Agregar al equipo" block (e-mail, focused; Rol and Sucursal chips only when there is a choice; the hint that people
+  without an account get access on sign-up; Cancelar · "Agregar"), which folds back once someone is added or on
+  Cancelar (D2). No branches → an empty state pointing to "Editar clínica".
   For the administrator, a «Bitácora de accesos» line (`SettingRow` + outlined "Ver bitácora") at the end opens the
   access log (R-22) as a sub-page of Equipo: `SectionHeader` with ‹ back, its intro, the entries and "Cargar más".
   In Clínicas, someone else's clinic shows "Trabajador en Centro" in `primary` under its name and its ⋮ has only "Usar esta clínica".
@@ -565,3 +570,8 @@ localStorage); unset values follow the system.
   bar, hex field, 8 presets) and a Fondo (Claro/Oscuro) choice. The palette is derived from the color's hue
   (`customColorScheme` in `theme/Theme.kt`); primary's lightness is adjusted until its text reaches 4.5:1
   (`CustomThemeTest`). No primary page action on this page.
+- **Servidor (D3):** on the desktop three titled groups with a hairline between them: **Servidor central** (the
+  address; outlined «Guardar»), **Sincronización** (status, conflicts, the page's one filled button «Sincronizar
+  ahora») and **Respaldos** («Respaldar ahora», «Restaurar…», then a folded «Frase de recuperación» row whose hint keeps
+  a missing phrase in `error`; open, it holds the phrase button and «Restaurar desde otra computadora…»). Web and
+  mobile only have the address.

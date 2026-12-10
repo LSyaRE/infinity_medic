@@ -311,12 +311,34 @@ private fun ReportBody(r: ClinicReport) {
     }
 }
 
-/** A plain table: the first column wider and left-aligned, the numbers right-aligned so they line up. */
+/**
+ * A plain table: the first column wider and left-aligned, the numbers right-aligned so they line up. Narrower than
+ * 600dp five columns don't fit (D5), so each row becomes two lines: its first cell, then «header value · …» muted.
+ */
 @Composable
 private fun Table(headers: List<StringResource>, rows: List<List<String>>) {
-    Column(Modifier.padding(vertical = 8.dp)) {
-        TableLine(headers.map { stringResource(it) }, header = true)
-        rows.forEach { TableLine(it, header = false) }
+    val labels = headers.map { stringResource(it) }
+    BoxWithConstraints {
+        if (maxWidth >= 600.dp) {
+            Column(Modifier.padding(vertical = 8.dp)) {
+                TableLine(labels, header = true)
+                rows.forEach { TableLine(it, header = false) }
+            }
+        } else {
+            Column {
+                rows.forEachIndexed { i, cells ->
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(cells.first(), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            labels.drop(1).zip(cells.drop(1)) { label, value -> "$label $value" }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

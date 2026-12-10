@@ -11,6 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
@@ -379,19 +381,40 @@ private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() 
                     replacedAt?.let {
                         Text(stringResource(Res.string.consultation_replaced, displayTime(it)), style = typography.labelMedium, color = colors.error)
                     }
-                    LabeledValue(Res.string.consultation_history, c.history)
-                    LabeledValue(Res.string.consultation_current_illness, c.currentIllness)
-                    LabeledValue(Res.string.consultation_vitals, vitalsText(c.vitals))
-                    LabeledValue(Res.string.consultation_exam, c.exam)
                     c.diagnoses.forEach { d ->
                         Text(
                             stringResource(Res.string.consultation_diagnosis_line, d.code, d.description, stringResource(d.kind.label)),
                             style = typography.bodyMedium,
                         )
                     }
-                    LabeledValue(Res.string.consultation_plan, c.plan)
                 }
                 OverflowMenu(listOfNotNull(onCorrect?.let { MenuAction(Res.string.consultation_correct, onClick = it) }))
+            }
+            // D1: the card reads as reason · who/when · diagnoses; the rest of the note folds behind «Ver detalle».
+            val details = listOf(
+                Res.string.consultation_history to c.history,
+                Res.string.consultation_current_illness to c.currentIllness,
+                Res.string.consultation_vitals to vitalsText(c.vitals),
+                Res.string.consultation_exam to c.exam,
+                Res.string.consultation_plan to c.plan,
+            ).filter { !it.second.isNullOrBlank() }
+            if (details.isNotEmpty()) {
+                var open by rememberSaveable { mutableStateOf(false) }
+                val state = stringResource(if (open) Res.string.state_expanded else Res.string.state_collapsed)
+                TextButton(
+                    onClick = { open = !open },
+                    contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
+                    modifier = Modifier.offset(x = (-12).dp).semantics { stateDescription = state },
+                ) {
+                    Icon(painterResource(if (open) Res.drawable.ic_expand_more else Res.drawable.ic_chevron_right), null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(if (open) Res.string.consultation_hide_detail else Res.string.consultation_show_detail))
+                }
+                if (open) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        details.forEach { (label, value) -> LabeledValue(label, value) }
+                    }
+                }
             }
             if (verbs.isNotEmpty()) {
                 // Pulled back by the buttons' own padding so the first label lines up with the text above.

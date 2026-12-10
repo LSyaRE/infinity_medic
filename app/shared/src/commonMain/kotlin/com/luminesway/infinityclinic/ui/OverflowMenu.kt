@@ -11,12 +11,16 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-/** One option of an [OverflowMenu]. [destructive] ones (delete, remove) go in the error color. */
-class MenuAction(val label: StringResource, val destructive: Boolean = false, val onClick: () -> Unit)
+/**
+ * One option of an [OverflowMenu]. [destructive] ones (delete, remove) go in the error color. Options with different
+ * [group]s get a divider between them, so a long menu reads as a few short ones (keep the destructive group last).
+ */
+class MenuAction(val label: StringResource, val destructive: Boolean = false, val group: Int = 0, val onClick: () -> Unit)
 
 /**
  * The ⋮ button of a row or header: its options in a menu instead of a row of buttons. Nothing is drawn
- * when there are no options, so rows without any line up on their content.
+ * when there are no options, so rows without any line up on their content. A divider separates options of
+ * different [MenuAction.group]s.
  */
 @Composable
 fun OverflowMenu(actions: List<MenuAction>, modifier: Modifier = Modifier) {
@@ -30,7 +34,8 @@ fun OverflowMenu(actions: List<MenuAction>, modifier: Modifier = Modifier) {
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            actions.forEach { action ->
+            actions.forEachIndexed { i, action ->
+                if (i > 0 && actions[i - 1].group != action.group) HorizontalDivider()
                 DropdownMenuItem(
                     text = {
                         Text(

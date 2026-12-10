@@ -251,6 +251,7 @@
     <string name="team_intro_admin">Agrega a los jefes y trabajadores de cada sucursal. Cada uno entra con su propia cuenta, usando ese correo.</string>
     <string name="team_intro_head">Agrega o quita a los trabajadores de %1$s. Cada uno entra con su propia cuenta, usando ese correo.</string>
     <string name="team_add_title">Agregar al equipo</string>
+    <string name="team_add_person">Agregar persona</string>
     <string name="team_email">Correo electrónico</string>
     <string name="team_role">Rol</string>
     <string name="team_branch">Sucursal</string>
@@ -377,7 +378,7 @@
     <string name="settings_server_save">Guardar dirección</string>
     <string name="settings_server_reset">Usar el predeterminado</string>
     <string name="settings_sync_remove">Quitar servidor</string>
-    <string name="settings_sync_server">Servidor de sincronización</string>
+    <string name="settings_sync_server">Servidor central</string>
     <string name="settings_sync_server_body">Esta computadora guarda todo en su propio servidor, también sin internet. Escribe la dirección del servidor central al que se irán subiendo los datos.</string>
     <string name="sync_title">Sincronización</string>
     <string name="sync_body">Se suben tu perfil, las clínicas que administras con sus sucursales y equipo, y sus pacientes; en las clínicas donde eres miembro, los pacientes de tu sucursal. Mientras la sesión esté abierta se repite cada 5 minutos.</string>
@@ -576,6 +577,10 @@
     <string name="consultation_replaced">Reemplazada el %1$s</string>
     <string name="consultation_show_versions">Ver versiones anteriores (%1$d)</string>
     <string name="consultation_hide_versions">Ocultar versiones anteriores (%1$d)</string>
+    <string name="consultation_show_detail">Ver detalle</string>
+    <string name="consultation_hide_detail">Ocultar detalle</string>
+    <string name="state_expanded">Desplegado</string>
+    <string name="state_collapsed">Plegado</string>
     <string name="consultation_reason">Motivo de consulta *</string>
     <string name="consultation_current_illness">Enfermedad actual</string>
     <string name="consultation_history">Antecedentes</string>

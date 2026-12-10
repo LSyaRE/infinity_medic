@@ -8,6 +8,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.runtime.saveable.rememberSaveable
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -50,7 +54,7 @@ fun BackupWatcher(snackbar: SnackbarHostState) {
  * names [email] as who asked for it (R-22).
  *
  * A14: also the recovery phrase (made here, shown once) and «Restore from another computer», which picks a backup
- * with its `clinic.recovery` beside it and asks for the phrase ([Backups.importForeign]).
+ * with its `clinic.recovery` beside it and asks for the phrase ([Backups.importForeign]); both fold behind one row (D3).
  */
 @Composable
 internal fun BackupSection(backups: Backups, email: String, modifier: Modifier = Modifier) {
@@ -97,21 +101,43 @@ internal fun BackupSection(backups: Backups, email: String, modifier: Modifier =
             OutlinedButton(onClick = { restoring = true }, enabled = !busy && names.isNotEmpty()) {
                 Text(stringResource(Res.string.backup_restore))
             }
-            OutlinedButton(onClick = { picker.launch() }, enabled = !busy) { Text(stringResource(Res.string.backup_import)) }
         }
-        Text(
-            stringResource(if (hasRecovery) Res.string.backup_recovery_ready else Res.string.backup_recovery_missing),
-            style = MaterialTheme.typography.bodySmall,
-            color = if (hasRecovery) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-        )
-        OutlinedButton(
-            onClick = {
-                busy = true
-                changingPhrase = hasRecovery
-                scope.launch { phrase = withContext(Dispatchers.Default) { backups.setUpRecovery() }; reload() }
-            },
-            enabled = !busy,
-        ) { Text(stringResource(if (hasRecovery) Res.string.backup_recovery_change else Res.string.backup_recovery_create)) }
+        // D3: the recovery phrase and restoring another computer's backup are rare: folded behind one row whose
+        // hint keeps a missing phrase in sight (in the error color), like the clinic form's «Datos regulatorios».
+        var open by rememberSaveable { mutableStateOf(false) }
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                .toggleable(value = open, role = Role.Button, onValueChange = { open = it })
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(if (open) Res.drawable.ic_expand_more else Res.drawable.ic_chevron_right), contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(Res.string.backup_recovery_title), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(if (hasRecovery) Res.string.backup_recovery_ready else Res.string.backup_recovery_missing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (hasRecovery) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        if (open) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 28.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        busy = true
+                        changingPhrase = hasRecovery
+                        scope.launch { phrase = withContext(Dispatchers.Default) { backups.setUpRecovery() }; reload() }
+                    },
+                    enabled = !busy,
+                ) { Text(stringResource(if (hasRecovery) Res.string.backup_recovery_change else Res.string.backup_recovery_create)) }
+                OutlinedButton(onClick = { picker.launch() }, enabled = !busy) { Text(stringResource(Res.string.backup_import)) }
+            }
+        }
     }
     phrase?.let { shown ->
         RecoveryPhraseDialog(shown, changingPhrase, onConfirmed = { phrase = null })

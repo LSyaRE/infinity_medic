@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -126,6 +128,7 @@ fun TeamScreen(
     var editing by remember { mutableStateOf<Member?>(null) }
     var savingMember by remember { mutableStateOf(false) }
     var memberError by remember { mutableStateOf<String?>(null) }
+    var addOpen by remember(clinic.id) { mutableStateOf(false) }
     suspend fun notify(text: String, action: String? = null): SnackbarResult {
         snackbar.currentSnackbarData?.dismiss()
         return snackbar.showSnackbar(text, actionLabel = action, withDismissAction = true)
@@ -175,20 +178,6 @@ fun TeamScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(24.dp))
-            AddMemberForm(clinic, branches) { member ->
-                when (val result = api.addMember(session.token, clinic.id, member)) {
-                    is ApiResult.Ok -> {
-                        reload++
-                        scope.launch { notify(getString(Res.string.team_added, result.value.email)) }
-                        null
-                    }
-                    ApiResult.Conflict -> Res.string.team_already
-                    ApiResult.Rejected -> Res.string.team_is_admin
-                    ApiResult.SessionExpired -> { onSessionExpired(); null }
-                    ApiResult.Failed -> { scope.launch { notify(getString(Res.string.team_add_failed)) }; null }
-                }
-            }
-            Spacer(Modifier.height(32.dp))
             val list = members
             when {
                 list == null && loadFailed -> Column {
@@ -206,6 +195,30 @@ fun TeamScreen(
                             onEdit = { editing = it }, onRemove = { removing = it },
                         )
                     }
+                }
+            }
+            // D2: the people come first; the add form folds behind one outlined button and folds back once used.
+            Spacer(Modifier.height(24.dp))
+            if (addOpen) {
+                AddMemberForm(clinic, branches, onCancel = { addOpen = false }) { member ->
+                    when (val result = api.addMember(session.token, clinic.id, member)) {
+                        is ApiResult.Ok -> {
+                            reload++
+                            addOpen = false
+                            scope.launch { notify(getString(Res.string.team_added, result.value.email)) }
+                            null
+                        }
+                        ApiResult.Conflict -> Res.string.team_already
+                        ApiResult.Rejected -> Res.string.team_is_admin
+                        ApiResult.SessionExpired -> { onSessionExpired(); null }
+                        ApiResult.Failed -> { scope.launch { notify(getString(Res.string.team_add_failed)) }; null }
+                    }
+                }
+            } else {
+                OutlinedButton(onClick = { addOpen = true }, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
+                    Icon(painterResource(Res.drawable.ic_person_add), null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(Res.string.team_add_person))
                 }
             }
             if (clinic.isAdmin) {
@@ -264,13 +277,15 @@ fun TeamScreen(
 }
 
 /**
- * E-mail, then role and branch only when there is a choice: a head always adds workers to their own branch.
- * [onAdd] returns an error for the e-mail field, or null when it went through (or was reported elsewhere).
+ * E-mail (focused on opening), then role and branch only when there is a choice: a head always adds workers to their
+ * own branch. [onCancel] folds it back without adding. [onAdd] returns an error for the e-mail field, or null when it went through (or was reported elsewhere).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddMemberForm(clinic: Clinic, branches: List<Branch>, onAdd: suspend (Member) -> StringResource?) {
+private fun AddMemberForm(clinic: Clinic, branches: List<Branch>, onCancel: () -> Unit, onAdd: suspend (Member) -> StringResource?) {
     val scope = rememberCoroutineScope()
+    val emailFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { emailFocus.requestFocus() } // it was opened to type an e-mail
     var email by remember(clinic.id) { mutableStateOf("") }
     var role by remember(clinic.id) { mutableStateOf(Role.WORKER) }
     var branchId by remember(clinic.id) { mutableStateOf(branches.first().id) }
@@ -312,7 +327,7 @@ private fun AddMemberForm(clinic: Clinic, branches: List<Branch>, onAdd: suspend
                 supportingText = { Text(error?.let { stringResource(it) } ?: "") }, // reserved, so the form doesn't jump
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(emailFocus),
             )
             if (clinic.isAdmin) {
                 ChoiceRow(Res.string.team_role) {
@@ -337,6 +352,8 @@ private fun AddMemberForm(clinic: Clinic, branches: List<Branch>, onAdd: suspend
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.weight(1f).padding(end = 16.dp),
                 )
+                TextButton(onClick = onCancel, enabled = !adding) { Text(stringResource(Res.string.action_cancel)) }
+                Spacer(Modifier.width(8.dp))
                 LoadingButton(stringResource(Res.string.team_add), loading = adding, onClick = submit, enabled = email.isNotBlank() && staffType != null)
             }
         }

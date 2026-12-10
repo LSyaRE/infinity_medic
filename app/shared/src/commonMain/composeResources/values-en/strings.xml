@@ -250,6 +250,7 @@
     <string name="team_intro_admin">Add the heads and staff of each branch. Each one signs in with their own account, using that email.</string>
     <string name="team_intro_head">Add or remove the staff of %1$s. Each one signs in with their own account, using that email.</string>
     <string name="team_add_title">Add to the team</string>
+    <string name="team_add_person">Add person</string>
     <string name="team_email">Email</string>
     <string name="team_role">Role</string>
     <string name="team_branch">Branch</string>
@@ -376,7 +377,7 @@
     <string name="settings_server_save">Save address</string>
     <string name="settings_server_reset">Use the default</string>
     <string name="settings_sync_remove">Remove server</string>
-    <string name="settings_sync_server">Sync server</string>
+    <string name="settings_sync_server">Central server</string>
     <string name="settings_sync_server_body">This computer stores everything on its own server, even offline. Enter the address of the central server the data will be uploaded to.</string>
     <string name="sync_title">Sync</string>
     <string name="sync_body">Uploads your profile, the clinics you manage with their branches and team, and their patients; in clinics where you are a member, the patients of your branch. While you are signed in it repeats every 5 minutes.</string>
@@ -575,6 +576,10 @@
     <string name="consultation_replaced">Replaced on %1$s</string>
     <string name="consultation_show_versions">Show earlier versions (%1$d)</string>
     <string name="consultation_hide_versions">Hide earlier versions (%1$d)</string>
+    <string name="consultation_show_detail">Show details</string>
+    <string name="consultation_hide_detail">Hide details</string>
+    <string name="state_expanded">Expanded</string>
+    <string name="state_collapsed">Collapsed</string>
     <string name="consultation_reason">Reason for visit *</string>
     <string name="consultation_current_illness">Current illness</string>
     <string name="consultation_history">History</string>

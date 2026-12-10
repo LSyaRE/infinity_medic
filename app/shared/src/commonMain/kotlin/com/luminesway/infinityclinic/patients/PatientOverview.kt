@@ -128,17 +128,18 @@ fun PatientMenu(
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    // D4: documents · the record's data · destructive last, a divider between groups.
     OverflowMenu(
         listOfNotNull(
-            onEdit?.let { MenuAction(Res.string.action_edit, onClick = it) },
             onDownloadPdf?.let { MenuAction(Res.string.patient_download_pdf, onClick = it) },
             onExport?.let { MenuAction(Res.string.patient_export, onClick = it) },
-            onShowVersions?.let { MenuAction(Res.string.patient_versions, onClick = it) },
+            onEdit?.let { MenuAction(Res.string.action_edit, group = 1, onClick = it) },
+            onShowVersions?.let { MenuAction(Res.string.patient_versions, group = 1, onClick = it) },
             onToggleCatastrophic?.let {
-                MenuAction(if (patient.catastrophic) Res.string.patient_unmark_catastrophic else Res.string.patient_mark_catastrophic, onClick = it)
+                MenuAction(if (patient.catastrophic) Res.string.patient_unmark_catastrophic else Res.string.patient_mark_catastrophic, group = 1, onClick = it)
             },
-            onEraseContact?.let { MenuAction(Res.string.patient_erase_contact, destructive = true, onClick = it) },
-            onDelete?.let { MenuAction(Res.string.patient_delete, destructive = true, onClick = it) },
+            onEraseContact?.let { MenuAction(Res.string.patient_erase_contact, destructive = true, group = 2, onClick = it) },
+            onDelete?.let { MenuAction(Res.string.patient_delete, destructive = true, group = 2, onClick = it) },
         ),
         modifier,
     )
