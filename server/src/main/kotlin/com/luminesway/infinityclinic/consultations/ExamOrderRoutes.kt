@@ -63,6 +63,8 @@ class ExamOrderService(private val db: Database) {
         data object AlreadyAnnulled : Outcome
         /** The original is someone else's and the account isn't the clinic's administrator ([mayBeAnnulledBy]). */
         data object NotAllowed : Outcome
+        /** R-42 (F3): the orderer's profile lacks something [gaps] asks for. */
+        data object ProfileIncomplete : Outcome
     }
 
     sealed interface Attached {
@@ -119,6 +121,8 @@ class ExamOrderService(private val db: Database) {
         val diagnosis = if (annulling) null else diagnoses.firstOrNull { it.code == o.diagnosis?.code } ?: diagnoses.firstOrNull()
         val created = syncedAt ?: System.currentTimeMillis()
         val issuer = o.issuer.orProfileOf(by, syncedAt != null)
+        // R-42 (F3): the printed order names who asks for it. Annulling issues nothing; a sync copy keeps its issuer.
+        if (!annulling && syncedAt == null && issuer.gaps().isNotEmpty()) return@transaction Outcome.ProfileIncomplete
         val stored = o.copy(
             consultationId = consultationId, kind = original?.let { ExamKind.valueOf(it[ExamOrders.kind]) } ?: o.kind,
             items = if (annulling) emptyList() else o.items, indication = if (annulling) "" else o.indication, diagnosis = diagnosis,
@@ -265,7 +269,7 @@ internal fun toExamOrders(rows: List<ResultRow>): List<ExamOrder> {
  * `GET|POST /clinics/{id}/patients/{document}/exam-orders`, `GET …/{orderId}/pdf` and `GET|POST …/{orderId}/result`
  * (F9). Mounted inside [clinical]: everything is 403 outside the health chain (R-21). Ordering and annulling also need
  * [ordersExams] (D-F9-1), and annulling the original's author or the administrator ([mayBeAnnulledBy]); attaching a
- * result needs only clinical access. R-12: no update or delete; a second result, or one for an annulled order, is a
+ * result needs only clinical access. R-42 (F3): ordering with a profile that has [gaps] is a 400 [PROFILE_INCOMPLETE]. R-12: no update or delete; a second result, or one for an annulled order, is a
  * 409. A clinic the account isn't in, or a patient it doesn't see (deleted included), 404.
  */
 fun Route.examOrderRoutes(service: ExamOrderService) {
@@ -293,6 +297,7 @@ fun Route.examOrderRoutes(service: ExamOrderService) {
                 ExamOrderService.Outcome.NoOriginal -> call.respond(HttpStatusCode.BadRequest, listOf("ORIGINAL_NOT_FOUND"))
                 ExamOrderService.Outcome.AlreadyAnnulled -> call.respond(HttpStatusCode.Conflict, listOf("ALREADY_ANNULLED"))
                 ExamOrderService.Outcome.NotAllowed -> call.respond(HttpStatusCode.Forbidden)
+                ExamOrderService.Outcome.ProfileIncomplete -> call.respond(HttpStatusCode.BadRequest, listOf(PROFILE_INCOMPLETE))
             }
         }
         route("/{orderId}") {

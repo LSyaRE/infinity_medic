@@ -177,6 +177,10 @@ class ExamOrderRoutesTest {
         val s = setUp(false, "medico@clinica.com" to StaffType.MEDICINA, "medica@clinica.com" to StaffType.MEDICINA)
         val author = signUp("medico@clinica.com")
         val colleague = signUp("medica@clinica.com")
+        // R-42 (F3): an order names who asks for it; without a complete profile it's refused.
+        assertEquals(listOf("PROFILE_INCOMPLETE"), author.postJson(s.url, order(s.consultationId)).body<List<String>>())
+        author.completeProfile(name = "Dr. Pedro Mora")
+        colleague.completeProfile(name = "Dra. Eva Paz")
         val o = author.postJson(s.url, order(s.consultationId)).body<ExamOrder>()
         assertEquals(HttpStatusCode.Forbidden, colleague.postJson(s.url, annulment(o)).status)
         assertEquals(HttpStatusCode.Created, s.admin.postJson(s.url, annulment(o)).status)
