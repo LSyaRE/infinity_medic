@@ -80,7 +80,7 @@ class ScheduleService(private val db: Database) {
     fun schedules(clinicId: Long): List<ProfessionalSchedule> = transaction(db) {
         val pros = professionals(clinicId)
         val names = Users.selectAll().where { Users.email inList pros.map { it.email } }.associate { it[Users.email] to it[Users.name] }
-        pros.map { read(clinicId, it.email).copy(name = names[it.email], staffType = it.staffType) }
+        pros.map { read(clinicId, it.email).copy(name = names[it.email], staffType = it.staffType, branchId = it.branchId) }
     }
 
     fun schedule(clinicId: Long, email: String): ProfessionalSchedule? = schedules(clinicId).firstOrNull { it.email == email }
@@ -152,7 +152,7 @@ fun Route.scheduleRoutes(service: ScheduleService) {
             if (!call.clinic.isAdmin) return@delete call.respond(HttpStatusCode.Forbidden)
             val id = call.parameters["sid"]?.toLongOrNull()
             if (id == null || !service.removeSpecialty(call.clinic.id, id)) return@delete call.respond(HttpStatusCode.NotFound)
-            call.respond(HttpStatusCode.NoContent)
+            call.respond(service.specialties(call.clinic.id)) // what is left, so the app needs no second call
         }
     }
     route("/schedules") {
@@ -166,7 +166,7 @@ fun Route.scheduleRoutes(service: ScheduleService) {
             val email = normalizeEmail(call.parameters["email"].orEmpty())
             val pro = service.professional(clinic.id, email) ?: return@put call.respond(HttpStatusCode.NotFound)
             if (!clinic.mayEditSchedule(email, pro.branchId, call.owner)) return@put call.respond(HttpStatusCode.Forbidden)
-            val sent = call.receive<ProfessionalSchedule>().copy(email = email, name = null, staffType = null)
+            val sent = call.receive<ProfessionalSchedule>().copy(email = email, name = null, staffType = null, branchId = null)
             val errors = sent.validate(clinic.branches.map { it.id }.toSet())
             if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
             service.replace(clinic.id, sent)

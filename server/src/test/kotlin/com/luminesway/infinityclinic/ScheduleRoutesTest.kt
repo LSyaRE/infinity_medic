@@ -56,7 +56,7 @@ class ScheduleRoutesTest {
         assertEquals(HttpStatusCode.Forbidden, worker.postJson("${t.base}/specialties", Specialty(name = "Otra")).status)
         assertEquals(listOf(specialty), worker.get("${t.base}/specialties").body<List<Specialty>>())
         assertEquals(HttpStatusCode.Forbidden, worker.delete("${t.base}/specialties/${specialty.id}").status)
-        assertEquals(HttpStatusCode.NoContent, t.admin.delete("${t.base}/specialties/${specialty.id}").status)
+        assertEquals(emptyList(), t.admin.delete("${t.base}/specialties/${specialty.id}").body<List<Specialty>>())
         assertEquals(emptyList(), worker.get("${t.base}/specialties").body<List<Specialty>>())
     }
 

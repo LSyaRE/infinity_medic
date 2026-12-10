@@ -44,8 +44,9 @@ data class WorkingHours(
 data class ScheduleBlock(val id: Long = 0, val from: LocalDateTime, val to: LocalDateTime, val reason: String? = null)
 
 /**
- * A professional's weekly [hours] and [blocks], keyed by their e-mail in the clinic. [name] and [staffType] are filled
- * in by the server and ignored when sent.
+ * A professional's weekly [hours] and [blocks], keyed by their e-mail in the clinic. [name], [staffType] and
+ * [branchId] (their branch in the team; null for the administrator, see [mayEditSchedule]) are filled in by the server
+ * and ignored when sent.
  */
 @Serializable
 data class ProfessionalSchedule(
@@ -54,6 +55,7 @@ data class ProfessionalSchedule(
     val blocks: List<ScheduleBlock> = emptyList(),
     val name: String? = null,
     val staffType: StaffType? = null,
+    val branchId: Long? = null,
 )
 
 /** R-21: staff who see patients themselves and so have an agenda. Statistics sees records but books no one. */
