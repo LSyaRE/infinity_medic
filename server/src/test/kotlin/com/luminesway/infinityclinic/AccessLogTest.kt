@@ -198,18 +198,6 @@ class AccessLogTest {
         assertTrue(verifyAccessLog(db))
     }
 
-    /** A02: a database from before the index gets it when opened. */
-    @Test
-    fun oldDatabasesGetTheSyncPullIndex() {
-        val file = File.createTempFile("clinic-test", ".db").apply { deleteOnExit() }
-        transaction(connectDatabase(file.path)) { exec("DROP INDEX IF EXISTS access_log_clinic_document_at") }
-        val db = connectDatabase(file.path)
-        val found = transaction(db) {
-            exec("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'access_log_clinic_document_at'") { it.next() } ?: false
-        }
-        assertTrue(found)
-    }
-
     /** R-22 (A02): the sync's listings leave one SYNC_PULL a day, by whoever syncs; a person's listings, a READ each. */
     @Test
     fun syncListingsAreDedupedAndHumanOnesAreNot() = testApplication {

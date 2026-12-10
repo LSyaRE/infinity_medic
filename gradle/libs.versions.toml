@@ -23,6 +23,9 @@ material3 = "1.13.0"
 pdfbox = "3.0.8"
 bouncycastle = "1.85"
 micrometer = "1.17.2"
+postgresql = "42.7.15"
+hikari = "7.1.0"
+flyway = "12.4.0"
 
 [libraries]
 androidx-lifecycle-viewmodelCompose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
@@ -68,6 +71,13 @@ sqlite-jdbc = { module = "io.github.willena:sqlite-jdbc", version.ref = "sqlite-
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
 # MIT (Bouncy Castle licence), with bcprov and bcutil: builds the CMS of the PAdES signature on the desktop (R-45).
 bouncycastle-pkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
+# BSD-2-Clause: the central server's PostgreSQL driver (A07).
+postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+# Apache-2.0: the central server's connection pool (A07).
+hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
+# Apache-2.0: versioned schema migrations, SQLite (desktop) and PostgreSQL (central) (A07).
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 filekit-dialogs-compose = { module = "io.github.vinceglb:filekit-dialogs-compose", version.ref = "filekit" }
 wrappers-browser = { module = "org.jetbrains.kotlin-wrappers:kotlin-browser", version.ref = "kotlin-wrappers" }
