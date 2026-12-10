@@ -29,6 +29,8 @@ internal val defaultHttpClient by lazy {
     HttpClient {
         install(ContentNegotiation) { json(WireJson) }
         install(HttpTimeout) { requestTimeoutMillis = 5_000 }
+        // A06, R-12: the server answers 426 to apps without it or older than MIN_CLIENT_VERSION.
+        defaultRequest { header(CLIENT_VERSION_HEADER, APP_VERSION) }
     }
 }
 
