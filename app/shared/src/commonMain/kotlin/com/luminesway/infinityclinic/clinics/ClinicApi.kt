@@ -6,6 +6,7 @@ import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.defaultHttpClient
 import com.luminesway.infinityclinic.currentServerUrl
 import com.luminesway.infinityclinic.incidents.Incident
+import com.luminesway.infinityclinic.sync.NodeTelemetry
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.http.*
@@ -119,5 +120,18 @@ class ClinicApi(
 
     suspend fun removeMember(token: String, clinicId: Long, email: String): ApiResult<Member> = apiCall {
         client.delete("$baseUrl/clinics/$clinicId/members/${email.encodeURLPathPart()}") { bearerAuth(token) }
+    }
+
+    /** A12: reports this computer's health for [clinicId] (administrators only). True if the server took it (204). */
+    suspend fun sendTelemetry(token: String, clinicId: Long, report: NodeTelemetry): Boolean =
+        client.post("$baseUrl/clinics/$clinicId/telemetry") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(report)
+        }.status == HttpStatusCode.NoContent
+
+    /** A12: the latest report of each computer that syncs [clinicId] (administrators only). */
+    suspend fun nodes(token: String, clinicId: Long): ApiResult<List<NodeTelemetry>> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/nodes") { bearerAuth(token) }
     }
 }

@@ -34,6 +34,8 @@ fun main() {
     }
     desktopBackups = backups
     desktopSyncKey = key // R-23: the sync state is encrypted with a key derived from it (F1 T7)
+    // A12: the telemetry tells the central server whether the local access log verified on its last hourly check.
+    desktopLogCheck = { clinicId -> runCatching { opsCheck(db.path, key, "$ACCESS_LOG_CHECK$clinicId") }.getOrNull() }
     // false: something already serves the port, the app uses it. A07, R-23: a schema migration waits for a verified backup.
     startLocalServer(db.path, key = key, beforeMigrating = { backups.backUp().error?.let { error("Backup before migrating failed: $it") } })
     runApp()

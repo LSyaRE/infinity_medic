@@ -5,7 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.luminesway.infinityclinic.APP_VERSION
 import com.luminesway.infinityclinic.currentServerUrl
+import com.luminesway.infinityclinic.getPlatform
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -50,12 +52,13 @@ class SyncController(
         fun read(name: String) = storage.read(name)?.let { runCatching { json.decodeFromString<SyncState>(it) }.getOrNull() } ?: SyncState()
         val account = read(fileName)
         val ids = read(idsFile)
-        return account.copy(clinics = account.clinics + ids.clinics, branches = account.branches + ids.branches, mapEpochs = ids.mapEpochs)
+        return account.copy(clinics = account.clinics + ids.clinics, branches = account.branches + ids.branches, mapEpochs = ids.mapEpochs, nodeId = ids.nodeId)
     }
 
+    // The computer's id (A12, A04) goes with the id maps: it is the computer's, not the account's.
     private fun save() {
-        storage.write(idsFile, json.encodeToString(SyncState(clinics = state.clinics, branches = state.branches, mapEpochs = state.mapEpochs)))
-        storage.write(fileName, json.encodeToString(state.copy(clinics = emptyMap(), branches = emptyMap(), mapEpochs = emptyMap())))
+        storage.write(idsFile, json.encodeToString(SyncState(clinics = state.clinics, branches = state.branches, mapEpochs = state.mapEpochs, nodeId = state.nodeId)))
+        storage.write(fileName, json.encodeToString(state.copy(clinics = emptyMap(), branches = emptyMap(), mapEpochs = emptyMap(), nodeId = "")))
     }
 
     /** Signs in to the server; false (with [error] set) if it failed. */
@@ -81,7 +84,8 @@ class SyncController(
         val token = remoteToken ?: return state.conflicts.size
         running = true
         state = load() // another account may have mapped clinics since
-        val engine = SyncEngine(remoteUrl, localToken, token, state, localUrl)
+        val lastError = error
+        val engine = SyncEngine(remoteUrl, localToken, token, state, localUrl) { clinicId, s -> nodeTelemetry(clinicId, s, lastError) }
         try {
             block(engine)
             error = null
@@ -101,6 +105,20 @@ class SyncController(
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
     }
+}
+
+/**
+ * A12 (R-25, R-26): what this computer reports for its local clinic [clinicId] after a sync: [state]'s node id, last
+ * good sync and open conflicts, [lastError] (the previous pass's, if it failed), the last good local backup and
+ * whether the local access log verified on its last hourly check. No patient data (R-46).
+ */
+internal fun nodeTelemetry(clinicId: Long, state: SyncState, lastError: SyncError?): NodeTelemetry {
+    val platform = getPlatform()
+    return NodeTelemetry(
+        nodeId = state.nodeId, appVersion = APP_VERSION, lastSyncOkAt = state.lastSync, lastSyncError = lastError,
+        openConflicts = state.conflicts.size, backupLastOkAt = platform.backups?.last()?.takeIf { it.ok }?.at,
+        localLogIntact = platform.localLogIntact(clinicId),
+    )
 }
 
 /** The sync of this session, or null where there is none (not desktop, or no server set). */

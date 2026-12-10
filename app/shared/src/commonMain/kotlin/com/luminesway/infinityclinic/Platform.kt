@@ -26,6 +26,12 @@ interface Platform {
     val backups: Backups? get() = null
 
     /**
+     * Whether the local access log of the local clinic [clinicId] verified on its last hourly check (A12, R-22);
+     * null if it never ran, or there is no local database (every platform but desktop).
+     */
+    fun localLogIntact(clinicId: Long): Boolean? = null
+
+    /**
      * The command key as shortcut hints show it: "⌘" on Apple keyboards, "Ctrl " elsewhere, null where there is
      * usually no hardware keyboard (phones, tablets), so no hints are drawn there.
      */

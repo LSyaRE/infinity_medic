@@ -33,6 +33,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 enum class SyncKind { PROFILE, CLINIC, BRANCH, PATIENT }
 
@@ -70,6 +72,11 @@ data class SyncState(
     val epochs: Map<String, String> = emptyMap(),
     /** A09: likewise for [clinics] and [branches], kept with them in the server's file, so one reset serves every account. */
     val mapEpochs: Map<String, String> = emptyMap(),
+    /**
+     * This computer's id, the same for every account: tells the central server whose telemetry (A12) and access log
+     * (A04) it gets. A UUID made on the first sync, kept in the server's file with the id maps.
+     */
+    val nodeId: String = "",
 )
 
 /** R-23: stops before anything, password included, goes to a server that isn't [isAllowedServerUrl]. */
@@ -155,6 +162,11 @@ class SyncEngine(
     private val remoteToken: String,
     initial: SyncState,
     private val localUrl: () -> String = { currentServerUrl },
+    /**
+     * A12 (R-25, R-26): what to report to the remote server for a local clinic this account administers, after a
+     * pass that finished; null sends nothing. Its failure never turns a good sync into a failed one.
+     */
+    private val telemetry: (localClinicId: Long, state: SyncState) -> NodeTelemetry? = { _, _ -> null },
 ) {
     init { requireAllowedServer(remoteUrl) }
 
@@ -170,9 +182,11 @@ class SyncEngine(
     private var pending = initial.pending
     private var epochs = initial.epochs
     private var mapEpochs = initial.mapEpochs
+    @OptIn(ExperimentalUuidApi::class)
+    private val nodeId = initial.nodeId.ifEmpty { Uuid.random().toString() }
 
     /** Everything done so far, also after a failure: saving it keeps what was uploaded. */
-    val state: SyncState get() = SyncState(clinicMap, branchMap, base, conflicts.toList(), lastSync, pending, epochs, mapEpochs)
+    val state: SyncState get() = SyncState(clinicMap, branchMap, base, conflicts.toList(), lastSync, pending, epochs, mapEpochs, nodeId)
 
     private class Side(url: () -> String, val token: String, val remote: Boolean) {
         val auth = AuthApi(server = url)
@@ -226,6 +240,12 @@ class SyncEngine(
             false
         }.map { it.name }
         lastSync = Clock.System.now().toEpochMilliseconds()
+        for (lc in localClinics) {
+            val rid = clinicMap[lc.id] ?: continue
+            val report = telemetry(lc.id, state) ?: continue
+            // The answer is ignored: telemetry never fails a sync (A12).
+            runCatching { remote.clinics.sendTelemetry(remoteToken, rid, report) }
+        }
         progress(total, total)
     }
 
