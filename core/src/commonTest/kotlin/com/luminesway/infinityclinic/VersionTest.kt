@@ -19,4 +19,6 @@ class VersionTest {
         assertFalse(isAtLeast("garbage", "1.0.0"))
         assertFalse(isAtLeast("1.0", "1.0.0")) // exactly three numbers
     }
+
+    @Test fun appVersionIsWellFormed() = assertTrue(isAtLeast(APP_VERSION, MIN_CLIENT_VERSION))
 }

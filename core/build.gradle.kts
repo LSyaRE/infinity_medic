@@ -46,3 +46,18 @@ kotlin {
         }
     }
 }
+
+// A06: APP_VERSION comes from the clinic.version Gradle property, the single source of the app's version.
+val generateVersion by tasks.registering {
+    val version = providers.gradleProperty("clinic.version")
+    val out = layout.buildDirectory.dir("generated/version/commonMain/kotlin")
+    inputs.property("version", version)
+    outputs.dir(out)
+    doLast {
+        out.get().file("com/luminesway/infinityclinic/BuildVersion.kt").asFile.apply {
+            parentFile.mkdirs()
+            writeText("package com.luminesway.infinityclinic\n\n/** This build's version, from the clinic.version Gradle property (A06). */\nconst val APP_VERSION = \"${version.get()}\"\n")
+        }
+    }
+}
+kotlin.sourceSets.commonMain { kotlin.srcDir(generateVersion) }
