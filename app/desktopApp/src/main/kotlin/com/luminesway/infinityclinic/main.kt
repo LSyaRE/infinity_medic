@@ -33,6 +33,7 @@ fun main() {
         JOptionPane.showMessageDialog(null, body, title, JOptionPane.WARNING_MESSAGE)
     }
     desktopBackups = backups
+    desktopSyncKey = key // R-23: the sync state is encrypted with a key derived from it (F1 T7)
     startLocalServer(db.path, key = key) // false: something already serves the port, the app uses it
     runApp()
 }
