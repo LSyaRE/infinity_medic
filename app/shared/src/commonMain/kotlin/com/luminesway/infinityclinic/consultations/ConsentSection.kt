@@ -147,7 +147,7 @@ internal fun ConsentSection(
     }
 }
 
-private fun extensionOf(bytes: ByteArray) = when {
+internal fun extensionOf(bytes: ByteArray) = when {
     isPdf(bytes) -> "pdf"
     isPngOrJpeg(bytes) && bytes[0] == 0x89.toByte() -> "png"
     else -> "jpg"

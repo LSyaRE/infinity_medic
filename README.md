@@ -46,7 +46,7 @@ Centralize the day-to-day operation of a general medicine clinic:
 - Record of each consultation: reason for visit, vital signs (blood pressure, temperature, weight, height),
   physical exam, diagnosis and treatment plan.
 - Prescriptions linked to the consultation.
-- Lab and imaging test orders.
+- Lab and imaging test orders ✅ (forms 010/012, annulled not edited, the scanned result attached once).
 - Chronological history per patient (read-only for the patient, editable only by the treating doctor).
 
 ### 5. Administration
