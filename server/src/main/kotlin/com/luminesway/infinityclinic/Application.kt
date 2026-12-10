@@ -81,6 +81,8 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
         allowMethod(HttpMethod.Delete)
         allowHeader(HttpHeaders.ContentType)
         allowHeader(HttpHeaders.Authorization)
+        // A06: every app call carries it; without this the browser's preflight blocks the whole web app.
+        allowHeader(CLIENT_VERSION_HEADER)
     }
     install(Authentication) { installBearer(authService) }
     routing {
