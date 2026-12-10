@@ -1027,7 +1027,7 @@ private val DigitKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, 
  * H1/A7: what a key pressed in the shell does, or null to let it through.
  *
  * The app's own modifier ([web]: Alt, browsers keep Ctrl+N and Ctrl+1–9; elsewhere Ctrl/⌘) with N is a new patient,
- * with Shift+N the page's main action, with 1–9 a clinic. F1 and Ctrl/⌘+K ([command]) work anywhere. Alt+1–6 opens a
+ * with Shift+N the page's main action, with 1–9 a clinic. F1 and Ctrl/⌘+K ([command]) work anywhere. Alt+1–7 opens a
  * destination, on the desktop only (on the web Alt+digits are the clinics); where Alt types a character ([altTypes],
  * Apple's ⌥) it does so only while no field has focus. Ctrl+Alt is AltGr on Windows, which types («@», «#»): never a
  * shortcut. "?" (the shortcut list) and "/" (search) are printable, so they act only while nothing inside the shell

@@ -72,10 +72,10 @@ fun appShortcutHint(key: String): String? = platform.commandKey?.let {
 fun pageActionHint(): String? = appShortcutHint(if (platform.commandKey == "⌘") "⇧N" else "Shift N")
 
 /**
- * Hint for Alt/⌥+1–6 (navigation destinations), or null where it doesn't exist: touch devices, and the web, where
+ * Hint for Alt/⌥+1–7 (navigation destinations), or null where it doesn't exist: touch devices, and the web, where
  * Alt+digits switch clinics.
  */
-fun destinationShortcutHint(): String? = platform.commandKey?.takeIf { !platform.appKeyIsAlt }?.let { if (it == "⌘") "⌥1–6" else "Alt 1–6" }
+fun destinationShortcutHint(): String? = platform.commandKey?.takeIf { !platform.appKeyIsAlt }?.let { if (it == "⌘") "⌥1–7" else "Alt 1–7" }
 
 /** Whether this platform's app shortcuts use Alt (the web): see [Platform.appKeyIsAlt]. */
 val appKeyIsAlt: Boolean get() = platform.appKeyIsAlt

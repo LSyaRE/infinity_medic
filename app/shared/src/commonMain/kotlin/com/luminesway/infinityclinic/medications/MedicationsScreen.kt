@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic.medications
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -9,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.auth.AuthResponse
@@ -91,9 +93,14 @@ internal fun MedicationsScreen(
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(16.dp))
-            Text(stringResource(Res.string.medication_show_hidden), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.width(8.dp))
-            Switch(showHidden, { showHidden = it })
+            Row(
+                Modifier.heightIn(min = 48.dp).toggleable(showHidden, role = Role.Switch, onValueChange = { showHidden = it }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(Res.string.medication_show_hidden), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.width(8.dp))
+                Switch(showHidden, onCheckedChange = null)
+            }
         }
         Spacer(Modifier.height(8.dp))
         val list = items?.filter { query.isBlank() || it.matches(query) }
@@ -155,6 +162,9 @@ private fun MedicationRow(m: Medication, actions: List<MenuAction>, modifier: Mo
             m.brandName?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (m.antimicrobial) {
                 Text(stringResource(Res.string.medication_antimicrobial), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+            }
+            if (m.hidden) {
+                Text(stringResource(Res.string.medication_hidden), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         OverflowMenu(actions)

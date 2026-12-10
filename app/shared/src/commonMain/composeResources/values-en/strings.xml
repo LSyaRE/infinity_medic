@@ -1186,6 +1186,7 @@
     <string name="medication_route">Route</string>
     <string name="medication_unit">Unit</string>
     <string name="medication_antimicrobial">Antimicrobial</string>
+    <string name="medication_hidden">Hidden</string>
     <string name="medication_error_incomplete">Fill in this field.</string>
     <string name="medication_error_too_long">Too long (80 characters at most).</string>
     <string name="medication_error_duplicate">This medication is already in the catalog.</string>

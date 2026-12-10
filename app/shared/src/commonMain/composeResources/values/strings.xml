@@ -1187,6 +1187,7 @@
     <string name="medication_route">Vía</string>
     <string name="medication_unit">Unidad</string>
     <string name="medication_antimicrobial">Antimicrobiano</string>
+    <string name="medication_hidden">Oculto</string>
     <string name="medication_error_incomplete">Completa este campo.</string>
     <string name="medication_error_too_long">Es demasiado largo (máximo 80 caracteres).</string>
     <string name="medication_error_duplicate">Este medicamento ya está en el catálogo.</string>
