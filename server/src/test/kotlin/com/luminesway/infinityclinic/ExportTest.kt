@@ -17,6 +17,7 @@ import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.TerminateRequest
+import com.luminesway.infinityclinic.clinics.TerminationReceipt
 import com.luminesway.infinityclinic.consultations.Consent
 import com.luminesway.infinityclinic.consultations.ConsentAttachment
 import com.luminesway.infinityclinic.consultations.ConsentStatus
@@ -213,8 +214,9 @@ class ExportTest {
     }
 
     /**
-     * C20 (R-22, R-33): the access log goes in the export, a read after it makes it stale, and termination erases the
-     * clinic's lines but leaves the chain verifiable for another clinic whose lines sat in between.
+     * C20 (R-22, R-33): the access log goes in the export, a read after it doesn't make it stale but comes back with the
+     * termination (C37), and termination erases the clinic's lines but leaves the chain verifiable for another clinic
+     * whose lines sat in between.
      */
     @Test
     fun terminationErasesTheClinicsAccessLogAndKeepsTheChainForOthers() = testApplication {
@@ -231,12 +233,12 @@ class ExportTest {
         other.get("/clinics/${sur.id}/patients/1700000001")
         val surLog = other.get("/clinics/${sur.id}/access-log").body<AccessLog>()
 
-        admin.get("/clinics/${norte.id}/export")
-        admin.get("/clinics/${norte.id}/patients/1700000001") // a read after the export isn't in it
-        assertEquals(HttpStatusCode.Conflict, admin.terminate(norte.id, "Norte").status)
         val files = unzip(admin.get("/clinics/${norte.id}/export").body<ByteArray>())
-        assertEquals(2, Json.decodeFromString<AccessLog>(files.getValue("bitacora.json")).entries.count { it.action == AccessAction.READ })
-        assertEquals(HttpStatusCode.OK, admin.terminate(norte.id, "Norte").status)
+        assertEquals(1, Json.decodeFromString<AccessLog>(files.getValue("bitacora.json")).entries.count { it.action == AccessAction.READ })
+        admin.get("/clinics/${norte.id}/patients/1700000001") // a read after the export: not a change (C37)
+        val receipt = admin.terminate(norte.id, "Norte").also { assertEquals(HttpStatusCode.OK, it.status) }.body<TerminationReceipt>()
+        assertEquals("Norte", receipt.clinic.name)
+        assertEquals(listOf(AccessAction.READ), receipt.accessLogTail.map { it.action }) // it reaches the clinic here (C20)
 
         assertTrue(verifyAccessLog(db))
         assertEquals(surLog, other.get("/clinics/${sur.id}/access-log").body<AccessLog>())
@@ -272,7 +274,7 @@ class ExportTest {
         assertEquals(AccessAction.EXPORT to PURGED_BY, export.action to export.email)
 
         // Fresh enough to terminate (by an operator tool, once there is one), which erases the kept copy as well.
-        assertEquals(ExportService.Termination.Done, ExportService(db).terminate(norte, "Norte", "operador"))
+        assertIs<ExportService.Termination.Done>(ExportService(db).terminate(norte, "Norte", "operador"))
         assertEquals(0L, transaction(db) { ClinicExports.selectAll().count() })
     }
 }

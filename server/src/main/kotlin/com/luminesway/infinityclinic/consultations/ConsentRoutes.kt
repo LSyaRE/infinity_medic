@@ -9,6 +9,8 @@ import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.Users
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.audit.logRead
+import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.auth.AUTH_BEARER
 import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.isPngOrJpeg
@@ -69,10 +71,13 @@ class ConsentService(private val db: Database) {
         data object AlreadyAttached : Attached
     }
 
-    /** Every consent of a live patient among [clinicIds], revocations included, oldest first. Logs a READ (R-22). */
-    fun list(clinicIds: List<Long>, document: String, by: String): List<Consent>? = transaction(db) {
+    /**
+     * Every consent of a live patient among [clinicIds], revocations included, oldest first. Logs a READ (R-22).
+     * With [syncPull] (the desktop sync, [com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER]) it logs [logSyncPull] instead (A02).
+     */
+    fun list(clinicIds: List<Long>, document: String, by: String, syncPull: Boolean = false): List<Consent>? = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
-        logAccess(by, clinicId, document, AccessAction.READ)
+        logRead(by, clinicId, document, syncPull)
         consentsOf(clinicId, document)
     }
 
@@ -158,13 +163,16 @@ class ConsentService(private val db: Database) {
         Attached.Done(ConsentAttachment(stored, id, by, now))
     }
 
-    /** The scan of consent [id] and its content type, logged as a READ by [by] (R-22); null if there is none. */
-    fun attachment(clinicIds: List<Long>, document: String, id: Long, by: String): Pair<ByteArray, ContentType>? = transaction(db) {
+    /**
+     * The scan of consent [id] and its content type, logged as a READ by [by] (R-22); null if there is none.
+     * With [syncPull] (the desktop sync copying it) it logs [logSyncPull] instead (A02).
+     */
+    fun attachment(clinicIds: List<Long>, document: String, id: Long, by: String, syncPull: Boolean = false): Pair<ByteArray, ContentType>? = transaction(db) {
         val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
         consentRow(clinicId, document, id) ?: return@transaction null
         val data = ConsentAttachments.selectAll().where { ConsentAttachments.consentId eq id }.singleOrNull()
             ?.get(ConsentAttachments.data) ?: return@transaction null
-        logAccess(by, clinicId, document, AccessAction.READ)
+        logRead(by, clinicId, document, syncPull)
         val bytes = Base64.getDecoder().decode(data)
         bytes to when {
             isPdf(bytes) -> ContentType.Application.Pdf
@@ -348,7 +356,7 @@ fun Route.consentRoutes(service: ConsentService, clinics: ClinicService) {
             get {
                 val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
                 if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
-                call.respond(service.list(visible, call.parameters["document"].orEmpty(), call.owner) ?: return@get call.respond(HttpStatusCode.NotFound))
+                call.respond(service.list(visible, call.parameters["document"].orEmpty(), call.owner, call.syncPull) ?: return@get call.respond(HttpStatusCode.NotFound))
             }
             post {
                 val (clinic, visible) = scope(call) ?: return@post call.respond(HttpStatusCode.NotFound)
@@ -377,7 +385,7 @@ fun Route.consentRoutes(service: ConsentService, clinics: ClinicService) {
                     val (clinic, visible) = scope(call) ?: return@get call.respond(HttpStatusCode.NotFound)
                     if (!clinic.seesClinical) return@get call.respond(HttpStatusCode.Forbidden)
                     val id = call.parameters["consentId"]?.toLongOrNull() ?: return@get call.respond(HttpStatusCode.NotFound)
-                    val (bytes, type) = service.attachment(visible, call.parameters["document"].orEmpty(), id, call.owner)
+                    val (bytes, type) = service.attachment(visible, call.parameters["document"].orEmpty(), id, call.owner, call.syncPull)
                         ?: return@get call.respond(HttpStatusCode.NotFound)
                     call.respondBytes(bytes, type)
                 }

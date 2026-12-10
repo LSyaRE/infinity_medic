@@ -18,6 +18,8 @@ import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.RestCertificates
 import com.luminesway.infinityclinic.Prescriptions
 import com.luminesway.infinityclinic.audit.AccessAction
+import com.luminesway.infinityclinic.audit.AccessEntry
+import com.luminesway.infinityclinic.audit.changesData
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.eraseAccessLogOf
@@ -57,7 +59,8 @@ import java.util.zip.ZipOutputStream
 class ExportService(private val db: Database) {
 
     sealed interface Termination {
-        data object Done : Termination
+        /** [accessLogTail]: the lines after the last export, oldest first, which the ZIP lacks (C37, see [TerminationReceipt]). */
+        data class Done(val accessLogTail: List<AccessEntry>) : Termination
         data object NameMismatch : Termination
         /** No export yet, or something changed after the last one: the clinic would lose data. */
         data object NotExported : Termination
@@ -108,19 +111,25 @@ class ExportService(private val db: Database) {
         if (typedName.trim() != clinic.name) return@transaction Termination.NameMismatch
         val exportedAt = Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.exportedAt]
         if (exportedAt == null || exportedAt < lastChange(id)) return@transaction Termination.NotExported
+        // C37, C20: what the ZIP lacks is what came after its clinic-wide EXPORT line (written in the export's own
+        // transaction, so the ZIP's log ends there); by line, not by time, so a read in the same millisecond isn't lost.
+        val tail = accessLogOf(db, id).entries.takeWhile { !(it.action == AccessAction.EXPORT && it.document.isEmpty()) }.reversed()
         eraseClinic(id)
         logAccess(by, id, "", AccessAction.DELETE)
-        Termination.Done
+        Termination.Done(tail)
     }
 
     /**
      * The newest change to the clinic's data: every patient and consultation write and every team change is in the
      * access log (R-22; team members' own dates cover additions and removals from before that), and editing the
-     * clinic or its branches clears [Clinics.exportedAt] instead. Any log line counts, reads too: the log itself is
-     * erased on termination, so it must all be in the export first (C20).
+     * clinic or its branches clears [Clinics.exportedAt] instead. Only lines that changed data count ([changesData],
+     * C37); the reads after the export reach the clinic in [Termination.Done.accessLogTail], so the whole log is still
+     * delivered before it is erased (C20, R-22).
      */
     private fun lastChange(id: Long): Long {
-        val logged = AccessLogTable.selectAll().where { AccessLogTable.clinicId eq id }.map { it[AccessLogTable.at] }
+        val writes = AccessAction.entries.filter { it.changesData }.map { it.name }
+        val logged = AccessLogTable.selectAll().where { (AccessLogTable.clinicId eq id) and (AccessLogTable.action inList writes) }
+            .map { it[AccessLogTable.at] }
         val team = Members.selectAll().where { Members.clinicId eq id }.flatMap { listOfNotNull(it[Members.createdAt], it[Members.deletedAt]) }
         val branches = Branches.selectAll().where { Branches.clinicId eq id }.map { it[Branches.createdAt] }
         return (logged + team + branches).maxOrNull() ?: 0
@@ -334,8 +343,8 @@ fun Route.exportRoutes(service: ExportService, clinics: ClinicService) {
             }
             post("/terminate") {
                 val clinic = adminClinic(call) ?: return@post call.respond(HttpStatusCode.NotFound)
-                when (service.terminate(clinic, call.receive<TerminateRequest>().clinicName, call.owner)) {
-                    ExportService.Termination.Done -> call.respond(clinic)
+                when (val result = service.terminate(clinic, call.receive<TerminateRequest>().clinicName, call.owner)) {
+                    is ExportService.Termination.Done -> call.respond(TerminationReceipt(clinic, result.accessLogTail))
                     ExportService.Termination.NameMismatch -> call.respond(HttpStatusCode.BadRequest, listOf("NAME_MISMATCH"))
                     ExportService.Termination.NotExported -> call.respond(HttpStatusCode.Conflict, listOf("NOT_EXPORTED"))
                 }

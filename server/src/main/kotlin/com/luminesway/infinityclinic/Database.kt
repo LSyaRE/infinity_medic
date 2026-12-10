@@ -398,6 +398,9 @@ object AccessLogTable : Table("access_log") {
     val prevHash = varchar("prev_hash", 64)
     val hash = varchar("hash", 64)
     override val primaryKey = PrimaryKey(id)
+
+    // A02: the daily SYNC_PULL check looks lines up by clinic, patient and time.
+    init { index("access_log_clinic_document_at", false, clinicId, document, at) }
 }
 
 /** Settings of this database itself, one row per [key]. A09: holds [databaseEpoch]. */
@@ -493,6 +496,8 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         addMissing("members", "deleted_at" to "BIGINT NULL")
         addMissing("access_log", "member" to "VARCHAR(320) NULL")
         addMissing("access_log", "member_change" to "TEXT NULL")
+        // SchemaUtils.create adds no index to a table that already exists (A02).
+        exec("CREATE INDEX IF NOT EXISTS access_log_clinic_document_at ON access_log (clinic_id, document, at)")
         addMissing("members", "staff_type" to "VARCHAR(16) NOT NULL DEFAULT 'RECEPCION'")
         addMissing("clinics", "owner_staff_type" to "VARCHAR(16) NOT NULL DEFAULT 'MEDICINA'")
         addMissing(

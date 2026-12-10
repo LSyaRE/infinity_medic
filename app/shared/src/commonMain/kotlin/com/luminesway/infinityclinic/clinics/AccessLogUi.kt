@@ -32,6 +32,7 @@ private val AccessAction.label: StringResource
         AccessAction.MEMBER_UPDATE -> Res.string.access_action_member_update
         AccessAction.MEMBER_REMOVE -> Res.string.access_action_member_remove
         AccessAction.LOG_BROKEN -> Res.string.access_action_log_broken
+        AccessAction.SYNC_PULL -> Res.string.access_action_sync_pull
     }
 
 /** R-21: what a team change gave the member, e.g. "Rol: Trabajador → Jefe de sucursal · Tipo de personal: Enfermería". */

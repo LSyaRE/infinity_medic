@@ -86,9 +86,10 @@ class ClinicApi(
 
     /**
      * R-33: erases the clinic and all its data for good. [ApiResult.Conflict]: no export since its last change.
-     * [ApiResult.Rejected]: [clinicName] isn't its name. Answers with the clinic as it was.
+     * [ApiResult.Rejected]: [clinicName] isn't its name. Answers with the clinic as it was and the access-log lines
+     * written after the export, which the caller must save for the clinic (C37, C20).
      */
-    suspend fun terminate(token: String, clinicId: Long, clinicName: String): ApiResult<Clinic> = apiCall {
+    suspend fun terminate(token: String, clinicId: Long, clinicName: String): ApiResult<TerminationReceipt> = apiCall {
         client.post("$baseUrl/clinics/$clinicId/terminate") {
             bearerAuth(token)
             contentType(ContentType.Application.Json)

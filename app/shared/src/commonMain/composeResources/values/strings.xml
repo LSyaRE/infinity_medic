@@ -232,6 +232,7 @@
     <string name="clinic_terminate_wrong_name">El nombre no coincide.</string>
     <string name="clinic_terminate_failed">No se pudo eliminar la clínica. Revisa la conexión e inténtalo de nuevo.</string>
     <string name="clinic_terminated">Se eliminó «%1$s» y todos sus datos.</string>
+    <string name="clinic_terminated_log_tail">Guarda también la bitácora final: son los accesos posteriores a la exportación.</string>
     <string name="account_delete">Eliminar cuenta</string>
     <string name="account_delete_title">¿Eliminar tu cuenta?</string>
     <string name="account_delete_body">Se cerrará tu sesión. Si vuelves a entrar con %1$s antes de un año, todo se recupera; si no, se borran tu cuenta y tu perfil. Tus clínicas, sucursales y pacientes no se borran: la ley obliga a conservar las historias clínicas.</string>
@@ -305,6 +306,7 @@
     <string name="access_action_member_update">Editó al miembro del equipo</string>
     <string name="access_action_member_remove">Quitó del equipo</string>
     <string name="access_action_log_broken">Al restaurar, la bitácora estaba alterada; se guardó la copia</string>
+    <string name="access_action_sync_pull">Sincronizó</string>
     <string name="action_more">Más opciones</string>
     <string name="patient_export">Exportar datos del paciente</string>
     <string name="patient_delete">Eliminar paciente</string>

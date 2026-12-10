@@ -7,6 +7,7 @@ import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.carryOverAccessLog
 import com.luminesway.infinityclinic.audit.eraseAccessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.audit.logSyncPull
 import com.luminesway.infinityclinic.audit.verifyAccessLog
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
@@ -14,6 +15,7 @@ import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.patients.PatientSummary
+import com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -23,6 +25,7 @@ import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.io.File
 import kotlin.test.*
 
 /** R-22: opening a record and every write leave a line; altering a line is detected. */
@@ -175,5 +178,66 @@ class AccessLogTest {
         }
         assertEquals(listOf(1L to "CREATE", 2L to "CREATE", 2L to "READ", 1L to "DELETE", 2L to "RESTORE"), lines)
         assertTrue(verifyAccessLog(backup))
+    }
+
+    /** R-22 (A02): a sync listing leaves one SYNC_PULL per account, clinic, patient and Ecuador day. */
+    @Test
+    fun syncPullsAreLoggedOncePerAccountPatientAndDay() {
+        val db = testDatabase()
+        val day1 = java.time.LocalDate.of(2026, 12, 9).atTime(10, 0).atZone(java.time.ZoneId.of("America/Guayaquil")).toInstant().toEpochMilli()
+        val day2 = day1 + 24 * 3_600_000L
+        transaction(db) {
+            logSyncPull("doc@clinica.com", 1, "1700000001", day1)
+            logSyncPull("doc@clinica.com", 1, "1700000001", day1 + 3_600_000) // same day: nothing
+            logSyncPull("ana@clinica.com", 1, "1700000001", day1)              // another account
+            logSyncPull("doc@clinica.com", 1, "1700000002", day1)              // another patient
+            logSyncPull("doc@clinica.com", 1, "1700000001", day2)              // next day
+        }
+        val lines = transaction(db) { AccessLogTable.selectAll().map { it[AccessLogTable.action] } }
+        assertEquals(List(4) { "SYNC_PULL" }, lines)
+        assertTrue(verifyAccessLog(db))
+    }
+
+    /** A02: a database from before the index gets it when opened. */
+    @Test
+    fun oldDatabasesGetTheSyncPullIndex() {
+        val file = File.createTempFile("clinic-test", ".db").apply { deleteOnExit() }
+        transaction(connectDatabase(file.path)) { exec("DROP INDEX IF EXISTS access_log_clinic_document_at") }
+        val db = connectDatabase(file.path)
+        val found = transaction(db) {
+            exec("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'access_log_clinic_document_at'") { it.next() } ?: false
+        }
+        assertTrue(found)
+    }
+
+    /** R-22 (A02): the sync's listings leave one SYNC_PULL a day, by whoever syncs; a person's listings, a READ each. */
+    @Test
+    fun syncListingsAreDedupedAndHumanOnesAreNot() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val doc = signUp("doc@clinica.com")
+        val clinic = doc.post("/clinics") {
+            contentType(ContentType.Application.Json)
+            setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
+        }.body<Clinic>()
+        doc.post("/clinics/${clinic.id}/members") {
+            contentType(ContentType.Application.Json)
+            setBody(Member("ana@clinica.com", Role.WORKER, clinic.branches.single().id, staffType = StaffType.ENFERMERIA))
+        }
+        doc.post("/clinics/${clinic.id}/patients") {
+            contentType(ContentType.Application.Json)
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id))
+        }
+        val nurse = signUp("ana@clinica.com")
+        val base = "/clinics/${clinic.id}/patients/1700000001"
+        val lists = listOf("consultations", "prescriptions", "rest-certificates", "consents")
+        repeat(2) { for (l in lists) assertEquals(HttpStatusCode.OK, doc.get("$base/$l") { header(SYNC_PULL_HEADER, "1") }.status) }
+        repeat(2) { for (l in lists) assertEquals(HttpStatusCode.OK, nurse.get("$base/$l") { header(SYNC_PULL_HEADER, "1") }.status) }
+        doc.get("$base/consultations"); doc.get("$base/consultations")
+
+        val entries = doc.get("/clinics/${clinic.id}/access-log").body<AccessLog>().also { assertTrue(it.intact) }.entries
+        assertEquals(setOf("doc@clinica.com", "ana@clinica.com"), entries.filter { it.action == AccessAction.SYNC_PULL }.map { it.email }.toSet())
+        assertEquals(2, entries.count { it.action == AccessAction.SYNC_PULL })
+        assertEquals(2, entries.count { it.action == AccessAction.READ })
     }
 }

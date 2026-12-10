@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.apiCall
 import com.luminesway.infinityclinic.currentServerUrl
 import com.luminesway.infinityclinic.defaultHttpClient
+import com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.http.*
@@ -19,9 +20,12 @@ class ConsentApi(
 ) {
     private fun url(clinicId: Long, document: String) = "${server()}/clinics/$clinicId/patients/${document.encodeURLPathPart()}/consents"
 
-    /** Every consent, revocations included, oldest first. The server logs a READ (R-22). */
-    suspend fun list(token: String, clinicId: Long, document: String): ApiResult<List<Consent>> = apiCall {
-        client.get(url(clinicId, document)) { bearerAuth(token) }
+    /** Every consent, revocations included, oldest first. The server logs a READ (R-22). With [syncPull], a sync listing (A02, R-22). */
+    suspend fun list(token: String, clinicId: Long, document: String, syncPull: Boolean = false): ApiResult<List<Consent>> = apiCall {
+        client.get(url(clinicId, document)) {
+            bearerAuth(token)
+            if (syncPull) header(SYNC_PULL_HEADER, "1")
+        }
     }
 
     /**
@@ -57,8 +61,11 @@ class ConsentApi(
         }
     }
 
-    /** The signed scan as stored (PNG, JPEG or PDF). */
-    suspend fun attachment(token: String, clinicId: Long, document: String, id: Long): ApiResult<ByteArray> = apiCall {
-        client.get("${url(clinicId, document)}/$id/attachment") { bearerAuth(token) }
+    /** The signed scan as stored (PNG, JPEG or PDF). With [syncPull], a sync copying it (A02, R-22). */
+    suspend fun attachment(token: String, clinicId: Long, document: String, id: Long, syncPull: Boolean = false): ApiResult<ByteArray> = apiCall {
+        client.get("${url(clinicId, document)}/$id/attachment") {
+            bearerAuth(token)
+            if (syncPull) header(SYNC_PULL_HEADER, "1")
+        }
     }
 }

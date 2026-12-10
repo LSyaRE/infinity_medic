@@ -2,9 +2,13 @@ package com.luminesway.infinityclinic.audit
 
 import com.luminesway.infinityclinic.AccessLogTable
 import com.luminesway.infinityclinic.Clinics
+import com.luminesway.infinityclinic.pdf.PDF_ZONE
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greaterEq
+import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -13,6 +17,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
+import java.time.Instant
 
 /*
  * R-22: the access log only grows. The one exception is [eraseAccessLogOf], when a clinic's contract ends (R-33);
@@ -43,6 +48,28 @@ fun logAccess(
         it[hash] = hashOf(prev, entry)
     }
 }
+
+/**
+ * R-22 (A02): what a desktop sync listing leaves: one SYNC_PULL by [email] for [document] of [clinicId] per day
+ * (Ecuador mainland time, [PDF_ZONE]; in Galápagos the day starts at 01:00, at most one line more). Without it
+ * every 5-minute pass would log every patient's records as opened. Runs in the caller's transaction.
+ * Two passes at the same instant may both log one; harmless.
+ */
+fun logSyncPull(email: String, clinicId: Long, document: String, at: Long = System.currentTimeMillis()) {
+    val day = Instant.ofEpochMilli(at).atZone(PDF_ZONE).toLocalDate()
+    val from = day.atStartOfDay(PDF_ZONE).toInstant().toEpochMilli()
+    val to = day.plusDays(1).atStartOfDay(PDF_ZONE).toInstant().toEpochMilli()
+    val logged = AccessLogTable.selectAll().where {
+        (AccessLogTable.clinicId eq clinicId) and (AccessLogTable.document eq document) and
+            (AccessLogTable.at greaterEq from) and (AccessLogTable.at less to) and
+            (AccessLogTable.action eq AccessAction.SYNC_PULL.name) and (AccessLogTable.email eq email)
+    }.limit(1).any()
+    if (!logged) logAccess(email, clinicId, document, AccessAction.SYNC_PULL, at)
+}
+
+/** A read of [document]'s records by [by]: a [logSyncPull] if the sync asked ([syncPull]), else a READ (R-22). */
+fun logRead(by: String, clinicId: Long, document: String, syncPull: Boolean) =
+    if (syncPull) logSyncPull(by, clinicId, document) else logAccess(by, clinicId, document, AccessAction.READ)
 
 /**
  * R-22, R-23: after a backup is restored into [db], appends the lines of [current] (rows of [AccessLogTable] read from
