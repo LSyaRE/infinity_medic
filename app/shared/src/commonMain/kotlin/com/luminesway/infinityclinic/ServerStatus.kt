@@ -38,6 +38,8 @@ internal val defaultHttpClient by lazy {
 suspend fun isServerUp(baseUrl: String = currentServerUrl, client: HttpClient = defaultHttpClient): Boolean =
     try {
         val response = client.get("$baseUrl/health")
+        // /health is exempt from the version check, but a proxy in front could still answer 426.
+        if (response.status == HttpStatusCode.UpgradeRequired) clientOutdated = true
         response.status == HttpStatusCode.OK && response.body<HealthResponse>().service == SERVICE_NAME
     } catch (e: Exception) {
         if (e is CancellationException) throw e
@@ -49,6 +51,10 @@ private const val CHECK_INTERVAL_MS = 10_000L
 /** Last known server state, for the header's offline badge. null = not checked yet. One watcher per app. */
 var serverUp by mutableStateOf<Boolean?>(null)
     private set
+
+/** A06, R-12: the server answered 426; the app must be updated. Stays true until restart. */
+var clientOutdated by mutableStateOf(false)
+    internal set
 
 /** Checks the server periodically and shows a snackbar whenever the connection state changes. */
 @Composable

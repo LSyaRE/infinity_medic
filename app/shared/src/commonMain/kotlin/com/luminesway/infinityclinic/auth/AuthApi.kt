@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic.auth
 
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.apiCall
+import com.luminesway.infinityclinic.clientOutdated
 import com.luminesway.infinityclinic.defaultHttpClient
 import com.luminesway.infinityclinic.currentServerUrl
 import io.ktor.client.*
@@ -15,6 +16,8 @@ sealed interface AuthResult {
     data object EmailTaken : AuthResult
     data object InvalidData : AuthResult
     data object NetworkError : AuthResult
+    /** A06, R-12: the server answered 426, this app is older than it accepts; sets [clientOutdated]. */
+    data object ClientOutdated : AuthResult
 }
 
 class AuthApi(
@@ -67,6 +70,10 @@ class AuthApi(
             HttpStatusCode.Unauthorized -> AuthResult.InvalidCredentials
             HttpStatusCode.Conflict -> AuthResult.EmailTaken
             HttpStatusCode.BadRequest -> AuthResult.InvalidData
+            HttpStatusCode.UpgradeRequired -> {
+                clientOutdated = true
+                AuthResult.ClientOutdated
+            }
             else -> AuthResult.NetworkError
         }
     } catch (e: Exception) {

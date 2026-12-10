@@ -36,11 +36,24 @@ import kotlin.test.*
 
 /** This computer's server and a remote one, both real, and the sync between them. */
 class SyncTest {
-    private fun startServer(): String {
+    private fun startServer(minClientVersion: String = MIN_CLIENT_VERSION): String {
         val port = ServerSocket(0).use { it.localPort }
         // Encrypted like the desktop's (R-23), so sync is tested on the real setup.
-        assertTrue(startLocalServer(File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path, port, "11".repeat(32)))
+        val db = File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path
+        assertTrue(startLocalServer(db, port, "11".repeat(32), minClientVersion))
         return "http://127.0.0.1:$port"
+    }
+
+    @Test
+    fun anOutdatedDesktopStopsBeforeWritingAnything() = runBlocking {
+        val here = startServer()
+        val there = startServer(minClientVersion = "99.0.0")
+        val email = "doc@clinica.com"
+        assertIs<AuthResult.Success>(AuthApi(server = { here }).register(email, "secreto123"))
+        assertEquals(SyncError.CLIENT_OUTDATED, assertFailsWith<SyncFailure> { connectRemote(there, email, "secreto123") }.error)
+        // Nothing reached the central: not even the account (register was refused too).
+        assertEquals(AuthResult.ClientOutdated, AuthApi(server = { there }).login(email, "secreto123"))
+        assertTrue(clientOutdated)
     }
 
     private fun <T> ApiResult<T>.value(): T = (this as ApiResult.Ok).value
