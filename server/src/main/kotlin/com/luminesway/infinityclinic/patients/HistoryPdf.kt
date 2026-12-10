@@ -37,6 +37,10 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import kotlin.time.Duration.Companion.hours
+
+/** A synced consultation that arrived later than this after its time says when it arrived (A05, R-11). */
+private val SYNC_LATE = 24.hours
 
 /**
  * R-40: one patient's clinical history as a [confidentialPdf]: the clinic and branch, the identification, the clinical
@@ -57,11 +61,12 @@ class HistoryPdfService(private val db: Database) {
         val patient = patients.toPatient(row)
         // The patient's own clinic: with shared patients it may not be the one asking.
         val clinic = Clinics.selectAll().where { Clinics.id eq patient.clinicId }.single()
-        val consultations = toConsultations(
-            Consultations.selectAll()
-                .where { (Consultations.clinicId eq patient.clinicId) and (Consultations.document eq document) }
-                .orderBy(Consultations.attendedAt to SortOrder.ASC, Consultations.id to SortOrder.ASC).toList(),
-        )
+        val rows = Consultations.selectAll()
+            .where { (Consultations.clinicId eq patient.clinicId) and (Consultations.document eq document) }
+            .orderBy(Consultations.attendedAt to SortOrder.ASC, Consultations.id to SortOrder.ASC).toList()
+        // Read from the row, not the core DTO: it isn't part of what apps receive (A05).
+        val receivedAt = rows.associate { it[Consultations.id] to it[Consultations.receivedAt] }
+        val consultations = toConsultations(rows)
         val authors = Users.selectAll().where { Users.email inList consultations.map { it.authorEmail }.distinct() }
             .associateBy { it[Users.email] }
         logAccess(by, patient.clinicId, document, AccessAction.PRINT, now)
@@ -77,7 +82,7 @@ class HistoryPdfService(private val db: Database) {
             field("Medicación", patient.medications)
             heading("Consultas")
             if (consultations.isEmpty()) text("Sin consultas registradas.")
-            consultations.forEach { consultation(it, authors[it.authorEmail]) }
+            consultations.forEach { consultation(it, authors[it.authorEmail], receivedAt[it.id]) }
         }
     }
 }
@@ -115,13 +120,21 @@ private fun PdfWriter.identification(p: PatientSummary, now: Long) {
     )
 }
 
-private fun PdfWriter.consultation(c: Consultation, author: ResultRow?) {
+/**
+ * One consultation. [receivedAt] is when a desktop sync brought it (null if made here). R-11 (F1 T6, A05): whoever may
+ * create a record may back-date their own through sync, which can't be refused without breaking real copies, so a
+ * copy that arrived more than [SYNC_LATE] after its time says so.
+ */
+private fun PdfWriter.consultation(c: Consultation, author: ResultRow?, receivedAt: Long?) {
     // R-11 (C26): a visit recorded with its day only prints the day, not a made-up 00:00.
     subheading("Consulta n.º ${c.id} · ${date(c.attendedAt ?: c.createdAt, time = !c.attendedDayOnly)}")
     // R-12: corrections are new versions; both stay, each saying which is which.
     c.replacesId?.let { text("Corrección de la consulta n.º $it.") }
     c.replacedById?.let { text("CORREGIDA: la versión vigente es la consulta n.º $it.") }
     field("Atendido por", authorLine(c, author))
+    if (receivedAt != null && receivedAt - c.createdAt > SYNC_LATE.inWholeMilliseconds) {
+        text("Registrada el ${date(c.createdAt)} (sincronizada el ${date(receivedAt)}).")
+    }
     if (c.transcribedFromPaper) text("Transcrita del registro en papel el ${date(c.createdAt)}.")
     field("Motivo", c.reason)
     field("Antecedentes", c.history)
