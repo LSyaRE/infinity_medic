@@ -1,6 +1,7 @@
 package com.luminesway.infinityclinic
 
 import androidx.compose.runtime.*
+import org.jetbrains.compose.resources.StringResource
 import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
 import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher
 import io.github.vinceglb.filekit.write
@@ -35,4 +36,7 @@ internal actual fun rememberFileSaver(onDone: (saved: Boolean) -> Unit): (bytes:
 
 // Signing needs the certificate on this computer's disk: desktop only (R-45).
 @Composable
-internal actual fun rememberPdfSaver(onDone: (saved: Boolean) -> Unit) = rememberFileSaver(onDone)
+internal actual fun rememberPdfSaver(onDone: (saved: Boolean) -> Unit): (ByteArray, String, StringResource) -> Unit {
+    val save = rememberFileSaver(onDone)
+    return { bytes, fileName, _ -> save(bytes, fileName) }
+}

@@ -33,12 +33,15 @@ fun SettingsScreen(email: String, modifier: Modifier = Modifier) {
             Modifier.verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(32.dp),
         ) {
-            if (tab == 0) GeneralSettings() else ServerSettings(email)
-            Text(
-                stringResource(Res.string.settings_saved_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (tab == 0) {
+                GeneralSettings()
+                // Only language and style live on this computer; the Servidor tab decides where the data goes.
+                Text(
+                    stringResource(Res.string.settings_saved_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else ServerSettings(email)
         }
     }
 }

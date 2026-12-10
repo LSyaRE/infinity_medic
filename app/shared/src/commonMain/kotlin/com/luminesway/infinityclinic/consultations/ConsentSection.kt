@@ -83,7 +83,7 @@ internal fun ConsentSection(
             // R-40: a random name, never the patient's.
             is ApiResult.Ok ->
                 if (scan) saveFile(result.value, confidentialFileName("consentimiento", extensionOf(result.value)))
-                else savePdf(result.value, confidentialFileName("consentimiento", "pdf"))
+                else savePdf(result.value, confidentialFileName("consentimiento", "pdf"), Res.string.pdf_doc_consent)
             ApiResult.SessionExpired -> onSessionExpired()
             else -> notify(Res.string.consent_file_failed)
         }
@@ -97,7 +97,8 @@ internal fun ConsentSection(
                 is ApiResult.Ok -> { creating = false; revoking = null; onChanged(); notify(done) }
                 ApiResult.Conflict -> { revoking = null; onChanged(); notify(Res.string.consent_already_revoked) }
                 ApiResult.SessionExpired -> { creating = false; revoking = null; onSessionExpired() }
-                ApiResult.Rejected, ApiResult.Failed -> notify(Res.string.consent_save_failed)
+                ApiResult.Rejected -> notify(Res.string.save_rejected)
+                ApiResult.Failed -> notify(Res.string.save_failed_offline)
             }
         }
     }
@@ -319,6 +320,7 @@ private fun ConsentDialog(
             }
             ConsentStep.REVIEW -> {
                 ReviewStep(
+                    stringResource(Res.string.review_note_consent),
                     listOf(
                         Res.string.consent_group_decision to stringResource(status.label),
                         Res.string.consent_group_kind to stringResource(if (kind == ProcedureKind.DIAGNOSTICO) Res.string.consent_kind_diagnostic else Res.string.consent_kind_therapeutic),

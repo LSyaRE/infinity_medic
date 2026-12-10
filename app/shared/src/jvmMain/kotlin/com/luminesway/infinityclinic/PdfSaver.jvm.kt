@@ -14,6 +14,7 @@ import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import java.io.File
 import java.util.prefs.Preferences
@@ -23,25 +24,29 @@ private val prefs = Preferences.userRoot().node("com/luminesway/infinityclinic")
 private const val CERTIFICATE_KEY = "signingCertificate"
 
 @Composable
-internal actual fun rememberPdfSaver(onDone: (saved: Boolean) -> Unit): (bytes: ByteArray, fileName: String) -> Unit {
+internal actual fun rememberPdfSaver(onDone: (saved: Boolean) -> Unit): (bytes: ByteArray, fileName: String, document: StringResource) -> Unit {
     val save = rememberFileSaver(onDone)
-    var pending by remember { mutableStateOf<Pair<ByteArray, String>?>(null) }
-    pending?.let { (bytes, fileName) ->
+    var pending by remember { mutableStateOf<Triple<ByteArray, String, StringResource>?>(null) }
+    pending?.let { (bytes, fileName, document) ->
         SignPdfDialog(
             pdf = bytes,
+            document = stringResource(document),
             onSave = { pdf -> pending = null; save(pdf, fileName) },
             onDismiss = { pending = null; onDone(false) },
         )
     }
-    return { bytes, fileName -> pending = bytes to fileName }
+    return { bytes, fileName, document -> pending = Triple(bytes, fileName, document) }
 }
 
 /**
  * Asks whether to sign the PDF before saving it (R-45): pick the `.p12`, type its password, and [onSave] gets the
- * signed bytes; "save unsigned" hands [pdf] over as it is. A wrong password or file stays here with its error.
+ * signed bytes; "download without e-signature" hands [pdf] over as it is. A wrong password or file stays here with
+ * its error. Until both certificate and password are there, the supporting line says what signing needs.
+ *
+ * @param document what is being signed, as said in a sentence («la receta»): the title names it.
  */
 @Composable
-private fun SignPdfDialog(pdf: ByteArray, onSave: (ByteArray) -> Unit, onDismiss: () -> Unit) {
+private fun SignPdfDialog(pdf: ByteArray, document: String, onSave: (ByteArray) -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var certificate by remember { mutableStateOf(prefs.get(CERTIFICATE_KEY, null)?.let(::File)?.takeIf { it.isFile }) }
     var password by remember { mutableStateOf("") }
@@ -70,7 +75,7 @@ private fun SignPdfDialog(pdf: ByteArray, onSave: (ByteArray) -> Unit, onDismiss
     }
     AlertDialog(
         onDismissRequest = { if (!signing) onDismiss() },
-        title = { Text(stringResource(Res.string.pdf_sign_title)) },
+        title = { Text(stringResource(Res.string.pdf_sign_title, document)) },
         text = {
             Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(Res.string.pdf_sign_body))
@@ -88,7 +93,11 @@ private fun SignPdfDialog(pdf: ByteArray, onSave: (ByteArray) -> Unit, onDismiss
                     value = password,
                     onValueChange = { password = it; failed = false },
                     label = stringResource(Res.string.pdf_sign_password),
-                    supportingText = if (failed) stringResource(Res.string.pdf_sign_failed) else "",
+                    supportingText = when {
+                        failed -> stringResource(Res.string.pdf_sign_failed)
+                        certificate == null || password.isEmpty() -> stringResource(Res.string.pdf_sign_needs)
+                        else -> ""
+                    },
                     isError = failed,
                 )
             }

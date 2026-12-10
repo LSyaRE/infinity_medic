@@ -169,7 +169,7 @@ private fun RestoreDialog(names: List<String>, onConfirm: (String) -> Unit, onDi
             }
         },
         confirmButton = { Button(onClick = { onConfirm(selected) }) { Text(stringResource(Res.string.backup_restore_confirm)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.sync_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
     )
 }
 
@@ -204,7 +204,7 @@ private fun RecoveryPhraseDialog(phrase: String, changing: Boolean, onConfirmed:
             }
         },
         confirmButton = { Button(onClick = onConfirmed, enabled = matches) { Text(stringResource(Res.string.backup_recovery_done)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.sync_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
     )
 }
 
@@ -257,6 +257,6 @@ private fun ForeignRestoreDialog(fileName: String, onImport: suspend (String) ->
                 enabled = typed.isNotBlank(),
             )
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text(stringResource(Res.string.sync_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text(stringResource(Res.string.action_cancel)) } },
     )
 }

@@ -73,11 +73,14 @@ fun PatientPrescriptionsScreen(
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
         SectionHeader(stringResource(Res.string.option_prescriptions_title), onBack)
-        // Read-only here: say where they are written instead of leaving the reader looking for a button.
-        Text(
-            stringResource(Res.string.prescriptions_issued_from_history), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, top = 4.dp),
-        )
+        // Read-only here: say where they are written instead of leaving the reader looking for a button. An empty list
+        // says it in its own empty state, so the line would only repeat it.
+        if (timeline.isNotEmpty()) {
+            Text(
+                stringResource(Res.string.prescriptions_issued_from_history), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+            )
+        }
         Spacer(Modifier.height(16.dp))
         when {
             failed -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -97,7 +100,7 @@ fun PatientPrescriptionsScreen(
                             MenuAction(Res.string.prescription_download_pdf) {
                                 scope.launch {
                                     when (val result = api.pdf(token, clinicId, document, p.id)) {
-                                        is ApiResult.Ok -> savePdf(result.value, confidentialFileName("receta"))
+                                        is ApiResult.Ok -> savePdf(result.value, confidentialFileName("receta"), Res.string.pdf_doc_prescription)
                                         ApiResult.SessionExpired -> onSessionExpired()
                                         else -> notify(Res.string.prescription_pdf_failed)
                                     }

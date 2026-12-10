@@ -90,7 +90,8 @@ internal fun PrescriptionSection(
                 is ApiResult.Ok -> { draft = null; voiding = null; onChanged(); notify(done) }
                 ApiResult.Conflict -> { draft = null; voiding = null; onChanged(); notify(Res.string.prescription_already_replaced) }
                 ApiResult.SessionExpired -> { draft = null; voiding = null; onSessionExpired() }
-                ApiResult.Rejected, ApiResult.Failed -> notify(Res.string.prescription_save_failed)
+                ApiResult.Rejected -> notify(Res.string.save_rejected)
+                ApiResult.Failed -> notify(Res.string.save_failed_offline)
             }
         }
     }
@@ -105,7 +106,7 @@ internal fun PrescriptionSection(
                     MenuAction(Res.string.prescription_download_pdf) {
                         scope.launch {
                             when (val result = api.pdf(token, clinicId, document, p.id)) {
-                                is ApiResult.Ok -> savePdf(result.value, confidentialFileName("receta"))
+                                is ApiResult.Ok -> savePdf(result.value, confidentialFileName("receta"), Res.string.pdf_doc_prescription)
                                 ApiResult.SessionExpired -> onSessionExpired()
                                 else -> notify(Res.string.prescription_pdf_failed)
                             }
@@ -220,7 +221,7 @@ private val PrescriptionError.message get() = when (this) {
     PrescriptionError.CONTROLLED_ONE_ITEM -> Res.string.prescription_error_one_item
     PrescriptionError.CONTROLLED_OVER_90_DAYS -> Res.string.prescription_error_90_days
     PrescriptionError.CONTROLLED_NO_DOCUMENT -> Res.string.prescription_error_no_document
-    PrescriptionError.ORIGINAL_REQUIRED -> Res.string.prescription_save_failed
+    PrescriptionError.ORIGINAL_REQUIRED -> Res.string.save_rejected
     PrescriptionError.QUANTITY_AMOUNT_INVALID -> Res.string.prescription_error_amount
     PrescriptionError.NOTE_TOO_LONG -> Res.string.prescription_error_note_too_long
 }
@@ -308,14 +309,19 @@ private fun PrescriptionDialog(
             }
             PrescriptionStep.REVIEW -> {
                 val p = d.toPrescription()
+                // R-12: the same note for a new one and a replacement; a replacement also repeats what happens to the original.
+                if (initial.replaces != null) {
+                    Text(stringResource(Res.string.prescription_replace_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(12.dp))
+                }
                 ReviewStep(
+                    stringResource(Res.string.review_note_prescription),
                     listOf(
                         Res.string.prescription_controlled to stringResource(Res.string.review_yes).takeIf { p.controlled },
                         Res.string.prescription_step_medicines to p.items.map { i -> prescriptionLine(i) }.joinToString("\n"),
                         Res.string.prescription_warning_signs to p.warningSigns,
                         Res.string.prescription_recommendations to p.recommendations,
                     ),
-                    correctionHint = initial.replaces?.let { stringResource(Res.string.prescription_replace_hint) },
                 )
             }
         }

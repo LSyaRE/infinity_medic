@@ -55,7 +55,7 @@ private val ExamOrderError.message get() = when (this) {
     ExamOrderError.ITEM_TOO_LONG -> Res.string.exam_error_item_long
     ExamOrderError.INDICATION_REQUIRED -> Res.string.exam_error_indication
     ExamOrderError.INDICATION_TOO_LONG -> Res.string.exam_error_indication_long
-    ExamOrderError.ORIGINAL_REQUIRED -> Res.string.exam_save_failed
+    ExamOrderError.ORIGINAL_REQUIRED -> Res.string.save_rejected
     ExamOrderError.RESULT_INVALID, ExamOrderError.RESULT_TOO_BIG -> Res.string.exam_result_invalid
 }
 
@@ -137,7 +137,7 @@ fun ExamOrdersScreen(
         when (val r = if (result) api.result(token, clinicId, document, id) else api.pdf(token, clinicId, document, id)) {
             is ApiResult.Ok ->
                 if (result) saveFile(r.value, confidentialFileName("resultado", extensionOf(r.value)))
-                else savePdf(r.value, confidentialFileName("examenes"))
+                else savePdf(r.value, confidentialFileName("examenes"), Res.string.pdf_doc_exam)
             ApiResult.SessionExpired -> onSessionExpired()
             else -> notify(Res.string.exam_file_failed)
         }
@@ -151,7 +151,8 @@ fun ExamOrdersScreen(
                 is ApiResult.Ok -> { draft = null; annulling = null; reload++; notify(done) }
                 ApiResult.Conflict -> { annulling = null; reload++; notify(Res.string.exam_already_annulled) }
                 ApiResult.SessionExpired -> { draft = null; annulling = null; onSessionExpired() }
-                ApiResult.Rejected, ApiResult.Failed -> notify(Res.string.exam_save_failed)
+                ApiResult.Rejected -> notify(Res.string.save_rejected)
+                ApiResult.Failed -> notify(Res.string.save_failed_offline)
             }
         }
     }
@@ -287,6 +288,7 @@ private fun ExamOrderDialog(
             if (reviewing) Column(Modifier.verticalScroll(rememberScrollState())) {
                 val order = d.toOrder()
                 ReviewStep(
+                    stringResource(Res.string.review_note_exam),
                     listOf(
                         Res.string.exam_kind to stringResource(d.kind.label),
                         Res.string.exam_consultation to consultation?.let { "${it.reason} · ${displayTime(it.attendedAt ?: it.createdAt)}" },

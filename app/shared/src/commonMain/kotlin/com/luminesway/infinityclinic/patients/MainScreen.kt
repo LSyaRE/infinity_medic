@@ -201,7 +201,7 @@ fun MainScreen(
     val savePdf = rememberPdfSaver { saved -> if (saved) scope.launch { notify(getString(Res.string.patient_pdf_saved)) } }
     fun downloadPdf(p: PatientSummary) = scope.launch {
         when (val result = api.historyPdf(session.token, clinic.id, p.document)) {
-            is ApiResult.Ok -> savePdf(result.value, confidentialFileName("historia"))
+            is ApiResult.Ok -> savePdf(result.value, confidentialFileName("historia"), Res.string.pdf_doc_history)
             ApiResult.SessionExpired -> sessionExpired()
             else -> notify(getString(Res.string.patient_pdf_failed))
         }
@@ -391,8 +391,8 @@ fun MainScreen(
                     notify(getString(if (isNew) Res.string.clinic_created else Res.string.clinic_saved, result.value.name))
                 }
                 ApiResult.SessionExpired -> sessionExpired()
-                ApiResult.Rejected -> notify(getString(Res.string.clinic_rejected))
-                else -> notify(getString(Res.string.clinic_save_failed))
+                ApiResult.Rejected -> notify(getString(Res.string.save_rejected))
+                else -> notify(getString(Res.string.save_failed_offline))
             }
         }
     }
@@ -589,7 +589,7 @@ fun MainScreen(
                         if (unsaved && wide) UnsavedHint(Modifier.padding(end = 16.dp))
                         when {
                             editingClinic && draft != null -> LoadingButton(
-                                stringResource(Res.string.clinic_save), loading = savingClinic, onClick = { clinicSaveRequests++ },
+                                stringResource(if (draft.id == 0L) Res.string.clinic_save else Res.string.action_save_changes), loading = savingClinic, onClick = { clinicSaveRequests++ },
                                 enabled = draft.id == 0L || clinicDirty,
                             )
                             destination == Destination.PROFILE && profile != null -> LoadingButton(
@@ -794,7 +794,8 @@ fun MainScreen(
                             ApiResult.SessionExpired -> { editingPatient = null; sessionExpired() }
                             // A16 (R-03): another patient has, or once had, the corrected document.
                             ApiResult.Conflict -> notify(getString(Res.string.new_patient_document_taken))
-                            else -> notify(getString(Res.string.new_patient_save_failed))
+                            ApiResult.Rejected -> notify(getString(Res.string.save_rejected))
+                            else -> notify(getString(Res.string.save_failed_offline))
                         }
                     }
                 },
@@ -831,7 +832,8 @@ fun MainScreen(
                             ApiResult.Conflict -> notify(getString(Res.string.new_patient_document_taken))
                             // ponytail: the typed form is lost here; keep it across re-login if expiries become common.
                             ApiResult.SessionExpired -> { newPatientName = null; sessionExpired() }
-                            ApiResult.Failed, ApiResult.Rejected -> notify(getString(Res.string.new_patient_save_failed))
+                            ApiResult.Rejected -> notify(getString(Res.string.save_rejected))
+                            ApiResult.Failed -> notify(getString(Res.string.save_failed_offline))
                         }
                     }
                 },

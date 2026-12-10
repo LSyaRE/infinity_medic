@@ -132,7 +132,8 @@ fun SignedInApp(
                             ApiResult.SessionExpired -> onSessionExpired()
                             else -> {
                                 snackbar.currentSnackbarData?.dismiss()
-                                snackbar.showSnackbar(getString(Res.string.clinic_save_failed), withDismissAction = true)
+                                val message = if (result == ApiResult.Rejected) Res.string.save_rejected else Res.string.save_failed_offline
+                                snackbar.showSnackbar(getString(message), withDismissAction = true)
                             }
                         }
                     }

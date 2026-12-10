@@ -173,7 +173,7 @@ private fun SyncPasswordDialog(sync: SyncController, onDismiss: () -> Unit) {
                 enabled = password.isNotEmpty() && (!askCode || canSubmitMfaCode(code)) && !busy,
             ) { Text(stringResource(Res.string.sync_password_connect)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(Res.string.sync_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(Res.string.action_cancel)) } },
     )
 }
 

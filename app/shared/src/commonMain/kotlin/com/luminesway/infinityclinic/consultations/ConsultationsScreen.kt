@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
@@ -30,6 +32,7 @@ import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
 import com.luminesway.infinityclinic.ui.DialogStep
 import com.luminesway.infinityclinic.ui.ReviewStep
+import com.luminesway.infinityclinic.ui.WithTooltip
 import com.luminesway.infinityclinic.ui.StepDialog
 import com.luminesway.infinityclinic.ui.StepFlow
 import com.luminesway.infinityclinic.resources.*
@@ -130,12 +133,13 @@ fun ConsultationsScreen(
     val savePdf = rememberPdfSaver { saved -> if (saved) scope.launch { notify(Res.string.rest_certificate_pdf_saved) } }
     fun downloadPdf(cert: RestCertificate) = scope.launch {
         when (val result = certificateApi.pdf(token, clinicId, document, cert.id)) {
-            is ApiResult.Ok -> savePdf(result.value, confidentialFileName("certificado"))
+            is ApiResult.Ok -> savePdf(result.value, confidentialFileName("certificado"), Res.string.pdf_doc_certificate)
             ApiResult.SessionExpired -> onSessionExpired()
             else -> notify(Res.string.rest_certificate_pdf_failed)
         }
     }
 
+    val gapsText = issuerGapsText(issuerGaps)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
         SectionHeader(stringResource(Res.string.option_history_title), onBack)
         Spacer(Modifier.height(16.dp))
@@ -163,10 +167,24 @@ fun ConsultationsScreen(
                         var consentRequests by remember { mutableStateOf(0) }
                         var documentsOpen by remember { mutableStateOf(false) }
                         val certs = certificates.filter { it.consultationId in ids }
+                        // R-42: a verb the profile can't use yet stays in place, disabled, and says why (R-21 roles never
+                        // see it: Recetar and Certificado only exist for the professions that prescribe).
                         val verbs = listOfNotNull(
-                            if (canPrescribe) CardVerb(Res.string.consultation_verb_prescribe, Res.drawable.ic_pharmacy, enabled = canIssue) { prescribeRequests++ } else null,
-                            if (canIssue && current.diagnoses.isNotEmpty() && limitFor(current) != null) {
-                                CardVerb(Res.string.consultation_verb_certificate, Res.drawable.ic_description) { certifying = current to null }
+                            if (canPrescribe) {
+                                CardVerb(
+                                    Res.string.consultation_verb_prescribe, Res.drawable.ic_pharmacy,
+                                    disabledReason = gapsText.takeIf { !canIssue }?.let { stringResource(Res.string.prescribe_needs_profile, it) },
+                                ) { prescribeRequests++ }
+                            } else null,
+                            if (limitFor(current) != null) {
+                                CardVerb(
+                                    Res.string.consultation_verb_certificate, Res.drawable.ic_description,
+                                    disabledReason = when {
+                                        !canIssue -> stringResource(Res.string.profile_incomplete_notice, gapsText)
+                                        current.diagnoses.isEmpty() -> stringResource(Res.string.certificate_needs_diagnosis)
+                                        else -> null
+                                    },
+                                ) { certifying = current to null }
                             } else null,
                             if (clinic.myStaffType.recordsConsents) CardVerb(Res.string.consultation_verb_consent, Res.drawable.ic_check) { consentRequests++ } else null,
                             onOrderExams?.let { CardVerb(Res.string.consultation_verb_exams, Res.drawable.ic_science) { it(current.id) } },
@@ -220,7 +238,8 @@ fun ConsultationsScreen(
                         // Someone corrected it first: show theirs; correcting again starts from the newest.
                         ApiResult.Conflict -> { draft = null; reload++; notify(Res.string.consultation_already_corrected) }
                         ApiResult.SessionExpired -> { draft = null; onSessionExpired() }
-                        ApiResult.Rejected, ApiResult.Failed -> notify(Res.string.consultation_save_failed)
+                        ApiResult.Rejected -> notify(Res.string.save_rejected)
+                        ApiResult.Failed -> notify(Res.string.save_failed_offline)
                     }
                 }
             },
@@ -248,7 +267,8 @@ fun ConsultationsScreen(
                         is ApiResult.Ok -> { certifying = null; reload++; notify(Res.string.rest_certificate_issued) }
                         ApiResult.Conflict -> { certifying = null; reload++; notify(Res.string.rest_certificate_already_annulled) }
                         ApiResult.SessionExpired -> { certifying = null; onSessionExpired() }
-                        ApiResult.Rejected, ApiResult.Failed -> notify(Res.string.rest_certificate_issue_failed)
+                        ApiResult.Rejected -> notify(Res.string.save_rejected)
+                        ApiResult.Failed -> notify(Res.string.save_failed_offline)
                     }
                 }
             },
@@ -256,8 +276,11 @@ fun ConsultationsScreen(
     }
 }
 
-/** A verb on a consultation card: what can be issued from it, with its icon. */
-private class CardVerb(val label: StringResource, val icon: DrawableResource, val enabled: Boolean = true, val onClick: () -> Unit)
+/**
+ * A verb on a consultation card: what can be issued from it, with its icon. With a [disabledReason] it is drawn
+ * disabled and the reason shows in a tooltip and is read by screen readers, so it never just greys out.
+ */
+private class CardVerb(val label: StringResource, val icon: DrawableResource, val disabledReason: String? = null, val onClick: () -> Unit)
 
 /** The current version of a consultation, with its [verbs], and, on demand, the ones it replaced. */
 @Composable
@@ -333,11 +356,21 @@ private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() 
                 // Pulled back by the buttons' own padding so the first label lines up with the text above.
                 FlowRow(Modifier.padding(top = 8.dp).offset(x = (-12).dp)) {
                     verbs.forEach { verb ->
-                        TextButton(onClick = verb.onClick, enabled = verb.enabled, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
-                            Icon(painterResource(verb.icon), null, Modifier.size(ButtonDefaults.IconSize))
-                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                            Text(stringResource(verb.label))
+                        val reason = verb.disabledReason
+                        val label = stringResource(verb.label)
+                        val button = @Composable {
+                            TextButton(
+                                onClick = verb.onClick,
+                                enabled = reason == null,
+                                contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
+                                modifier = if (reason == null) Modifier else Modifier.semantics { contentDescription = "$label. $reason" },
+                            ) {
+                                Icon(painterResource(verb.icon), null, Modifier.size(ButtonDefaults.IconSize))
+                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                Text(label)
+                            }
                         }
+                        if (reason == null) button() else WithTooltip(reason, button)
                     }
                 }
             }
@@ -440,7 +473,7 @@ private fun ConsultationDialog(
         flow = flow,
         steps = ConsultationStep.entries,
         invalid = errors.mapTo(HashSet()) { it.step },
-        saveLabel = stringResource(Res.string.consultation_save),
+        saveLabel = stringResource(if (initial.replaces == null) Res.string.consultation_save else Res.string.consultation_save_correction),
         saving = saving,
         onCancel = cancel,
         onSave = { onSave(d.toConsultation()) },
@@ -515,7 +548,9 @@ private fun ConsultationDialog(
                 val c = d.toConsultation()
                 val attended = c.attendedAt
                 val kinds = DiagnosisKind.entries.associateWith { stringResource(it.label) }
+                // R-12: a correction says what happens to the original; a new one, how it is corrected later.
                 ReviewStep(
+                    stringResource(if (initial.replaces == null) Res.string.review_note_consultation else Res.string.consultation_correct_hint),
                     listOf(
                         Res.string.consultation_reason to c.reason,
                         Res.string.consultation_attended_on to when {
@@ -531,7 +566,6 @@ private fun ConsultationDialog(
                         Res.string.consultation_step_diagnoses to c.diagnoses.joinToString("\n") { "${it.code} ${it.description} (${kinds[it.kind]})" },
                         Res.string.consultation_plan to c.plan,
                     ),
-                    correctionHint = initial.replaces?.let { stringResource(Res.string.consultation_correct_hint) },
                 )
             }
         }
@@ -590,10 +624,10 @@ internal fun Field(
     )
 }
 
-/** R-42 (F3): what the signed-in profile lacks to issue ([gaps], never empty here), with a way to fill it in. */
+/** R-42: what the profile lacks to issue, as «cédula válida, registro ACESS»; empty when nothing is missing. */
 @Composable
-private fun ProfileIncompleteNotice(gaps: Set<IssuerGap>, onOpenProfile: () -> Unit, modifier: Modifier = Modifier) {
-    val missing = IssuerGap.entries.filter { it in gaps }.map {
+private fun issuerGapsText(gaps: Set<IssuerGap>): String =
+    IssuerGap.entries.filter { it in gaps }.map {
         stringResource(
             when (it) {
                 IssuerGap.NAME -> Res.string.issuer_gap_name
@@ -602,7 +636,11 @@ private fun ProfileIncompleteNotice(gaps: Set<IssuerGap>, onOpenProfile: () -> U
                 IssuerGap.PROFESSION -> Res.string.issuer_gap_profession
             },
         )
-    }
+    }.joinToString(", ")
+
+/** R-42 (F3): what the signed-in profile lacks to issue ([gaps], never empty here), with a way to fill it in. */
+@Composable
+private fun ProfileIncompleteNotice(gaps: Set<IssuerGap>, onOpenProfile: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -611,7 +649,7 @@ private fun ProfileIncompleteNotice(gaps: Set<IssuerGap>, onOpenProfile: () -> U
     ) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                stringResource(Res.string.profile_incomplete_notice, missing.joinToString(", ")),
+                stringResource(Res.string.profile_incomplete_notice, issuerGapsText(gaps)),
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onOpenProfile) { Text(stringResource(Res.string.profile_incomplete_action)) }

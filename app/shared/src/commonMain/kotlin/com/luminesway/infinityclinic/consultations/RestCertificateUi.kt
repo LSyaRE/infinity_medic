@@ -116,8 +116,13 @@ internal fun RestCertificateDialog(
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(if (replacing == null) Res.string.rest_certificate_new else Res.string.rest_certificate_replace)) },
         text = {
-            if (reviewing) Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (reviewing) Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // R-12: what happens to the annulled one, then the note every certificate gets.
+                replacing?.let {
+                    Text(stringResource(Res.string.rest_certificate_replace_hint, it.id), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 ReviewStep(
+                    stringResource(Res.string.review_note_certificate),
                     listOf(
                         Res.string.rest_certificate_diagnosis to "${cert.diagnosis.code} · ${cert.diagnosis.description}",
                         Res.string.rest_certificate_days_label to
@@ -129,7 +134,6 @@ internal fun RestCertificateDialog(
                         Res.string.rest_certificate_job to cert.jobTitle,
                         Res.string.rest_certificate_symptomatic to stringResource(Res.string.review_yes).takeIf { cert.symptomatic == true },
                     ),
-                    correctionHint = replacing?.let { stringResource(Res.string.rest_certificate_replace_hint, it.id) },
                 )
             } else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 replacing?.let {
