@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.sync
 
+import androidx.compose.foundation.selection.selectableGroup
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.ui.draw.clip
 import com.luminesway.infinityclinic.ui.focusRing
 import androidx.compose.foundation.layout.*
@@ -155,7 +157,7 @@ internal fun SyncPasswordDialog(sync: SyncController, onDismiss: () -> Unit) {
     val cancel: () -> Unit = { if (!busy) { if (password.isNotEmpty() || code.isNotEmpty()) confirmDiscard = true else onDismiss() } }
     AlertDialog(
         onDismissRequest = cancel,
-        title = { Text(stringResource(Res.string.sync_password_title)) },
+        title = { DialogTitle(stringResource(Res.string.sync_password_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(Res.string.sync_password_body, sync.email))
@@ -198,7 +200,7 @@ private fun SyncConflictDialog(sync: SyncController, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { if (!sync.running) onClose() },
-        title = { Text(stringResource(Res.string.sync_conflict_title)) },
+        title = { DialogTitle(stringResource(Res.string.sync_conflict_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(Res.string.sync_conflict_body, stringResource(conflict.target.kind.label), conflict.title))
@@ -206,8 +208,10 @@ private fun SyncConflictDialog(sync: SyncController, onClose: () -> Unit) {
                     Column {
                         Text(stringResource(fieldLabel(field.field)), style = MaterialTheme.typography.titleSmall)
                         val local = keepLocal[field.field] != false
-                        Choice(stringResource(Res.string.sync_side_local), displayValue(field.field, field.local), local) { keepLocal[field.field] = true }
-                        Choice(stringResource(Res.string.sync_side_remote), displayValue(field.field, field.remote), !local) { keepLocal[field.field] = false }
+                        Column(Modifier.selectableGroup()) {
+                            Choice(stringResource(Res.string.sync_side_local), displayValue(field.field, field.local), local) { keepLocal[field.field] = true }
+                            Choice(stringResource(Res.string.sync_side_remote), displayValue(field.field, field.remote), !local) { keepLocal[field.field] = false }
+                        }
                     }
                 }
                 if (conflict.target.kind == SyncKind.PATIENT) {

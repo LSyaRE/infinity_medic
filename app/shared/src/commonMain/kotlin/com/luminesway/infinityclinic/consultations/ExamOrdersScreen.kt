@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -300,7 +301,7 @@ private fun ExamOrderDialog(
         modifier = Modifier.onSubmitShortcut { if (!reviewing) review() else if (!saving) save() },
         onDismissRequest = cancel,
         properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text(stringResource(Res.string.exam_new)) },
+        title = { DialogTitle(stringResource(Res.string.exam_new)) },
         text = { Column {
             if (reviewing) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 val order = d.toOrder()

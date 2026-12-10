@@ -24,7 +24,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -177,8 +178,9 @@ fun SharedTransitionScope.SearchPalette(
                     .matchParentSize()
                     .animateEnterExit(enter = fadeIn(motion), exit = fadeOut(motion))
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f))
-                    // Click on the backdrop closes; no ripple on a scrim.
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+                    // A tap on the backdrop closes. A pointer handler, not a clickable: screen readers skip the scrim
+                    // (Esc, back and the panel's own close button dismiss) instead of finding an unnamed button.
+                    .pointerInput(onDismiss) { detectTapGestures { onDismiss() } },
             )
             val top = if (WindowSize.of(maxWidth) != WindowSize.COMPACT) 96.dp else 16.dp
             Box(Modifier.padding(top = top, start = 16.dp, end = 16.dp)) {
@@ -243,8 +245,9 @@ private fun PalettePanel(
             .widthIn(max = 640.dp)
             .fillMaxWidth()
             .shadow(24.dp, MaterialTheme.shapes.large, ambientColor = Color.Black, spotColor = Color.Black)
-            // Swallow clicks so they don't reach the backdrop.
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            // Swallow taps so they don't reach the backdrop. No clickable: it would merge the panel's texts (the
+            // live status line, «no results») into one node and hide them from screen readers.
+            .pointerInput(Unit) { detectTapGestures {} }
             .onPreviewKeyEvent { event ->
                 (event.type == KeyEventType.KeyDown && event.key == Key.Escape).also { if (it) onDismiss() }
             }
@@ -336,7 +339,7 @@ private fun PalettePanel(
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
-                    .semantics { contentDescription = status; liveRegion = LiveRegionMode.Polite },
+                    .clearAndSetSemantics { contentDescription = status; liveRegion = LiveRegionMode.Polite },
             )
         }
     }

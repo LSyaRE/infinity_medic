@@ -1,5 +1,7 @@
 package com.luminesway.infinityclinic.settings
 
+import androidx.compose.foundation.selection.selectableGroup
+import com.luminesway.infinityclinic.ui.DialogTitle
 import com.luminesway.infinityclinic.ui.focusRing
 import com.luminesway.infinityclinic.ui.clickableRow
 import androidx.compose.ui.semantics.semantics
@@ -182,11 +184,11 @@ private fun RestoreDialog(names: List<String>, onConfirm: (String) -> Unit, onDi
     var selected by remember { mutableStateOf(names.first()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.backup_restore_title)) },
+        title = { DialogTitle(stringResource(Res.string.backup_restore_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(Res.string.backup_restore_body))
-                for (name in names) {
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) { for (name in names) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).focusRing(MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small)
                             .selectable(name == selected, onClick = { selected = name }, role = Role.RadioButton),
@@ -196,7 +198,7 @@ private fun RestoreDialog(names: List<String>, onConfirm: (String) -> Unit, onDi
                         Spacer(Modifier.width(8.dp))
                         Text(name.removeSuffix(".db.enc"), style = MaterialTheme.typography.bodyMedium)
                     }
-                }
+                } }
             }
         },
         confirmButton = { Button(onClick = { onConfirm(selected) }) { Text(stringResource(Res.string.backup_restore_confirm)) } },
@@ -219,7 +221,7 @@ private fun RecoveryPhraseDialog(phrase: String, changing: Boolean, onConfirmed:
     AlertDialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-        title = { Text(stringResource(Res.string.backup_recovery_title)) },
+        title = { DialogTitle(stringResource(Res.string.backup_recovery_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(phrase, style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace))
@@ -255,7 +257,7 @@ private fun ForeignRestoreDialog(fileName: String, onImport: suspend (String) ->
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = { if (!working) onDismiss() },
-        title = { Text(stringResource(Res.string.backup_import_title)) },
+        title = { DialogTitle(stringResource(Res.string.backup_import_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(Res.string.backup_import_body, fileName))

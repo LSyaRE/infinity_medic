@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.agenda
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -170,7 +171,7 @@ private fun CancelDialog(a: Appointment, moving: Boolean, error: String?, onConf
     val close: () -> Unit = { if (!moving) { if (reason.isNotBlank()) confirmDiscard = true else onDismiss() } }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(stringResource(Res.string.appointment_cancel_title, a.patientLabel ?: a.document, a.start.hhmm())) },
+        title = { DialogTitle(stringResource(Res.string.appointment_cancel_title, a.patientLabel ?: a.document, a.start.hhmm())) },
         text = {
             Column {
                 OutlinedTextField(
@@ -207,7 +208,7 @@ private fun CancelDialog(a: Appointment, moving: Boolean, error: String?, onConf
 private fun HistoryDialog(a: Appointment, events: List<AppointmentEvent>, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.appointment_history_title, a.patientLabel ?: a.document)) },
+        title = { DialogTitle(stringResource(Res.string.appointment_history_title, a.patientLabel ?: a.document)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 events.forEach { e ->

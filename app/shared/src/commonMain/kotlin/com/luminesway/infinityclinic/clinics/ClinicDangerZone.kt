@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.clinics
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -127,7 +128,7 @@ private fun TerminateClinicDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!sending) onDismiss() },
-        title = { Text(stringResource(Res.string.clinic_terminate_title, clinic.name)) },
+        title = { DialogTitle(stringResource(Res.string.clinic_terminate_title, clinic.name)) },
         text = {
             Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(Res.string.clinic_terminate_body))

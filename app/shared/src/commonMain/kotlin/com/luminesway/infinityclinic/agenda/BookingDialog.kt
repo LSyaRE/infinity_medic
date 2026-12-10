@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.agenda
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -109,7 +110,7 @@ fun BookingDialog(
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
         onDismissRequest = cancel,
-        title = { Text(stringResource(if (rescheduling == null) Res.string.booking_title else Res.string.booking_reschedule_title)) },
+        title = { DialogTitle(stringResource(if (rescheduling == null) Res.string.booking_title else Res.string.booking_reschedule_title)) },
         text = { Column {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // 1. Patient

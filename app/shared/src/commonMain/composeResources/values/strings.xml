@@ -1064,7 +1064,15 @@
     <string name="sync_status_synced">Sincronizado</string>
     <string name="sync_status_last">Última vez: %1$s</string>
     <string name="sync_status_conflicts_hint">Hay datos distintos en esta computadora y en el servidor. Ábrelos para elegir cuáles se quedan.</string>
-    <string name="sync_status_pending_hint">Se sincronizarán cuando su administrador las sincronice desde esta computadora: %1$s</string>
+    <plurals name="sync_status_pending_hint">
+        <item quantity="one">%1$d clínica se sincronizará cuando su administrador la sincronice desde esta computadora.</item>
+        <item quantity="other">%1$d clínicas se sincronizarán cuando su administrador las sincronice desde esta computadora.</item>
+    </plurals>
+    <plurals name="step_errors_count">
+        <item quantity="one">%1$d paso con errores</item>
+        <item quantity="other">%1$d pasos con errores</item>
+    </plurals>
+    <string name="step_progress">Paso %1$d de %2$d</string>
     <plurals name="sync_status_conflicts">
         <item quantity="one">%1$d conflicto</item>
         <item quantity="other">%1$d conflictos</item>

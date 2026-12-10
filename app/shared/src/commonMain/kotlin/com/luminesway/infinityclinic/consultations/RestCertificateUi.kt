@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import com.luminesway.infinityclinic.newUid
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -130,7 +131,7 @@ internal fun RestCertificateDialog(
         modifier = Modifier.onSubmitShortcut { if (!reviewing) review() else if (!saving) issue() },
         onDismissRequest = cancel,
         properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text(stringResource(if (replacing == null) Res.string.rest_certificate_new else Res.string.rest_certificate_replace)) },
+        title = { DialogTitle(stringResource(if (replacing == null) Res.string.rest_certificate_new else Res.string.rest_certificate_replace)) },
         text = { Column {
             if (reviewing) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // R-12: what happens to the annulled one, then the note every certificate gets.

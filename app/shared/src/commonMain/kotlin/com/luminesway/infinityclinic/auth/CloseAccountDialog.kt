@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.auth
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,7 +46,7 @@ fun CloseAccountDialog(session: AuthResponse, onDismiss: () -> Unit, onClosed: (
     }
     AlertDialog(
         onDismissRequest = { if (!closing) onDismiss() },
-        title = { Text(stringResource(Res.string.account_delete_title)) },
+        title = { DialogTitle(stringResource(Res.string.account_delete_title)) },
         text = {
             Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(Res.string.account_delete_body, session.email))

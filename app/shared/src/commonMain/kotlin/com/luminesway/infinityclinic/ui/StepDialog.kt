@@ -1,6 +1,5 @@
 package com.luminesway.infinityclinic.ui
 
-import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
@@ -26,6 +25,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** One step of a [StepDialog]: its name in the step list and the one-line hint under it. */
@@ -156,11 +156,12 @@ fun <S : DialogStep> StepDialog(
             val short = maxHeight / LocalDensity.current.fontScale < ShortDialogHeight
             Column {
                 val intro = @Composable {
-                    Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                    DialogTitle(title)
                     Spacer(Modifier.height(12.dp))
-                    Stepper(steps, index, if (saving) -1 else reachable, flow, invalid)
-                    Spacer(Modifier.height(12.dp))
-                    Text(stringResource(Res.string.wizard_step, index + 1, steps.size, stringResource(step.title)), style = MaterialTheme.typography.titleMedium)
+                    Stepper(
+                        steps, index, if (saving) -1 else reachable, flow, invalid,
+                        caption = stringResource(Res.string.wizard_step, index + 1, steps.size, stringResource(step.title)),
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         stringResource(step.hint).let { if (step.optional) stringResource(Res.string.step_optional, it) else it },
@@ -205,20 +206,41 @@ fun <S : DialogStep> StepDialog(
  * The step list as a compact stepper: one numbered circle per step joined by
  * short lines (a progress bar instead where a 48dp target per step doesn't fit, or below 300dp); the current one filled, a ✓ on left valid steps, ⚠ in the error color on ones with errors shown. Each
  * circle is a 48dp target, names its step to screen readers and in a tooltip, and jumps to it while [reachable].
+ * [caption] («Paso n de m · …») goes under it; with the progress bar, which can't mark steps, it also says how many
+ * steps have errors, with a warning icon in the error color.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <S : DialogStep> Stepper(steps: List<S>, index: Int, reachable: Int, flow: StepFlow<S>, invalid: Set<S>) {
+private fun <S : DialogStep> Stepper(steps: List<S>, index: Int, reachable: Int, flow: StepFlow<S>, invalid: Set<S>, caption: String) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     // P12: where a 48dp target per step doesn't fit (a narrow phone), a progress bar instead; «Paso n de m · …»
     // under it already says where you are, and Volver / Siguiente move.
     if (maxWidth < CompactStepperWidth || maxWidth < 48.dp * steps.size + 8.dp * (steps.size - 1)) {
-        LinearProgressIndicator(
-            progress = { (index + 1f) / steps.size },
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        )
+        val progress = stringResource(Res.string.step_progress, index + 1, steps.size)
+        val errors = steps.withIndex().count { (i, s) -> i != index && flow.showsErrors(s) && s in invalid }
+        Column {
+            LinearProgressIndicator(
+                progress = { (index + 1f) / steps.size },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { contentDescription = progress },
+            )
+            Spacer(Modifier.height(12.dp))
+            FlowRow(verticalArrangement = Arrangement.Center) {
+                Text(caption, style = MaterialTheme.typography.titleMedium)
+                if (errors > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(" · ", style = MaterialTheme.typography.titleMedium)
+                    Icon(painterResource(Res.drawable.ic_warning), null, Modifier.size(16.dp), tint = colors.error)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        pluralStringResource(Res.plurals.step_errors_count, errors, errors),
+                        style = MaterialTheme.typography.titleMedium, color = colors.error,
+                    )
+                }
+            }
+        }
         return@BoxWithConstraints
     }
+    Column {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         steps.forEachIndexed { i, s ->
             if (i > 0) Box(Modifier.weight(1f).height(1.dp).background(colors.outlineVariant))
@@ -272,6 +294,9 @@ private fun <S : DialogStep> Stepper(steps: List<S>, index: Int, reachable: Int,
                 }
             }
         }
+    }
+    Spacer(Modifier.height(12.dp))
+    Text(caption, style = MaterialTheme.typography.titleMedium)
     }
     }
 }

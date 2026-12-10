@@ -107,7 +107,7 @@ fun ShortcutsDialog(onDismiss: () -> Unit) {
     )
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.shortcuts_title)) },
+        title = { DialogTitle(stringResource(Res.string.shortcuts_title)) },
         text = {
             Column(Modifier.widthIn(min = 320.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 rows.forEach { (keys, label) ->

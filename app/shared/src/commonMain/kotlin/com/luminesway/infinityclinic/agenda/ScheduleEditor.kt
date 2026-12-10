@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.agenda
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -171,7 +172,7 @@ internal fun ScheduleDialog(
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(stringResource(Res.string.agenda_schedules)) },
+        title = { DialogTitle(stringResource(Res.string.agenda_schedules)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val current = editing

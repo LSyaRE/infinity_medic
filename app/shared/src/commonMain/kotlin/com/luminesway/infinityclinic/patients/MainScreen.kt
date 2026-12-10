@@ -516,12 +516,19 @@ fun MainScreen(
     // Also when the clinic editor opens or closes: the button that opened it is gone and would take focus with it.
     // P10: the shell takes focus only when parked there on purpose; once focus leaves it, Tab never lands on it again
     // (an invisible stop). Its key handler still sees every key, as an ancestor of whatever has focus.
+    // If focus drops out of the shell entirely (the focused button was disposed, focus was cleared), nothing would
+    // see the keys any more: it parks again, which adds no Tab stop since it is only focusable while parked.
     var parked by remember { mutableStateOf(false) }
-    LaunchedEffect(searchOpen, newPatientName, editingPatient, clinicDraft) {
+    var focusLost by remember { mutableIntStateOf(0) }
+    LaunchedEffect(searchOpen, newPatientName, editingPatient, clinicDraft, focusLost) {
         if (!searchOpen && newPatientName == null && editingPatient == null) { parked = true; rootFocus.requestFocus() }
     }
     val shortcuts = Modifier.focusRequester(rootFocus)
-        .onFocusChanged { shellFocused = it.isFocused; if (!it.isFocused) parked = false }
+        .onFocusChanged {
+            shellFocused = it.isFocused
+            if (!it.isFocused) parked = false
+            if (!it.hasFocus) focusLost++
+        }
         .focusProperties { canFocus = parked }
         .focusTarget()
         .onPreviewKeyEvent { event ->

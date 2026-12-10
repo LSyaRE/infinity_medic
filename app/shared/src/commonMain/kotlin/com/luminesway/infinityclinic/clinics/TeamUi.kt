@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.clinics
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -394,7 +395,7 @@ private fun EditMemberDialog(
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
         onDismissRequest = cancel,
-        title = { Text(stringResource(Res.string.team_edit_title, member.name ?: member.email)) },
+        title = { DialogTitle(stringResource(Res.string.team_edit_title, member.name ?: member.email)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (clinic.isAdmin) {

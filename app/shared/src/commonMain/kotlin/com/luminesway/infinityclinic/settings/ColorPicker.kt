@@ -10,6 +10,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -44,7 +46,8 @@ private val Presets = listOf(
  * Any color: a saturation/brightness square, a hue bar, a hex field (the keyboard path) and quick presets.
  * Reports every change; the caller decides what to do with it.
  *
- * Screen readers hear the square's saturation and brightness, can set the hue bar like a slider, and pick presets as
+ * Screen readers hear the square's saturation and brightness and can set the hue bar and the saturation like sliders;
+ * the keyboard moves both with the arrow keys (1 step, 10 with Shift). Presets are picked as
  * radio buttons named by color («Azul»), never by hex. The hue bar and presets are 48dp targets.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,6 +71,24 @@ fun ColorPicker(color: Color, onColorChange: (Color) -> Unit, modifier: Modifier
                 .semantics {
                     contentDescription = svLabel
                     stateDescription = svState
+                    // Set like a slider: saturation, the square's horizontal axis (brightness by arrow keys).
+                    progressBarRangeInfo = ProgressBarRangeInfo(hsv.s * 100f, 0f..100f)
+                    setProgress { update(hsv.copy(s = (it / 100f).coerceIn(0f, 1f))); true }
+                }
+                // ←/→ saturation, ↑/↓ brightness: 1%, 10% with Shift.
+                .focusRing(MaterialTheme.shapes.medium)
+                .focusable()
+                .onKeyEvent { e ->
+                    val step = if (e.isShiftPressed) 0.1f else 0.01f
+                    val next = when (e.key) {
+                        Key.DirectionLeft -> hsv.copy(s = hsv.s - step)
+                        Key.DirectionRight -> hsv.copy(s = hsv.s + step)
+                        Key.DirectionUp -> hsv.copy(v = hsv.v + step)
+                        Key.DirectionDown -> hsv.copy(v = hsv.v - step)
+                        else -> return@onKeyEvent false
+                    }
+                    if (e.type == KeyEventType.KeyDown) update(next.copy(s = next.s.coerceIn(0f, 1f), v = next.v.coerceIn(0f, 1f)))
+                    true
                 }
                 .pointerInput(Unit) {
                     fun at(p: Offset) = update(
@@ -98,6 +119,19 @@ fun ColorPicker(color: Color, onColorChange: (Color) -> Unit, modifier: Modifier
                     progressBarRangeInfo = ProgressBarRangeInfo(hsv.h, 0f..360f)
                     setProgress { update(hsv.copy(h = it.coerceIn(0f, 359.9f))); true }
                 }
+                // ←/→ (or ↓/↑): 1°, 10° with Shift.
+                .focusRing(MaterialTheme.shapes.small)
+                .focusable()
+                .onKeyEvent { e ->
+                    val step = if (e.isShiftPressed) 10f else 1f
+                    val delta = when (e.key) {
+                        Key.DirectionLeft, Key.DirectionDown -> -step
+                        Key.DirectionRight, Key.DirectionUp -> step
+                        else -> return@onKeyEvent false
+                    }
+                    if (e.type == KeyEventType.KeyDown) update(hsv.copy(h = (hsv.h + delta).coerceIn(0f, 359.9f)))
+                    true
+                }
                 .pointerInput(Unit) {
                     fun at(p: Offset) = update(hsv.copy(h = ((p.x / size.width).coerceIn(0f, 1f) * 359.9f)))
                     awaitEachGesture {
@@ -110,6 +144,8 @@ fun ColorPicker(color: Color, onColorChange: (Color) -> Unit, modifier: Modifier
                     drawContent()
                     val c = Offset(hsv.h / 360f * size.width, size.height / 2)
                     drawCircle(Color.White, radius = 12.dp.toPx(), center = c, style = Stroke(3.dp.toPx()))
+                    // A dark outer ring, as on the square's thumb, so it shows on the bar's light yellows and cyans.
+                    drawCircle(Color.Black.copy(alpha = 0.4f), radius = 13.5f.dp.toPx(), center = c, style = Stroke(1.dp.toPx()))
                 },
             contentAlignment = Alignment.Center,
         ) {

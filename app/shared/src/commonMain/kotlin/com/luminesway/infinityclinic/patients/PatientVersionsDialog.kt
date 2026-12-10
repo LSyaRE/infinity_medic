@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.patients
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -74,7 +75,7 @@ fun PatientVersionsDialog(
     val changes = remember(versions, current, nameShown) { versionChanges(versions, current, hideName = current.catastrophic && !nameShown) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.patient_versions)) },
+        title = { DialogTitle(stringResource(Res.string.patient_versions)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (changes.isEmpty()) Text(stringResource(Res.string.patient_versions_empty))

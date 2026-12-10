@@ -156,8 +156,9 @@ internal fun customColorScheme(seed: Color, dark: Boolean): ColorScheme {
     fun neutral(l: Float) = Color.hsl(h, minOf(s * 0.12f, 0.12f), l)
     fun variant(l: Float) = Color.hsl(h, minOf(s * 0.2f, 0.18f), l)
     return if (!dark) {
-        // P12: primary is also text (links, text buttons) on the canvas, which is darker than white: readable on both.
-        val primary = seed.adjustUntilReadable(on = listOf(Color.White, neutral(0.97f)), darker = true)
+        // P12: primary is also text (links, text buttons) on the canvas and on dialogs and menus (surfaceContainerHigh,
+        // the darkest of them): readable on white, the canvas and that container.
+        val primary = seed.adjustUntilReadable(on = listOf(Color.White, neutral(0.97f), neutral(0.915f)), darker = true)
         LightColors.copy(
             primary = primary, onPrimary = Color.White,
             primaryContainer = tone(0.90f, 0.6f), onPrimaryContainer = tone(0.10f),
@@ -175,7 +176,9 @@ internal fun customColorScheme(seed: Color, dark: Boolean): ColorScheme {
         )
     } else {
         val onPrimary = tone(0.15f)
-        val primary = Color.hsl(h, minOf(s, 0.75f), 0.72f).adjustUntilReadable(on = listOf(onPrimary, neutral(0.07f)), darker = false)
+        // Text in primary sits on the canvas and on dialogs (surfaceContainerHigh, the lightest of them).
+        val primary = Color.hsl(h, minOf(s, 0.75f), 0.72f)
+            .adjustUntilReadable(on = listOf(onPrimary, neutral(0.07f), neutral(0.16f)), darker = false)
         DarkColors.copy(
             primary = primary, onPrimary = onPrimary,
             primaryContainer = tone(0.25f, 0.8f), onPrimaryContainer = tone(0.88f),

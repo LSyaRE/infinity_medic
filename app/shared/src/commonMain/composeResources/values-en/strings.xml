@@ -1063,7 +1063,15 @@
     <string name="sync_status_synced">Synced</string>
     <string name="sync_status_last">Last time: %1$s</string>
     <string name="sync_status_conflicts_hint">The data differs on this computer and on the server. Open them to choose what stays.</string>
-    <string name="sync_status_pending_hint">They will sync once their administrator syncs them from this computer: %1$s</string>
+    <plurals name="sync_status_pending_hint">
+        <item quantity="one">%1$d clinic will sync once its administrator syncs it from this computer.</item>
+        <item quantity="other">%1$d clinics will sync once their administrator syncs them from this computer.</item>
+    </plurals>
+    <plurals name="step_errors_count">
+        <item quantity="one">%1$d step with errors</item>
+        <item quantity="other">%1$d steps with errors</item>
+    </plurals>
+    <string name="step_progress">Step %1$d of %2$d</string>
     <plurals name="sync_status_conflicts">
         <item quantity="one">%1$d conflict</item>
         <item quantity="other">%1$d conflicts</item>

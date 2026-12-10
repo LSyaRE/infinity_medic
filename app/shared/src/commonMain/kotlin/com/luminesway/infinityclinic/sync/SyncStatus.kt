@@ -80,6 +80,7 @@ internal fun headerStatus(
  * [wide], the word then in its tooltip and for screen readers), never color alone. Screen readers hear the word and
  * its explanation (the tooltip's text), and are told politely only when it moves into a problem state (offline,
  * conflicts, failed, outdated, server down), not on every «Sincronizando»/«Sincronizado» or each retry while offline.
+ * Pending clinics are only counted here, in words and tooltip; which ones is in Configuración › Servidor.
  *
  * «Conectar sincronización» asks for the sync password right there, «N conflictos» opens the conflicts, everything
  * else [onOpenServerSettings] (Configuración › Servidor, where sync lives). Draws nothing while all is well on a
@@ -96,7 +97,7 @@ internal fun SyncStatusPill(wide: Boolean, onOpenServerSettings: () -> Unit, mod
     var askPassword by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val conflicts = sync?.state?.conflicts?.size ?: 0
-    val pending = sync?.state?.pending.orEmpty()
+    val pending = sync?.state?.pending?.size ?: 0
     val label = when (status) {
         HeaderStatus.OUTDATED -> stringResource(Res.string.client_outdated_badge)
         HeaderStatus.SERVER_DOWN -> stringResource(if (getPlatform().hasLocalServer) Res.string.server_local_down_badge else Res.string.server_offline_badge)
@@ -105,7 +106,7 @@ internal fun SyncStatusPill(wide: Boolean, onOpenServerSettings: () -> Unit, mod
         HeaderStatus.OFFLINE -> stringResource(Res.string.server_offline_badge)
         HeaderStatus.CONFLICTS -> pluralStringResource(Res.plurals.sync_status_conflicts, conflicts, conflicts)
         HeaderStatus.FAILED -> stringResource(Res.string.sync_status_failed)
-        HeaderStatus.PENDING -> pluralStringResource(Res.plurals.sync_status_pending, pending.size, pending.size)
+        HeaderStatus.PENDING -> pluralStringResource(Res.plurals.sync_status_pending, pending, pending)
         HeaderStatus.SYNCED -> stringResource(Res.string.sync_status_synced)
     }
     val tooltip = when (status) {
@@ -116,7 +117,8 @@ internal fun SyncStatusPill(wide: Boolean, onOpenServerSettings: () -> Unit, mod
         HeaderStatus.OFFLINE -> stringResource(Res.string.sync_offline_hint)
         HeaderStatus.CONFLICTS -> stringResource(Res.string.sync_status_conflicts_hint)
         HeaderStatus.FAILED -> sync?.error?.let { stringResource(it.message) } ?: label
-        HeaderStatus.PENDING -> stringResource(Res.string.sync_status_pending_hint, pending.joinToString(", "))
+        // Count only: the clinic names stay in Configuración › Servidor, not in a header anyone nearby can read.
+        HeaderStatus.PENDING -> pluralStringResource(Res.plurals.sync_status_pending_hint, pending, pending)
         HeaderStatus.SYNCED -> sync?.state?.lastSync?.let { stringResource(Res.string.sync_status_last, displayTime(it).takeLast(5)) }
             ?: stringResource(Res.string.sync_never)
     }

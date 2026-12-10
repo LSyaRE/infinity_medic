@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.auth
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -350,7 +351,7 @@ private fun ChangePasswordDialog(session: AuthResponse, onDismiss: () -> Unit, o
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
         onDismissRequest = { if (!sending) onDismiss() },
-        title = { Text(stringResource(Res.string.password_change)) },
+        title = { DialogTitle(stringResource(Res.string.password_change)) },
         text = {
             Column(Modifier.widthIn(max = 420.dp)) {
                 field(

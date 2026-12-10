@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.auth
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -213,7 +214,7 @@ internal fun MfaSection(token: String, notify: (String) -> Unit, onSessionExpire
     when (dialog) {
         MfaDialog.ENROLL -> AlertDialog(
             onDismissRequest = {},
-            title = { Text(stringResource(Res.string.mfa_title)) },
+            title = { DialogTitle(stringResource(Res.string.mfa_title)) },
             text = { MfaSetupFlow(token, onDone = { close(); scope.launch { notify(getString(Res.string.mfa_enabled)) } }, onSessionExpired = onSessionExpired) },
             confirmButton = {},
             dismissButton = { TextButton(onClick = close) { Text(stringResource(Res.string.action_cancel)) } },
@@ -222,7 +223,7 @@ internal fun MfaSection(token: String, notify: (String) -> Unit, onSessionExpire
             val shown = codes
             if (shown != null) AlertDialog(
                 onDismissRequest = {},
-                title = { Text(stringResource(Res.string.mfa_renew)) },
+                title = { DialogTitle(stringResource(Res.string.mfa_renew)) },
                 text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { RecoveryCodesStep(shown, close) } },
                 confirmButton = {},
             ) else MfaConfirmDialog(Res.string.mfa_renew, Res.string.mfa_renew_body, destructive = false, onDismiss = close, onSessionExpired = onSessionExpired) { p, c ->
@@ -270,7 +271,7 @@ private fun MfaConfirmDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(title)) },
+        title = { DialogTitle(stringResource(title)) },
         text = {
             Column(Modifier.widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(body))

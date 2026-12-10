@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.ui.DialogTitle
 import com.luminesway.infinityclinic.newUid
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -152,7 +153,7 @@ internal fun ConsentSection(
     if (revoking != null && missingRepresentative) {
         AlertDialog(
             onDismissRequest = { revoking = null },
-            title = { Text(stringResource(Res.string.consent_revoke_title)) },
+            title = { DialogTitle(stringResource(Res.string.consent_revoke_title)) },
             text = { Text(stringResource(Res.string.consent_revoke_needs_representative)) },
             confirmButton = {
                 onAddRepresentative?.let { go ->
