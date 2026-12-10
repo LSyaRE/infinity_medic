@@ -775,4 +775,9 @@
     <string name="personal_branch">Sucursal</string>
     <string name="personal_contact_erased">Borrado a petición del paciente</string>
     <string name="personal_group_empty">Sin datos registrados.</string>
+    <string name="baseline_empty_title">Sin antecedentes registrados</string>
+    <string name="baseline_empty_body">Registra grupo sanguíneo, alergias, enfermedades crónicas y medicación antes de atender.</string>
+    <string name="baseline_record">Registrar antecedentes</string>
+    <string name="baseline_allergies">Alergias</string>
+    <string name="baseline_no_allergies">Sin alergias registradas (no significa que no tenga).</string>
 </resources>

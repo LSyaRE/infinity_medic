@@ -71,7 +71,7 @@ private val ContentMaxWidth = 960.dp
 private val WideLayout = 600.dp
 private val RailLayout = 1200.dp
 // Sections with a screen of their own; the rest are still «coming soon» (APPOINTMENTS waits for F8).
-private val OpenableSections = setOf(PatientSection.HISTORY, PatientSection.PERSONAL)
+private val OpenableSections = setOf(PatientSection.HISTORY, PatientSection.PERSONAL, PatientSection.ALLERGIES)
 private val ClinicKeys =listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
@@ -253,7 +253,9 @@ fun MainScreen(
     // The patient open in the edit form, if any. R-08: the form shows the name, so a hidden one is revealed (and
     // logged, R-22) first.
     var editingPatient by remember { mutableStateOf<PatientSummary?>(null) }
-    fun editPatient(p: PatientSummary) = scope.launch {
+    var editingStep by remember { mutableStateOf(NewPatientStep.IDENTITY) }
+    fun editPatient(p: PatientSummary, step: NewPatientStep = NewPatientStep.IDENTITY) = scope.launch {
+        editingStep = step
         if (!p.catastrophic || nameShownFor == p.document) { editingPatient = p; return@launch }
         when (api.revealName(session.token, p.clinicId, p.document)) {
             is ApiResult.Ok -> { nameShownFor = p.document; editingPatient = p }
@@ -538,6 +540,12 @@ fun MainScreen(
                         patient, nameShown = nameShownFor == patient.document, onBack = { openSection = null },
                         onEdit = if (recordLoaded && patient.clinicId == clinic.id) ({ editPatient(patient) }) else null,
                     )
+                } else if (openSection == PatientSection.ALLERGIES && clinic.myStaffType.seesClinical) {
+                    PatientBaselineScreen(
+                        patient, onBack = { openSection = null }, onShowHistory = { showVersions(patient) },
+                        onEdit = if (recordLoaded && patient.clinicId == clinic.id) ({ editPatient(patient, NewPatientStep.HEALTH) }) else null,
+                    )
+                    versionsShown?.let { PatientVersionsDialog(it, patient, nameShownFor == patient.document, onDismiss = { versionsShown = null }) }
                 } else {
                     PatientOverview(
                         patient,
@@ -623,6 +631,7 @@ fun MainScreen(
         editingPatient?.let { target ->
             NewPatientDialog(
                 editing = target,
+                initialStep = editingStep,
                 showClinical = clinic.myStaffType.seesClinical,
                 initialName = "",
                 existingDocuments = emptySet(),

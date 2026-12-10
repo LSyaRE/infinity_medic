@@ -774,4 +774,9 @@
     <string name="personal_branch">Branch</string>
     <string name="personal_contact_erased">Erased at the patient's request</string>
     <string name="personal_group_empty">Nothing recorded.</string>
+    <string name="baseline_empty_title">No history recorded</string>
+    <string name="baseline_empty_body">Record blood type, allergies, chronic conditions and medication before seeing the patient.</string>
+    <string name="baseline_record">Record history</string>
+    <string name="baseline_allergies">Allergies</string>
+    <string name="baseline_no_allergies">No allergies recorded (that doesn't mean there are none).</string>
 </resources>
