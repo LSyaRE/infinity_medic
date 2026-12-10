@@ -33,6 +33,10 @@ import com.luminesway.infinityclinic.consultations.ConsentStatus
 import com.luminesway.infinityclinic.consultations.Consultation
 import com.luminesway.infinityclinic.consultations.Diagnosis
 import com.luminesway.infinityclinic.consultations.DiagnosisKind
+import com.luminesway.infinityclinic.consultations.ExamOrder
+import com.luminesway.infinityclinic.consultations.ExamOrderStatus
+import com.luminesway.infinityclinic.consultations.ExamResult
+import com.luminesway.infinityclinic.clinics.ExportedExamResult
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
@@ -113,7 +117,7 @@ class ExportTest {
         assertTrue(Regex("""infinity-clinic-export-\d{4}-\d{2}-\d{2}\.zip""").containsMatchIn(disposition), disposition)
         val files = unzip(response.body<ByteArray>())
         assertEquals(
-            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "documentos-pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "bitacora.json", "bitacora-cadena.json", "bitacora-anclas.json"),
+            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "documentos-pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "examenes.json", "examenes-resultados.json", "bitacora.json", "bitacora-cadena.json", "bitacora-anclas.json"),
             files.keys,
         )
         val json = Json { ignoreUnknownKeys = true }
@@ -332,5 +336,51 @@ class ExportTest {
         val anchors = Json.decodeFromString<List<Checkpoint>>(files.getValue("bitacora-anclas.json"))
         assertTrue(anchors.isNotEmpty() && anchors.all { it.clinicId == id && it.mac.length == 64 && it.intact })
         assertTrue(files.getValue("LEEME.txt").contains("bitacora-anclas.json"))
+    }
+
+    /** F9 (R-33, R-41): a patient's exam orders and results travel in both exports; terminating erases them. */
+    private suspend fun ApplicationTestBuilder.clinicWithExams(): Triple<HttpClient, Clinic, ExamOrder> {
+        val admin = signUp("admin@clinica.com")
+        admin.completeProfile()
+        val clinic = admin.postJson("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1")))).body<Clinic>()
+        admin.postJson("/clinics/${clinic.id}/patients", PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id))
+        val patient = "/clinics/${clinic.id}/patients/1700000001"
+        val consultation = admin.postJson("$patient/consultations", Consultation(reason = "Control")).body<Consultation>()
+        val order = admin.postJson("$patient/exam-orders", ExamOrder(consultation.id, items = listOf("Glucosa"), indication = "Control")).body<ExamOrder>()
+        admin.postJson("$patient/exam-orders/${order.id}/result", ExamResult(java.util.Base64.getEncoder().encodeToString("%PDF-1.4 resultado".toByteArray())))
+        admin.postJson("$patient/exam-orders", ExamOrder(0, status = ExamOrderStatus.ANULADA, replacesId = order.id))
+        return Triple(admin, clinic, order)
+    }
+
+    @Test
+    fun exportCarriesExamOrdersAndResults() = testApplication {
+        application { module(testDatabase()) }
+        val (admin, clinic, order) = clinicWithExams()
+        val json = Json { ignoreUnknownKeys = true }
+        val files = unzip(admin.get("/clinics/${clinic.id}/export").body<ByteArray>())
+        assertEquals(listOf(order.id, order.id), json.decodeFromString<List<ExamOrder>>(files.getValue("examenes.json")).map { it.replacesId ?: it.id })
+        val result = json.decodeFromString<List<ExportedExamResult>>(files.getValue("examenes-resultados.json")).single()
+        assertEquals(order.id, result.orderId)
+        assertEquals("%PDF-1.4 resultado", java.util.Base64.getDecoder().decode(result.result.data).decodeToString())
+        assertTrue(files.getValue("LEEME.txt").contains("examenes-resultados.json"))
+        val record = Json.decodeFromString<ExportedPatientRecord>(admin.get("/clinics/${clinic.id}/patients/1700000001/export").bodyAsText())
+        assertEquals(2, record.examOrders.size)
+        assertEquals(order.id, record.examResults.single().orderId)
+    }
+
+    @Test
+    fun terminateErasesExamOrders() = testApplication {
+        val db = testDatabase()
+        application { module(db) }
+        val (admin, clinic, _) = clinicWithExams()
+        admin.get("/clinics/${clinic.id}/export")
+        assertEquals(HttpStatusCode.OK, admin.terminate(clinic.id, "Norte").status)
+        transaction(db) {
+            for (table in listOf("exam_orders", "exam_results")) {
+                var count = -1
+                exec("SELECT count(*) FROM $table") { rs -> rs.next(); count = rs.getInt(1) }
+                assertEquals(0, count, table)
+            }
+        }
     }
 }

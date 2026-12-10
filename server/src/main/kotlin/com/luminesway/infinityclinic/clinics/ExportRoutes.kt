@@ -19,6 +19,10 @@ import com.luminesway.infinityclinic.PatientDocuments
 import com.luminesway.infinityclinic.patients.patientKey
 import com.luminesway.infinityclinic.RestCertificates
 import com.luminesway.infinityclinic.Prescriptions
+import com.luminesway.infinityclinic.ExamOrders
+import com.luminesway.infinityclinic.ExamResults
+import com.luminesway.infinityclinic.consultations.ExamResult
+import com.luminesway.infinityclinic.consultations.toExamOrders
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessEntry
 import com.luminesway.infinityclinic.audit.AccessLogAnchor
@@ -100,6 +104,8 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
             "recetas.json" to json.encodeToString(exportedPrescriptions(id)),
             "consentimientos.json" to json.encodeToString(exportedConsents(id)),
             "consentimientos-adjuntos.json" to json.encodeToString(exportedConsentAttachments(id)),
+            "examenes.json" to json.encodeToString(exportedExamOrders(id)),
+            "examenes-resultados.json" to json.encodeToString(exportedExamResults(id)),
             "bitacora.json" to json.encodeToString(accessLogOf(db, id, anchor)), // every line: no limit (F6)
             "bitacora-cadena.json" to json.encodeToString(accessChainOf(id)), // R-33, R-22 (A03): verifiable on its own
             // F6: the clinic's signed checkpoints. Its key isn't in the ZIP: with it, whoever holds the ZIP could redo
@@ -166,6 +172,8 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
                 exportedConsents(id, documents),
                 exportedConsentAttachments(id, documents),
                 documents = exportedDocuments(id, documents),
+                examOrders = exportedExamOrders(id, documents),
+                examResults = exportedExamResults(id, documents),
             )
         }
 
@@ -235,6 +243,18 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
             .orderBy(Consents.id, SortOrder.ASC).toList(),
     )
 
+    private fun exportedExamOrders(clinicId: Long, documents: List<String>? = null) = toExamOrders(
+        ExamOrders.selectAll().where { ExamOrders.clinicId eq clinicId }
+            .apply { documents?.let { d -> andWhere { ExamOrders.document inList d } } }
+            .orderBy(ExamOrders.id, SortOrder.ASC).toList(),
+    )
+
+    private fun exportedExamResults(clinicId: Long, documents: List<String>? = null) =
+        (ExamResults innerJoin ExamOrders).selectAll().where { ExamOrders.clinicId eq clinicId }
+            .apply { documents?.let { d -> andWhere { ExamOrders.document inList d } } }
+            .orderBy(ExamResults.orderId, SortOrder.ASC)
+            .map { ExportedExamResult(it[ExamResults.orderId], ExamResult(it[ExamResults.data], it[ExamResults.uploadedBy], it[ExamResults.uploadedAt])) }
+
     private fun exportedConsentAttachments(clinicId: Long, documents: List<String>? = null) = toConsentAttachments(
         (ConsentAttachments innerJoin Consents).selectAll().where { Consents.clinicId eq clinicId }
             .apply { documents?.let { d -> andWhere { Consents.document inList d } } }
@@ -292,6 +312,12 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
                                       apuntando al aceptado que revoca, cuyo replacedById apunta a la revocatoria.
             consentimientos-adjuntos.json  Escaneo firmado de cada consentimiento (consentId): PNG, JPEG o PDF en
                                       Base64 (data), con quién lo subió (uploadedBy) y cuándo (uploadedAt).
+            examenes.json             Órdenes de laboratorio (LAB, formulario 010) e imagen (IMAGING, formulario 012)
+                                      de cada consulta (consultationId), con los exámenes (items), la indicación
+                                      clínica y el diagnóstico CIE-10. Una anulación (status ANULADA) apunta a la orden
+                                      con replacesId; la original sigue aquí y su replacedById apunta a la anulación.
+            examenes-resultados.json  Resultado escaneado de cada orden (orderId): PNG, JPEG o PDF en Base64
+                                      (result.data), con quién lo subió (uploadedBy) y cuándo (uploadedAt).
             bitacora.json             Bitácora de accesos: quién abrió o cambió qué historia y cuándo. "intact" indica
                                       si la cadena de verificación estaba íntegra al exportar. En los cambios del
                                       equipo, member es la persona y change lo que se le dio: rol (role), sucursal
@@ -327,6 +353,10 @@ internal fun eraseClinic(id: Long) {
     // Prescriptions point at consultations and at each other: newest first, before the consultations.
     val prescriptionIds = Prescriptions.selectAll().where { Prescriptions.clinicId eq id }.map { it[Prescriptions.id] }
     for (pid in prescriptionIds.sortedDescending()) Prescriptions.deleteWhere { Prescriptions.id eq pid }
+    // F9: exam orders too; results first, then annulments before what they annul.
+    val examIds = ExamOrders.selectAll().where { ExamOrders.clinicId eq id }.map { it[ExamOrders.id] }
+    ExamResults.deleteWhere { ExamResults.orderId inList examIds }
+    for (eid in examIds.sortedDescending()) ExamOrders.deleteWhere { ExamOrders.id eq eid }
     // R-15: consents too; scans first, then revocations before what they revoke.
     val consentIds = Consents.selectAll().where { Consents.clinicId eq id }.map { it[Consents.id] }
     ConsentAttachments.deleteWhere { ConsentAttachments.consentId inList consentIds }
