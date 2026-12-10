@@ -383,6 +383,31 @@ class AccessLogTest {
         assertTrue(transaction(db) { AccessLogTable.selectAll().all { it[AccessLogTable.hashVersion] == 3 } })
     }
 
+    /** R-22 (F1 + F6): listing the patients leaves a keyed LIST line of that clinic. */
+    @Test
+    fun listingPatientsLeavesAKeyedLine() = testApplication {
+        val db = testDatabase()
+        application { module(db, accessLogKey = key) }
+        val doc = signUp("doc@clinica.com")
+        val id = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>().id
+        doc.get("/clinics/$id/patients")
+        val log = doc.get("/clinics/$id/access-log").body<AccessLog>()
+        assertEquals(AccessAction.LIST, log.entries.first().action)
+        assertEquals("", log.entries.first().document)
+        assertTrue(log.intact)
+        assertEquals(3, transaction(db) { AccessLogTable.selectAll().orderBy(AccessLogTable.id, org.jetbrains.exposed.v1.core.SortOrder.DESC).first()[AccessLogTable.hashVersion] })
+    }
+
+    /** R-22 (A02 + F6): the sync's daily SYNC_PULL is keyed and deduplicated without breaking the chain. */
+    @Test
+    fun syncPullsAreKeyedAndOncePerPatientAndDay() {
+        val db = testDatabase(); setAccessLogKey(db, key)
+        transaction(db) { repeat(2) { logSyncPull("doc@clinica.com", 1, "1700000001", at = 1_765_300_000_000) } }
+        val rows = transaction(db) { AccessLogTable.selectAll().toList() }
+        assertEquals(listOf("SYNC_PULL" to 3), rows.map { it[AccessLogTable.action] to it[AccessLogTable.hashVersion] })
+        assertTrue(verifyAccessLog(db, 1))
+    }
+
     /** F6: two servers in one process (desktop sync tests) don't share a key. */
     @Test
     fun keysArePerDatabase() {
