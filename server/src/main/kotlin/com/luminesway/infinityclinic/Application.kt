@@ -41,6 +41,8 @@ import com.luminesway.infinityclinic.clinics.ExportService
 import com.luminesway.infinityclinic.clinics.exportRoutes
 import com.luminesway.infinityclinic.incidents.IncidentService
 import com.luminesway.infinityclinic.incidents.incidentRoutes
+import com.luminesway.infinityclinic.reports.ReportService
+import com.luminesway.infinityclinic.reports.reportRoutes
 import org.jetbrains.exposed.v1.jdbc.Database
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
@@ -220,6 +222,8 @@ fun Application.module(
                     // F8: the agenda is administrative (reception books), so outside clinical { } (R-21).
                     scheduleRoutes(ScheduleService(db))
                     appointmentRoutes(AppointmentService(db))
+                    // F10: counts only, no patient (R-21); workers get 403 and consultations reach the health chain only.
+                    reportRoutes(ReportService(db))
                     clinical {
                         route("/patients/{document}") {
                             consultationRoutes(ConsultationService(db))

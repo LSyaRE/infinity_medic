@@ -18,9 +18,9 @@ under Ecuadorian regulation: the requirements (`R-xx`) are in [`docs/legal/`](do
 | Desktop ↔ central sync | Built | `app/shared/.../sync/` |
 | Clinic export and termination (R-33) | Built | `clinics/ExportRoutes.kt` |
 | Data-breach notices (R-25) | Built | `incidents/` |
-| Appointments and schedule | Planned (F8) | — |
+| Appointments and schedule (agenda, schedules, specialties) | Built (F8) | `agenda/`, `app/.../agenda/` |
 | Full patient record: personal data, baseline, prescriptions, lab and imaging orders (forms 010/012) with their result, appointments | Built (F9) | `app/.../patients`, `consultations/ExamOrder*` |
-| Dashboard and reports | Planned (F10) | — |
+| Dashboard and basic reports (per day, per professional, no-show rate, CSV) | Built (F10) | `reports/`, `app/.../dashboard/` |
 
 Out of scope for now: billing, telemedicine, push/SMS notifications, lab integrations.
 
@@ -193,6 +193,19 @@ at rest is the hosting disk's (R-23); only the desktop's local database is encry
   appointment's professional starts and completes it.
 - **Not synced** between the desktop and the central server: the agenda lives on the server the app points at.
 - Exported in `citas.json` and `horarios.json` and erased with the clinic (R-33). No reminders to patients yet (R-46).
+
+## Dashboard and reports (F10)
+
+- **Inicio** shows, by role: today's appointments (a professional's own; reception's and administration's, their
+  branch's), a card per branch whose ACESS permit expires within 30 days or already did (administrator, R-50), and
+  the activity over a range (last 30 days by default, up to 366): new patients, consultations, appointments, no-show
+  rate, appointments per day as bars with the same numbers in a table, and a table per professional.
+- **Who sees the activity:** the administrator the whole clinic, a branch head their branch, a worker nothing
+  (`GET /clinics/{id}/reports` answers 403). Consultations only reach the health chain (R-21). Each row counts on its
+  branch's local day (Galápagos is UTC-6). No-show rate = no-shows / (completed + no-shows); «—» when nothing finished.
+- **No patient data:** the report and its CSV carry counts and professionals only, never a document, a name or a
+  diagnosis (R-21). «Descargar CSV» (`/reports.csv`, `;`-separated UTF-8 for Excel) logs an `EXPORT` of the whole
+  clinic in the access log (R-22); viewing the dashboard logs nothing.
 
 ## Localization
 
