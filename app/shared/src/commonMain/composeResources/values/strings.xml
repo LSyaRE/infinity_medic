@@ -307,6 +307,7 @@
     <string name="access_action_member_update">Editó al miembro del equipo</string>
     <string name="access_action_member_remove">Quitó del equipo</string>
     <string name="access_action_log_broken">Al restaurar, la bitácora estaba alterada; se guardó la copia</string>
+    <string name="access_action_node_log_broken">La bitácora subida por un equipo estaba alterada</string>
     <string name="access_action_sync_pull">Sincronizó</string>
     <string name="access_action_list">Vio la lista de pacientes</string>
     <string name="action_more">Más opciones</string>

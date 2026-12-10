@@ -8,8 +8,12 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.greaterEq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.core.statements.InsertStatement
+import io.micrometer.core.instrument.Metrics
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -40,26 +44,67 @@ internal const val PER_CLINIC = 2
 fun logAccess(
     email: String, clinicId: Long, document: String, action: AccessAction,
     at: Long = System.currentTimeMillis(), member: String? = null, change: MemberChange? = null,
-) {
+) = append(AccessEntry(at, email, clinicId, document, action, member, change))
+
+/** Adds [entry] to the end of its clinic's chain and moves the head; [origin] sets the A04 columns of an imported line. */
+private fun append(entry: AccessEntry, origin: (AccessLogTable.(InsertStatement<Number>) -> Unit)? = null) {
     // A03: two first lines of one clinic at once don't collide on the head row; FOR UPDATE then makes the second
     // writer wait for the first (SQLite has one writer anyway).
-    AccessLogHeads.insertIgnore { it[AccessLogHeads.clinicId] = clinicId; it[lastHash] = "" }
-    val prev = AccessLogHeads.selectAll().where { AccessLogHeads.clinicId eq clinicId }.forUpdate().single()[AccessLogHeads.lastHash]
-    val entry = AccessEntry(at, email, clinicId, document, action, member, change)
+    AccessLogHeads.insertIgnore { it[clinicId] = entry.clinicId; it[lastHash] = "" }
+    val prev = AccessLogHeads.selectAll().where { AccessLogHeads.clinicId eq entry.clinicId }.forUpdate().single()[AccessLogHeads.lastHash]
     val hash = hashOf(prev, entry)
     AccessLogTable.insert {
-        it[AccessLogTable.at] = at
-        it[AccessLogTable.email] = email
-        it[AccessLogTable.clinicId] = clinicId
-        it[AccessLogTable.document] = document
-        it[AccessLogTable.action] = action.name
-        it[AccessLogTable.member] = member
-        it[AccessLogTable.change] = change?.let { c -> Json.encodeToString(c) }
+        it[at] = entry.at
+        it[email] = entry.email
+        it[clinicId] = entry.clinicId
+        it[document] = entry.document
+        it[action] = entry.action.name
+        it[member] = entry.member
+        it[change] = entry.change?.let { c -> Json.encodeToString(c) }
         it[hashVersion] = PER_CLINIC
         it[prevHash] = prev
         it[AccessLogTable.hash] = hash
+        origin?.invoke(this, it)
     }
-    AccessLogHeads.update({ AccessLogHeads.clinicId eq clinicId }) { it[lastHash] = hash }
+    AccessLogHeads.update({ AccessLogHeads.clinicId eq entry.clinicId }) { it[lastHash] = hash }
+}
+
+/**
+ * R-22 (A04): appends to [clinicId]'s chain the lines of [nodeId]'s batch it doesn't have yet (same node and origin
+ * hash), keeping their author and time, with `received_at` = [now]. Never refuses a batch (losing log lines is worse
+ * than keeping them flagged): if the lines don't continue the node's chain of this clinic here, from "" or from the
+ * last line taken, it adds a NODE_LOG_BROKEN line. Limit: this server checks the node's chain, not a key (F6), so
+ * whoever controls the computer could redo its log before uploading; once uploaded, this server's chain protects it.
+ * origin_* and received_at stay out of the hash. Returns the batch's last hash, the node's cursor. Runs in the
+ * caller's transaction.
+ */
+fun importAccessLines(clinicId: Long, nodeId: String, lines: List<AccessLogLine>, now: Long = System.currentTimeMillis()): String? {
+    val known = AccessLogTable.selectAll()
+        .where { (AccessLogTable.originNode eq nodeId) and (AccessLogTable.originHash inList lines.map { it.hash }) }
+        .mapTo(HashSet()) { it[AccessLogTable.originHash] }
+    val fresh = lines.filter { it.hash !in known }
+    val genesis = AccessLogTable.selectAll()
+        .where { (AccessLogTable.originNode eq nodeId) and (AccessLogTable.clinicId eq clinicId) }
+        .orderBy(AccessLogTable.id, SortOrder.DESC).limit(1).singleOrNull()?.get(AccessLogTable.originHash).orEmpty()
+    val ok = chainIntact(fresh, genesis)
+    for (l in fresh) append(l.entry.copy(clinicId = clinicId)) {
+        it[originNode] = nodeId; it[originHash] = l.hash; it[originVersion] = l.version; it[receivedAt] = now
+    }
+    if (!ok) logAccess("system", clinicId, nodeId.replace("-", ""), AccessAction.NODE_LOG_BROKEN, now)
+    // A12. ponytail: counted inside the transaction, so a SERIALIZABLE retry (A07) counts twice; move after commit if the numbers matter.
+    Metrics.counter("sync_import_lines_total").increment(fresh.size.toDouble())
+    if (!ok) Metrics.counter("sync_import_broken_total").increment()
+    return lines.lastOrNull()?.hash
+}
+
+/** R-22 (A04): up to [limit] lines of [clinicId], oldest first, after the one hashed [after]; from the start if it's gone. */
+fun accessLinesAfter(clinicId: Long, after: String?, limit: Int = ACCESS_LOG_BATCH): List<AccessLogLine> {
+    val from = after?.let { h ->
+        AccessLogTable.selectAll().where { (AccessLogTable.clinicId eq clinicId) and (AccessLogTable.hash eq h) }
+            .limit(1).singleOrNull()?.get(AccessLogTable.id)
+    } ?: 0L
+    return AccessLogTable.selectAll().where { (AccessLogTable.clinicId eq clinicId) and (AccessLogTable.id greater from) }
+        .orderBy(AccessLogTable.id).limit(limit).map(::toLine)
 }
 
 /**

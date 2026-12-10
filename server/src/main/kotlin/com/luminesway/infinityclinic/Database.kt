@@ -402,10 +402,20 @@ object AccessLogTable : Table("access_log") {
     val hashVersion = integer("hash_version")
     val prevHash = varchar("prev_hash", 64)
     val hash = varchar("hash", 64)
+    /** A04: the desktop (node id) a line was uploaded from, its hash and chain version there; null for lines written here. */
+    val originNode = varchar("origin_node", 36).nullable()
+    val originHash = varchar("origin_hash", 64).nullable()
+    val originVersion = integer("origin_version").nullable()
+    /** A04: when an uploaded line reached this server ([at] stays the time it happened). */
+    val receivedAt = long("received_at").nullable()
     override val primaryKey = PrimaryKey(id)
 
-    // A02: the daily SYNC_PULL check looks lines up by clinic, patient and time.
-    init { index("access_log_clinic_document_at", false, clinicId, document, at) }
+    init {
+        // A02: the daily SYNC_PULL check looks lines up by clinic, patient and time.
+        index("access_log_clinic_document_at", false, clinicId, document, at)
+        // A04: a resent batch doesn't duplicate; several NULLs (lines written here) don't collide.
+        uniqueIndex("access_log_origin", originNode, originHash)
+    }
 }
 
 /**
