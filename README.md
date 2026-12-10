@@ -96,6 +96,19 @@ and `wasmJsMain` folders hold platform-specific code.
 
 Base package: `com.luminesway.infinityclinic`.
 
+### API compatibility and app version
+
+Every app sends its version (`clinic.version` in `gradle.properties`, `APP_VERSION` in `core`) in the
+`X-Client-Version` header; the server answers **426 Upgrade Required** below `MIN_CLIENT_VERSION`
+([`core/.../Version.kt`](./core/src/commonMain/kotlin/com/luminesway/infinityclinic/Version.kt)) and the app asks to
+be updated. `GET /health` reports the server's version.
+
+- Within a major version, only additive changes: new fields **with a default value**, new endpoints. Both sides skip
+  unknown JSON keys (`WireJson`), so an older peer ignores what it doesn't know.
+- Raise `MIN_CLIENT_VERSION` when every client must understand a change: a new required field, a check sync must not
+  skip, or a new field an older app's `PUT` would reset to null.
+- Deploy the **central server first**, then the clients. Bump `clinic.version` on every release.
+
 ## Authentication
 
 Email + password, implemented in [`server/.../auth`](./server/src/main/kotlin/com/luminesway/infinityclinic/auth)
