@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.consultations.MAX_CONSENT_ATTACHMENT_BYTES
 import com.luminesway.infinityclinic.incidents.OPERATOR_TOKEN_HEADER
 import com.luminesway.infinityclinic.patients.SYNC_COPY_HEADER
 import com.luminesway.infinityclinic.patients.Sex
@@ -21,6 +22,22 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ObservabilityTest {
+    @Test
+    fun anOversizedBodyIsRefusedBeforeItIsRead() = testApplication {
+        application { module(testDatabase()) }
+        val response = client.post("/auth/login") {
+            contentType(ContentType.Application.Json)
+            setBody("x".repeat((MAX_REQUEST_BYTES + 1).toInt()))
+        }
+        assertEquals(HttpStatusCode.PayloadTooLarge, response.status)
+    }
+
+    @Test
+    fun aFiveMegabyteConsentScanStillFits() {
+        // Base64 grows the scan by 4/3, plus the JSON around it.
+        assertTrue(MAX_CONSENT_ATTACHMENT_BYTES.toLong() * 4 / 3 + 64 * 1024 < MAX_REQUEST_BYTES)
+    }
+
     @Test
     fun patientDocumentsNeverReachTheLog() {
         assertEquals("/clinics/3/patients/*", redactedPath("/clinics/3/patients/1712345678"))

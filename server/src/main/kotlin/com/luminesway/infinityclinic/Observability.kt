@@ -11,6 +11,7 @@ import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import java.security.MessageDigest
 import io.ktor.server.plugins.*
+import io.ktor.server.plugins.bodylimit.*
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.request.*
@@ -25,6 +26,12 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 private val IDENTIFYING_PARENTS = setOf("patients", "members")
+
+/**
+ * F1, R-23: the largest request body the server reads; bigger ones get 413 before being read. Leaves room for a
+ * consent scan ([com.luminesway.infinityclinic.consultations.MAX_CONSENT_ATTACHMENT_BYTES]) in Base64 plus its JSON.
+ */
+const val MAX_REQUEST_BYTES = 8L * 1024 * 1024
 
 /**
  * R-23, R-46: patient documents and member e-mails travel in the path; the log only ever sees `*`. Segments in
@@ -56,6 +63,7 @@ internal fun Throwable.redacted(depth: Int = 0): Throwable =
  * nearest class wins over `Throwable` → 500.
  */
 fun Application.installObservability() {
+    install(RequestBodyLimit) { bodyLimit { MAX_REQUEST_BYTES } }
     install(StatusPages) {
         exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest) }
         exception<Throwable> { call, cause ->
