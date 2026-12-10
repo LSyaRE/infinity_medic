@@ -1086,4 +1086,7 @@
     <string name="mfa_qr_description">QR code for your authenticator app</string>
     <string name="mfa_secret_copy">Copy</string>
     <string name="mfa_secret_copied">Copied</string>
+    <string name="shortcut_page_action">The page’s main action (the filled button)</string>
+    <string name="shortcut_step_primary">Next step or save, in forms</string>
+    <string name="shortcut_destination">Go to Home, Patients, Schedule… in menu order</string>
 </resources>

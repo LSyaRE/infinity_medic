@@ -21,17 +21,45 @@ class HardenLogicTest {
     fun printableShortcutsAreTypedWhileAFieldHasFocus() {
         assertNull(deskShortcut(Key.Slash, '/'.code, command = false, childFocused = true))
         assertNull(deskShortcut(Key.Slash, '?'.code, command = false, childFocused = true))
-        assertEquals(DeskShortcut.SEARCH, deskShortcut(Key.Slash, '/'.code, command = false, childFocused = false))
-        assertEquals(DeskShortcut.SHORTCUTS, deskShortcut(Key.Slash, '?'.code, command = false, childFocused = false))
+        assertEquals(DeskShortcut.Search, deskShortcut(Key.Slash, '/'.code, command = false, childFocused = false))
+        assertEquals(DeskShortcut.Shortcuts, deskShortcut(Key.Slash, '?'.code, command = false, childFocused = false))
     }
 
     @Test
     fun commandShortcutsAndF1WorkEverywhere() {
-        assertEquals(DeskShortcut.SEARCH, deskShortcut(Key.K, 'k'.code, command = true, childFocused = true))
-        assertEquals(DeskShortcut.SHORTCUTS, deskShortcut(Key.F1, 0, command = false, childFocused = true))
+        assertEquals(DeskShortcut.Search, deskShortcut(Key.K, 'k'.code, command = true, childFocused = true))
+        assertEquals(DeskShortcut.Shortcuts, deskShortcut(Key.F1, 0, command = false, childFocused = true))
         // The old precedence bug: Ctrl+/ opened search; only Ctrl+K does now.
         assertNull(deskShortcut(Key.Slash, '/'.code, command = true, childFocused = false))
         assertNull(deskShortcut(Key.A, 'a'.code, command = false, childFocused = false))
+    }
+
+    @Test
+    fun pageActionNewPatientClinicsAndDestinations() {
+        // A7: Ctrl+Shift+N is the page's action, Ctrl+N stays «Nuevo paciente»; both from inside a field too.
+        assertEquals(DeskShortcut.PageAction, deskShortcut(Key.N, 'N'.code, command = true, childFocused = true, shift = true))
+        assertEquals(DeskShortcut.NewPatient, deskShortcut(Key.N, 'n'.code, command = true, childFocused = true))
+        assertEquals(DeskShortcut.SwitchClinic(1), deskShortcut(Key.Two, '2'.code, command = true, childFocused = false))
+        assertEquals(DeskShortcut.GoTo(2), deskShortcut(Key.Three, '3'.code, command = false, childFocused = false, alt = true))
+        assertNull(deskShortcut(Key.Seven, '7'.code, command = false, childFocused = false, alt = true)) // six destinations
+        // Printable keys in a field are still typed: «n», «2», and ⌥2 on Apple keyboards («™»).
+        assertNull(deskShortcut(Key.N, 'n'.code, command = false, childFocused = true))
+        assertNull(deskShortcut(Key.Two, '2'.code, command = false, childFocused = true))
+        assertNull(deskShortcut(Key.Two, '™'.code, command = false, childFocused = true, alt = true, altTypes = true))
+        assertEquals(DeskShortcut.GoTo(1), deskShortcut(Key.Two, '™'.code, command = false, childFocused = false, alt = true, altTypes = true))
+        // AltGr (Ctrl+Alt) types «@» and «#» on Spanish layouts: never a clinic or a destination.
+        assertNull(deskShortcut(Key.Two, '@'.code, command = true, childFocused = true, alt = true))
+    }
+
+    @Test
+    fun onTheWebAltIsTheAppKeyAndDigitsAreClinics() {
+        assertEquals(DeskShortcut.SwitchClinic(0), deskShortcut(Key.One, '1'.code, command = false, childFocused = false, alt = true, web = true))
+        assertEquals(DeskShortcut.NewPatient, deskShortcut(Key.N, 'n'.code, command = false, childFocused = false, alt = true, web = true))
+        assertEquals(DeskShortcut.PageAction, deskShortcut(Key.N, 'N'.code, command = false, childFocused = false, alt = true, shift = true, web = true))
+        // The browser keeps Ctrl+N and Ctrl+1–9; Ctrl+K still searches.
+        assertNull(deskShortcut(Key.N, 'n'.code, command = true, childFocused = false, web = true))
+        assertNull(deskShortcut(Key.One, '1'.code, command = true, childFocused = false, web = true))
+        assertEquals(DeskShortcut.Search, deskShortcut(Key.K, 'k'.code, command = true, childFocused = false, web = true))
     }
 
     @Test

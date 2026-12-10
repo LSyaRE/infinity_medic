@@ -19,6 +19,7 @@ import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.DialogError
 import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.LoadingButton
+import com.luminesway.infinityclinic.ui.onSubmitShortcut
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
 import com.luminesway.infinityclinic.ui.ReviewStep
@@ -121,8 +122,12 @@ internal fun RestCertificateDialog(
     val cancel: () -> Unit = { if (!saving) { if (cert != untouched) confirmDiscard = true else onDismiss() } }
 
     // R-12: the form, then a review of what will be issued; Esc and Cancelar close it, a click outside doesn't.
+    val issue = { if (valid) onIssue(cert) }
+    val review = { attempted = true; reviewing = valid }
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
+        // A7: Ctrl/⌘+Enter is the filled button: Revisar, then Emitir.
+        modifier = Modifier.onSubmitShortcut { if (!reviewing) review() else if (!saving) issue() },
         onDismissRequest = cancel,
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(if (replacing == null) Res.string.rest_certificate_new else Res.string.rest_certificate_replace)) },
@@ -205,9 +210,9 @@ internal fun RestCertificateDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (reviewing) {
                     OutlinedButton(onClick = { reviewing = false }, enabled = !saving) { Text(stringResource(Res.string.action_back)) }
-                    LoadingButton(stringResource(Res.string.rest_certificate_issue), loading = saving, onClick = { if (valid) onIssue(cert) })
+                    LoadingButton(stringResource(Res.string.rest_certificate_issue), loading = saving, onClick = issue)
                 } else {
-                    Button(onClick = { attempted = true; reviewing = valid }) { Text(stringResource(Res.string.review_action)) }
+                    Button(onClick = review) { Text(stringResource(Res.string.review_action)) }
                 }
             }
         },

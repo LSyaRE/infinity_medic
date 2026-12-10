@@ -208,7 +208,7 @@ Per screen: `titleLarge` brand in the top bar → `headlineMedium` page title �
 ## Layout
 
 - Content lives in a centered column, max **960dp**, 24dp gutters. The top bar uses the same column, so brand and
-  content share one axis. Sign-in and "Crea tu clínica" are centered and capped at 400dp and 640dp.
+  content share one axis. Pacientes on a Large window is the one exception: **1280dp**, header included (A3). Sign-in and "Crea tu clínica" are centered and capped at 400dp and 640dp.
 - Spacing steps 4 · 8 · 12 · 16 · 24 · 32dp; 8, 12 and 16 do most of the work.
 - **Window classes** (`ui/WindowSize.kt`, Material 3, A2): **Compact <600dp**, **Medium 600–839**, **Expanded
   840–1199**, **Large ≥1200**, from the width the shell gets, never the device. Compact gets the bottom navigation bar,
@@ -362,7 +362,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   `OverflowMenu` (⋮ with a row's secondary and destructive actions; draws nothing without actions),
   `WindowSize` (`ui/WindowSize.kt`: the Compact/Medium/Expanded/Large window classes the shell lays out by),
   `SystemBackHandler` (`ui/SystemBack.kt`: answers Android/iOS back while enabled; off on desktop and web),
-  `WithTooltip` / `KeyHint` / `ShortcutsDialog` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard),
+  `WithTooltip` / `KeyHint` / `ShortcutsDialog` / `onSubmitShortcut` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard; Ctrl/⌘+Enter on a form dialog),
   `logoPainter` (`ui/Logo.kt`: the mark for the window and the header),
   `ChoiceField` (read-only outlined field opening a menu of a few fixed options: branch, province, professional, day),
   `AppointmentRow` (time in a column as wide as the widest «HH:mm–HH:mm» at the current font scale, so patients line up, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; narrower than 600dp in two lines: time · chip · ⋮, then patient and professional · note; agenda, a patient's «Citas», dashboard),
@@ -411,7 +411,13 @@ Every text goes through `stringResource` in both languages; the same action keep
   action is the open section's: overview → "Nueva consulta" (health chain who attends patients) or "Nueva cita"
   (everyone else); Historia clínica → "Nueva consulta"; Exámenes → "Nueva orden"; Citas → "Nueva cita"; Datos
   personales and Alergias → "Editar"; Recetas → none. Never "Nuevo paciente" inside a patient. Search ignores
-  accents and case.
+  accents and case. **Large (≥1200dp window), in Pacientes (A3):** the patient doesn't replace the list, it opens
+  beside it: a 340dp list pane (`PatientsListPane`: initials avatar, name, document; the open patient in
+  `secondaryContainer`; the table's page and pagination), a 24dp gutter with a hairline `outlineVariant` divider, then
+  the band and the overview or section. A row swaps the record (dialogs are modal, so their discard guards come
+  first); ✕, the breadcrumb, Esc or back close it and the full table returns on the same page. Without a patient,
+  Large keeps the full table: an empty right pane would only push the age and ⋮ columns out. A patient opened from
+  Inicio or Agenda still replaces that page.
 - **Bar and rail (`AppNavigation.kt`):** `AppNavigationBar` below 600dp (Inicio, Pacientes, Agenda, «Más» → bottom
   sheet with the rest), `AppNavigationRail` (96dp) from 600dp; see Navigation. `MainScreen` is the shell (header,
   search, navigation); only the body changes per destination. The FAB sits above the bottom bar.
@@ -534,8 +540,14 @@ Every text goes through `stringResource` in both languages; the same action keep
   are written to its encrypted store (R-23), elsewhere they stay in memory and end with the app.
 - **Clinical documents that fail to load** (prescriptions, certificates, consents in Historia clínica): one error line
   above the consultations with an outlined "Reintentar", never an empty list that reads as "none issued".
-- **Desktop shortcuts:** `/` or `Ctrl/⌘+K` open search, `Ctrl/⌘+N` new patient; `/` and `?` act only when no field
-  has focus (in a field they are typed), `Ctrl/⌘` shortcuts and `F1` work everywhere. Picking a patient in search, or
+- **Desktop shortcuts:** `/` or `Ctrl/⌘+K` open search, `Ctrl/⌘+N` new patient, `Ctrl/⌘+Shift+N` the page's
+  main action (whatever the filled title-row button or FAB is; its tooltip shows the keys; none → nothing),
+  `Ctrl/⌘+Enter` the filled button of a step dialog's current step (Siguiente / Revisar / the save) or of the
+  certificate and exam order forms (Revisar, then Emitir / Ordenar), only when enabled; `Esc` on a patient with no
+  dialog open closes it (= ✕); `Alt/⌥+1–6` the navigation destinations in rail order (those the account sees),
+  desktop only. On the web the app's modifier is `Alt` (`Alt+N`, `Alt+Shift+N`, `Alt+1–9` clinics), so there are no
+  destination digits. `Ctrl+Alt` is AltGr and never a shortcut. `/` and `?` act only when no field
+  has focus (in a field they are typed; so is `⌥+digit` on Apple keyboards), `Ctrl/⌘` shortcuts and `F1` work everywhere. Picking a patient in search, or
   saving a new one, opens them from any page (pages that can't show a patient hand over to Pacientes).
 - **Recovery phrase:** its dialog closes only with «Ya la guardé» once two groups are typed back: no Cancelar, Esc or
   click outside.

@@ -1087,4 +1087,7 @@
     <string name="mfa_qr_description">Código QR para tu app de autenticación</string>
     <string name="mfa_secret_copy">Copiar</string>
     <string name="mfa_secret_copied">Copiado</string>
+    <string name="shortcut_page_action">Acción principal de la página (el botón relleno)</string>
+    <string name="shortcut_step_primary">Siguiente paso o guardar, en formularios</string>
+    <string name="shortcut_destination">Ir a Inicio, Pacientes, Agenda… en el orden del menú</string>
 </resources>

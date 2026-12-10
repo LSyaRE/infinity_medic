@@ -90,6 +90,7 @@ class StepFlow<S>(first: S) {
  * last one Siguiente becomes a [LoadingButton] with [saveLabel], which saves only when every step is valid and
  * otherwise opens the first one with errors. With [review] the last step is a [ReviewStep] and the button before it
  * reads «Revisar». A click outside doesn't close it, so typed data isn't lost; Esc and Cancelar call [onCancel].
+ * Ctrl/⌘+Enter presses the filled button (the save one when shown and enabled, else Siguiente / Revisar).
  * While [saving], every other button and the stepper are disabled and Esc does nothing, so the form can't change or
  * close under a save in flight. A failed save shows as [error] (a [DialogError]) right above the buttons.
  *
@@ -128,6 +129,14 @@ fun <S : DialogStep> StepDialog(
     val isLast = index == steps.lastIndex
     val reachable = flow.reachable(steps, invalid)
     val save = { if (flow.finish(steps, invalid)) onSave() }
+    val showSave = isLast || saveFromFirstStep
+    val saveEnabled = isLast || steps.first() !in invalid
+    // A7: Ctrl/⌘+Enter presses the filled button: the save one when it shows, else Siguiente / Revisar.
+    val primary = {
+        if (!saving) {
+            if (showSave) { if (saveEnabled) save() } else flow.next(steps, invalid)
+        }
+    }
     Dialog(
         onDismissRequest = { if (!saving) onCancel() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
@@ -136,7 +145,7 @@ fun <S : DialogStep> StepDialog(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerLowest,
             // A5: above the keyboard where the dialog doesn't resize for it (iOS), so the focused field scrolls into view.
-            modifier = modifier.imePadding().padding(16.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 720.dp).fillMaxHeight(),
+            modifier = modifier.onSubmitShortcut(primary).imePadding().padding(16.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 720.dp).fillMaxHeight(),
         ) {
             // Only the fields scroll: the title, the steps, [header] and the buttons stay in sight.
             Column(Modifier.padding(24.dp)) {
@@ -163,8 +172,8 @@ fun <S : DialogStep> StepDialog(
                     showBack = index > 0,
                     showNext = !isLast,
                     nextLabel = stringResource(if (review && index == steps.lastIndex - 1) Res.string.review_action else Res.string.action_next),
-                    showSave = isLast || saveFromFirstStep,
-                    saveEnabled = isLast || steps.first() !in invalid,
+                    showSave = showSave,
+                    saveEnabled = saveEnabled,
                     saveLabel = saveLabel,
                     saving = saving,
                     onCancel = onCancel,

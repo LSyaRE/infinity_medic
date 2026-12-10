@@ -26,6 +26,7 @@ import com.luminesway.infinityclinic.ui.EmptyState
 import com.luminesway.infinityclinic.ui.RetryEmptyState
 import com.luminesway.infinityclinic.ui.LabeledValue
 import com.luminesway.infinityclinic.ui.LoadingButton
+import com.luminesway.infinityclinic.ui.onSubmitShortcut
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
 import com.luminesway.infinityclinic.ui.ReviewStep
@@ -291,8 +292,12 @@ private fun ExamOrderDialog(
     val diagnosis = diagnoses.firstOrNull { it.code == d.diagnosisCode } ?: diagnoses.firstOrNull()
 
     // R-12: the form, then a review of what will be ordered; Esc and Cancelar close it, a click outside doesn't.
+    val save = { if (errors.isEmpty()) onSave(d.toOrder()) }
+    val review = { attempted = true; reviewing = errors.isEmpty() }
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
+        // A7: Ctrl/⌘+Enter is the filled button: Revisar, then Ordenar.
+        modifier = Modifier.onSubmitShortcut { if (!reviewing) review() else if (!saving) save() },
         onDismissRequest = cancel,
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(Res.string.exam_new)) },
@@ -348,9 +353,9 @@ private fun ExamOrderDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (reviewing) {
                     OutlinedButton(onClick = { reviewing = false }, enabled = !saving) { Text(stringResource(Res.string.action_back)) }
-                    LoadingButton(stringResource(Res.string.exam_order), loading = saving, onClick = { if (errors.isEmpty()) onSave(d.toOrder()) })
+                    LoadingButton(stringResource(Res.string.exam_order), loading = saving, onClick = save)
                 } else {
-                    Button(onClick = { attempted = true; reviewing = errors.isEmpty() }) { Text(stringResource(Res.string.review_action)) }
+                    Button(onClick = review) { Text(stringResource(Res.string.review_action)) }
                 }
             }
         },

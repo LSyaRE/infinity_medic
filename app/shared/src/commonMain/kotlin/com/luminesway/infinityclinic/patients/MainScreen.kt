@@ -6,6 +6,9 @@ import com.luminesway.infinityclinic.settings.SETTINGS_TAB_GENERAL
 import com.luminesway.infinityclinic.settings.SETTINGS_TAB_SERVER
 import com.luminesway.infinityclinic.sync.SyncStatusPill
 import com.luminesway.infinityclinic.isAppShortcut
+import com.luminesway.infinityclinic.appKeyIsAlt
+import com.luminesway.infinityclinic.altTypes
+import com.luminesway.infinityclinic.pageActionHint
 import com.luminesway.infinityclinic.ui.focusRing
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -25,6 +28,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.AppNavigationBar
 import com.luminesway.infinityclinic.AppNavigationRail
@@ -34,6 +38,7 @@ import com.luminesway.infinityclinic.shellBack
 import com.luminesway.infinityclinic.visiting
 import com.luminesway.infinityclinic.ui.SystemBackHandler
 import com.luminesway.infinityclinic.ui.WindowSize
+import com.luminesway.infinityclinic.ui.rememberPagination
 import com.luminesway.infinityclinic.getPlatform
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DiscardDialog
@@ -92,9 +97,11 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private val ContentMaxWidth = 960.dp
+/** A3: the patients list and the open record together, on Large windows. */
+private val ListDetailMaxWidth = 1280.dp
+private val ListPaneWidth = 340.dp
 /** Where a picked patient replaces the page; anywhere else, picking one goes to Pacientes first (H2). */
 private val PatientDestinations = setOf(Destination.DASHBOARD, Destination.AGENDA, Destination.PATIENTS)
-private val ClinicKeys =listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
  * App shell for the active [clinic]: header (its logo and name), search and navigation (bottom bar on phones, rail
@@ -153,6 +160,8 @@ fun MainScreen(
     var loading by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
+    // One page for the table and the list beside a patient (A3), so either opens where the other was.
+    val patientsPage = rememberPagination(patients, PATIENTS_PAGE_SIZE)
     var shortcutsOpen by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     // H10: why the open patient form's last save failed, shown inside it.
@@ -495,8 +504,8 @@ fun MainScreen(
         else -> PageAction(Res.string.patients_create) { createPatient(null) }
     }
 
-    // Desk shortcuts: "/" or Ctrl/⌘+K search, Ctrl/⌘+N new patient, Ctrl/⌘+1–9 clinic, "?" or F1 this list.
-    // The palette and the dialogs handle their own keys; "/" and "?" only when no field has focus (H1, [deskShortcut]).
+    // Desk shortcuts ([deskShortcut]): search, new patient, the page's action, clinics, destinations, this list.
+    // The palette and the dialogs handle their own keys; "/" and "?" only when no field has focus (H1).
     // Also when the clinic editor opens or closes: the button that opened it is gone and would take focus with it.
     LaunchedEffect(searchOpen, newPatientName, editingPatient, clinicDraft) { if (!searchOpen && newPatientName == null && editingPatient == null) rootFocus.requestFocus() }
     val shortcuts = Modifier.focusRequester(rootFocus).onFocusChanged { shellFocused = it.isFocused }.focusable().onPreviewKeyEvent { event ->
@@ -504,13 +513,20 @@ fun MainScreen(
         val command = event.isCtrlPressed || event.isMetaPressed
         when {
             editingClinic && event.key == Key.Escape -> { guarded { clinicDraft = null }; true }
+            // A7: Esc on a patient (overview or section, no dialog open: dialogs take their own keys) = ✕.
+            patientOpen && event.key == Key.Escape -> { selectedPatient = null; true }
             editingClinic && isAppShortcut(event) && event.key == Key.S -> { clinicSaveRequests++; true }
             destination == Destination.PROFILE && isAppShortcut(event) && event.key == Key.S -> { profileSaveRequests++; true }
-            isAppShortcut(event) && event.key in ClinicKeys -> { clinics.getOrNull(ClinicKeys.indexOf(event.key))?.let(::switchTo); true }
-            isAppShortcut(event) && event.key == Key.N -> { createPatient(null); true }
-            else -> when (deskShortcut(event.key, event.utf16CodePoint, command, childFocused = !shellFocused)) {
-                DeskShortcut.SEARCH -> { searchOpen = true; true }
-                DeskShortcut.SHORTCUTS -> { shortcutsOpen = true; true }
+            else -> when (val shortcut = deskShortcut(
+                event.key, event.utf16CodePoint, command, childFocused = !shellFocused,
+                alt = event.isAltPressed, shift = event.isShiftPressed, web = appKeyIsAlt, altTypes = altTypes,
+            )) {
+                DeskShortcut.Search -> { searchOpen = true; true }
+                DeskShortcut.Shortcuts -> { shortcutsOpen = true; true }
+                DeskShortcut.NewPatient -> { createPatient(null); true }
+                DeskShortcut.PageAction -> { pageAction?.onClick?.invoke(); true }
+                is DeskShortcut.SwitchClinic -> { clinics.getOrNull(shortcut.index)?.let(::switchTo); true }
+                is DeskShortcut.GoTo -> { destinationsFor(clinic).getOrNull(shortcut.index)?.let(::goTo); true }
                 null -> false
             }
         }
@@ -534,6 +550,207 @@ fun MainScreen(
         // A1/A2: a bottom bar on phones, a rail from 600dp; the page and header lay out by the width left beside it.
         val rail = WindowSize.of(maxWidth) != WindowSize.COMPACT
         val wide = WindowSize.of(if (rail) maxWidth - RailWidth else maxWidth) != WindowSize.COMPACT
+        // A3: Pacientes on a Large window gets up to 1280dp (the header too, so both keep one axis); with a patient
+        // open, the list stays beside the record.
+        val large = WindowSize.of(maxWidth) == WindowSize.LARGE && destination == Destination.PATIENTS
+        val listDetail = large && patientOpen && !loading && !loadFailed
+        val contentMax = if (large) ListDetailMaxWidth else ContentMaxWidth
+        // The page: its title row (or the patient's band) and body; beside the patients list when listDetail (A3).
+        val page: @Composable ColumnScope.() -> Unit = {
+            val current = selectedPatient
+            if (patientOpen && current != null) {
+                // The band is the patient's title row: «Pacientes ›» replaces the page title.
+                PatientBand(
+                    current, nameShown = nameShownFor == current.document, showClinical = staff.seesClinical,
+                    onOpenList = { goTo(Destination.PATIENTS) },
+                ) {
+                    if (wide) pageAction?.let { PageActionButton(it, Modifier.padding(start = 8.dp)) }
+                    if (section == null) {
+                        PatientMenu(
+                            current,
+                            onEdit = if (editable) ({ editPatient(current) }) else null,
+                            // R-21: the history is clinical data; the server refuses it to the rest too.
+                            onDownloadPdf = if (staff.seesClinical) ({ downloadPdf(current) }) else null,
+                            onExport = if (staff.seesClinical) ({ exportPatient(current) }) else null,
+                            onShowVersions = { showVersions(current) },
+                            onToggleCatastrophic = if (recordLoaded && staff.seesClinical) ({ toggleCatastrophic(current) }) else null,
+                            onEraseContact = if (clinic.isAdmin && current.clinicId == clinic.id) ({ patientToErase = current }) else null,
+                            onDelete = if (current.clinicId == clinic.id) ({ patientToDelete = current }) else null,
+                        )
+                        IconButton(onClick = { selectedPatient = null }) {
+                            Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.patient_close))
+                        }
+                    }
+                }
+            } else {
+                // A form page's save sits in its title row, with «Cambios sin guardar» beside it (below on phones).
+                val draft = clinicDraft
+                val unsaved = when {
+                    editingClinic -> clinicDirty && draft?.id != 0L
+                    destination == Destination.PROFILE -> profileDirty
+                    else -> false
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (editingClinic) {
+                        // Back to the list: the page replaces it, so the way out sits where the eye starts.
+                        WithTooltip(stringResource(Res.string.action_back)) {
+                            IconButton(onClick = { guarded { clinicDraft = null } }, modifier = Modifier.offset(x = (-12).dp)) {
+                                Icon(painterResource(Res.drawable.ic_chevron_left), stringResource(Res.string.action_back))
+                            }
+                        }
+                    }
+                    Text(
+                        when {
+                            draft == null || !editingClinic -> stringResource(destination.label)
+                            draft.id == 0L -> stringResource(Res.string.clinic_new)
+                            else -> stringResource(Res.string.clinic_edit)
+                        },
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.weight(1f).then(if (editingClinic) Modifier.offset(x = (-8).dp) else Modifier),
+                    )
+                    if (unsaved && wide) UnsavedHint(Modifier.padding(end = 16.dp))
+                    when {
+                        editingClinic && draft != null -> LoadingButton(
+                            stringResource(if (draft.id == 0L) Res.string.clinic_save else Res.string.action_save_changes), loading = savingClinic, onClick = { clinicSaveRequests++ },
+                            enabled = draft.id == 0L || clinicDirty,
+                        )
+                        destination == Destination.PROFILE && profile != null -> LoadingButton(
+                            stringResource(Res.string.profile_save), loading = profileSaving, onClick = { profileSaveRequests++ },
+                            enabled = profileDirty,
+                        )
+                        wide -> pageAction?.let { PageActionButton(it) }
+                    }
+                }
+                if (unsaved && !wide) UnsavedHint()
+            }
+            val patient = current
+            if (destination == Destination.SETTINGS) {
+                SettingsScreen(session.email, settingsTab, onTabChange = { settingsTab = it })
+            } else if (destination == Destination.PROFILE) {
+                ProfileScreen(
+                    session, clinic, profile, profileFailed,
+                    onRetry = { profileReload++ },
+                    onSaved = { profile = it },
+                    onDirtyChange = { profileDirty = it },
+                    onSavingChange = { profileSaving = it },
+                    saveRequests = profileSaveRequests,
+                    notify = { scope.launch { notify(it) } },
+                    onDeleteAccount = { closingAccount = true },
+                    onSessionExpired = ::sessionExpired,
+                )
+            } else if (destination == Destination.TEAM) {
+                TeamScreen(session, clinic, snackbar, onEditClinic = { openClinicEditor(clinic) }, onSessionExpired = ::sessionExpired)
+            } else if (destination == Destination.CLINICS) {
+                val draft = clinicDraft
+                if (draft != null) {
+                    key(draft) {
+                        ClinicEditor(
+                            draft, savingClinic,
+                            onSave = { saveClinic(draft, it) },
+                            onDirtyChange = { clinicDirty = it },
+                            saveRequests = clinicSaveRequests,
+                            footer = {
+                                // R-33: only the administrator exports or ends a saved clinic.
+                                if (draft.id != 0L && draft.isAdmin) ClinicDangerZone(
+                                    session, draft, notify = { scope.launch { notify(it) } },
+                                    onTerminated = { clinicDraft = null; onClinicTerminated(draft) },
+                                    onSessionExpired = ::sessionExpired,
+                                )
+                            },
+                        )
+                    }
+                } else {
+                    ClinicsList(clinics, activeId = clinic.id, onUse = ::switchTo, onEdit = openClinicEditor, onDelete = { clinicToDelete = it })
+                }
+            } else if (patient == null && destination == Destination.DASHBOARD) {
+                DashboardScreen(
+                    session.token, clinic, session.email, snackbar, onSessionExpired = ::sessionExpired,
+                    onOpenAppointment = { goTo(Destination.AGENDA) }, // the agenda opens on today, the day shown
+                    profile = profile,
+                    hasPatient = if (loading || loadFailed) null else patients.any { it.clinicId == clinic.id },
+                    onOpenStep = { step ->
+                        when (step) {
+                            FirstStep.PROFILE -> goTo(Destination.PROFILE)
+                            FirstStep.BRANCHES -> openClinicEditor(clinic)
+                            FirstStep.TEAM -> goTo(Destination.TEAM)
+                            FirstStep.SCHEDULE -> { openSchedules = true; goTo(Destination.AGENDA) }
+                            FirstStep.PATIENT -> createPatient(null)
+                        }
+                    },
+                    branchId = branchFilter,
+                )
+            } else if (patient == null && destination == Destination.AGENDA) {
+                AgendaScreen(
+                    session.token, clinic, session.email, patients, snackbar, bookRequests,
+                    onSessionExpired = ::sessionExpired, onOpenConsultation = ::openConsultation,
+                    branchId = branchFilter, openSchedules = openSchedules,
+                )
+            } else if (patient == null && destination == Destination.PATIENTS) {
+                when {
+                    loading -> CenteredState { CircularProgressIndicator() }
+                    loadFailed -> CenteredState {
+                        RetryEmptyState(Res.string.patients_error_title, Res.string.patients_error_body, onRetry = { reload++ })
+                    }
+                    else -> PatientsTable(
+                        patients, onPatientClick = { selectedPatient = it },
+                        canDelete = { it.clinicId == clinic.id }, onDelete = { patientToDelete = it },
+                        pagination = patientsPage,
+                    )
+                }
+            } else if (patient == null) {
+                CenteredState { NoPatientSelected() }
+            } else if (section == PatientSection.HISTORY) {
+                ConsultationsScreen(
+                    session.token, clinic, patient.document, profile?.specialty, snackbar,
+                    onBack = { openSection = null }, onSessionExpired = ::sessionExpired,
+                    canPrescribe = staff.prescribes,
+                    myEmail = session.email,
+                    missingRepresentative = patient.missingRepresentative(today()),
+                    documentType = patient.documentType,
+                    allergies = patient.allergies,
+                    noKnownAllergies = patient.noKnownAllergies,
+                    onAddRepresentative = if (editable) ({ editPatient(patient, NewPatientStep.REPRESENTATIVE) }) else null,
+                    // R-42 (F3): until the profile loads, assume it's incomplete; the server checks anyway.
+                    issuerGaps = profile?.issuerGaps() ?: IssuerGap.entries.toSet(),
+                    onOpenProfile = { goTo(Destination.PROFILE) },
+                    newRequested = newRequestedIn == PatientSection.HISTORY && canConsult,
+                    onNewHandled = { newRequestedIn = null },
+                    onOrderExams = { id -> examConsultation = id; requestNew(PatientSection.EXAMS) },
+                )
+            } else if (section == PatientSection.PRESCRIPTIONS) {
+                PatientPrescriptionsScreen(session.token, clinic.id, patient.document, snackbar, onBack = { openSection = null }, onSessionExpired = ::sessionExpired)
+            } else if (section == PatientSection.EXAMS) {
+                ExamOrdersScreen(
+                    session.token, clinic, patient.document, session.email, snackbar, onBack = { openSection = null }, onSessionExpired = ::sessionExpired,
+                    newRequested = newRequestedIn == PatientSection.EXAMS, newOn = examConsultation,
+                    onNewHandled = { newRequestedIn = null; examConsultation = null },
+                )
+            } else if (section == PatientSection.PERSONAL) {
+                PatientPersonalScreen(patient, nameShown = nameShownFor == patient.document, onBack = { openSection = null })
+            } else if (section == PatientSection.ALLERGIES) {
+                PatientBaselineScreen(
+                    patient, onBack = { openSection = null }, onShowHistory = { showVersions(patient) },
+                    onRecord = if (editable) ({ editPatient(patient, NewPatientStep.HEALTH) }) else null,
+                )
+                versionsShown?.let { PatientVersionsDialog(it, patient, nameShownFor == patient.document, onDismiss = { versionsShown = null }) }
+            } else if (section == PatientSection.APPOINTMENTS) {
+                PatientAppointments(
+                    session.token, clinic, patient, session.email, snackbar,
+                    onBack = { openSection = null }, onOpenConsultation = ::openConsultation, onSessionExpired = ::sessionExpired,
+                    newRequested = newRequestedIn == PatientSection.APPOINTMENTS, onNewHandled = { newRequestedIn = null },
+                )
+            } else {
+                PatientOverview(
+                    patient,
+                    onSectionClick = { openSection = it },
+                    showClinical = staff.seesClinical,
+                    nameShown = nameShownFor == patient.document,
+                    onShowName = { revealName(patient) },
+                )
+                versionsShown?.let { PatientVersionsDialog(it, patient, nameShownFor == patient.document, onDismiss = { versionsShown = null }) }
+            }
+        }
+
         Row(Modifier.fillMaxSize().searchModalBackground(searchOpen)) { // H14: hidden from screen readers under the palette
         if (rail) AppNavigationRail(destination, destinationsFor(clinic), ::goTo)
         Scaffold(
@@ -545,7 +762,7 @@ fun MainScreen(
             topBar = {
                 Column {
                     ClinicTopBar(
-                        wide, searchOpen, session, profile ?: Profile(email = session.email), clinic, clinics,
+                        wide, contentMax, searchOpen, session, profile ?: Profile(email = session.email), clinic, clinics,
                         branch = activeBranch,
                         branchLabel = activeBranch?.name ?: if (clinic.isAdmin && clinic.branches.size > 1) stringResource(Res.string.branch_all) else null,
                         // Only the administrator works across branches; with one branch there is nothing to pick.
@@ -567,210 +784,27 @@ fun MainScreen(
             floatingActionButton = {
                 if (!wide) pageAction?.let { action ->
                     val icon = action.icon
-                    if (icon == null) ExtendedFloatingActionButton(onClick = action.onClick) { Text(stringResource(action.label)) }
-                    else ExtendedFloatingActionButton(
-                        onClick = action.onClick,
-                        icon = { Icon(painterResource(icon), contentDescription = null) },
-                        text = { Text(stringResource(action.label)) },
-                    )
+                    PageActionTooltip {
+                        if (icon == null) ExtendedFloatingActionButton(onClick = action.onClick) { Text(stringResource(action.label)) }
+                        else ExtendedFloatingActionButton(
+                            onClick = action.onClick,
+                            icon = { Icon(painterResource(icon), contentDescription = null) },
+                            text = { Text(stringResource(action.label)) },
+                        )
+                    }
                 }
             },
             snackbarHost = { SnackbarHost(snackbar) },
         ) { padding ->
             // A5: the keyboard pushes the page up (beyond the bottom bar it covers) so the focused field stays in sight.
-            ContentColumn(Modifier.padding(padding).consumeWindowInsets(padding).imePadding()) {
+            ContentColumn(Modifier.padding(padding).consumeWindowInsets(padding).imePadding(), contentMax) {
                 Spacer(Modifier.height(if (wide) 40.dp else 24.dp))
-                val current = selectedPatient
-                if (patientOpen && current != null) {
-                    // The band is the patient's title row: «Pacientes ›» replaces the page title.
-                    PatientBand(
-                        current, nameShown = nameShownFor == current.document, showClinical = staff.seesClinical,
-                        onOpenList = { goTo(Destination.PATIENTS) },
-                    ) {
-                        if (wide) pageAction?.let { PageActionButton(it, Modifier.padding(start = 8.dp)) }
-                        if (section == null) {
-                            PatientMenu(
-                                current,
-                                onEdit = if (editable) ({ editPatient(current) }) else null,
-                                // R-21: the history is clinical data; the server refuses it to the rest too.
-                                onDownloadPdf = if (staff.seesClinical) ({ downloadPdf(current) }) else null,
-                                onExport = if (staff.seesClinical) ({ exportPatient(current) }) else null,
-                                onShowVersions = { showVersions(current) },
-                                onToggleCatastrophic = if (recordLoaded && staff.seesClinical) ({ toggleCatastrophic(current) }) else null,
-                                onEraseContact = if (clinic.isAdmin && current.clinicId == clinic.id) ({ patientToErase = current }) else null,
-                                onDelete = if (current.clinicId == clinic.id) ({ patientToDelete = current }) else null,
-                            )
-                            IconButton(onClick = { selectedPatient = null }) {
-                                Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.patient_close))
-                            }
-                        }
-                    }
-                } else {
-                    // A form page's save sits in its title row, with «Cambios sin guardar» beside it (below on phones).
-                    val draft = clinicDraft
-                    val unsaved = when {
-                        editingClinic -> clinicDirty && draft?.id != 0L
-                        destination == Destination.PROFILE -> profileDirty
-                        else -> false
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (editingClinic) {
-                            // Back to the list: the page replaces it, so the way out sits where the eye starts.
-                            WithTooltip(stringResource(Res.string.action_back)) {
-                                IconButton(onClick = { guarded { clinicDraft = null } }, modifier = Modifier.offset(x = (-12).dp)) {
-                                    Icon(painterResource(Res.drawable.ic_chevron_left), stringResource(Res.string.action_back))
-                                }
-                            }
-                        }
-                        Text(
-                            when {
-                                draft == null || !editingClinic -> stringResource(destination.label)
-                                draft.id == 0L -> stringResource(Res.string.clinic_new)
-                                else -> stringResource(Res.string.clinic_edit)
-                            },
-                            style = MaterialTheme.typography.headlineMedium,
-                            modifier = Modifier.weight(1f).then(if (editingClinic) Modifier.offset(x = (-8).dp) else Modifier),
-                        )
-                        if (unsaved && wide) UnsavedHint(Modifier.padding(end = 16.dp))
-                        when {
-                            editingClinic && draft != null -> LoadingButton(
-                                stringResource(if (draft.id == 0L) Res.string.clinic_save else Res.string.action_save_changes), loading = savingClinic, onClick = { clinicSaveRequests++ },
-                                enabled = draft.id == 0L || clinicDirty,
-                            )
-                            destination == Destination.PROFILE && profile != null -> LoadingButton(
-                                stringResource(Res.string.profile_save), loading = profileSaving, onClick = { profileSaveRequests++ },
-                                enabled = profileDirty,
-                            )
-                            wide -> pageAction?.let { PageActionButton(it) }
-                        }
-                    }
-                    if (unsaved && !wide) UnsavedHint()
-                }
-                val patient = current
-                if (destination == Destination.SETTINGS) {
-                    SettingsScreen(session.email, settingsTab, onTabChange = { settingsTab = it })
-                } else if (destination == Destination.PROFILE) {
-                    ProfileScreen(
-                        session, clinic, profile, profileFailed,
-                        onRetry = { profileReload++ },
-                        onSaved = { profile = it },
-                        onDirtyChange = { profileDirty = it },
-                        onSavingChange = { profileSaving = it },
-                        saveRequests = profileSaveRequests,
-                        notify = { scope.launch { notify(it) } },
-                        onDeleteAccount = { closingAccount = true },
-                        onSessionExpired = ::sessionExpired,
-                    )
-                } else if (destination == Destination.TEAM) {
-                    TeamScreen(session, clinic, snackbar, onEditClinic = { openClinicEditor(clinic) }, onSessionExpired = ::sessionExpired)
-                } else if (destination == Destination.CLINICS) {
-                    val draft = clinicDraft
-                    if (draft != null) {
-                        key(draft) {
-                            ClinicEditor(
-                                draft, savingClinic,
-                                onSave = { saveClinic(draft, it) },
-                                onDirtyChange = { clinicDirty = it },
-                                saveRequests = clinicSaveRequests,
-                                footer = {
-                                    // R-33: only the administrator exports or ends a saved clinic.
-                                    if (draft.id != 0L && draft.isAdmin) ClinicDangerZone(
-                                        session, draft, notify = { scope.launch { notify(it) } },
-                                        onTerminated = { clinicDraft = null; onClinicTerminated(draft) },
-                                        onSessionExpired = ::sessionExpired,
-                                    )
-                                },
-                            )
-                        }
-                    } else {
-                        ClinicsList(clinics, activeId = clinic.id, onUse = ::switchTo, onEdit = openClinicEditor, onDelete = { clinicToDelete = it })
-                    }
-                } else if (patient == null && destination == Destination.DASHBOARD) {
-                    DashboardScreen(
-                        session.token, clinic, session.email, snackbar, onSessionExpired = ::sessionExpired,
-                        onOpenAppointment = { goTo(Destination.AGENDA) }, // the agenda opens on today, the day shown
-                        profile = profile,
-                        hasPatient = if (loading || loadFailed) null else patients.any { it.clinicId == clinic.id },
-                        onOpenStep = { step ->
-                            when (step) {
-                                FirstStep.PROFILE -> goTo(Destination.PROFILE)
-                                FirstStep.BRANCHES -> openClinicEditor(clinic)
-                                FirstStep.TEAM -> goTo(Destination.TEAM)
-                                FirstStep.SCHEDULE -> { openSchedules = true; goTo(Destination.AGENDA) }
-                                FirstStep.PATIENT -> createPatient(null)
-                            }
-                        },
-                        branchId = branchFilter,
-                    )
-                } else if (patient == null && destination == Destination.AGENDA) {
-                    AgendaScreen(
-                        session.token, clinic, session.email, patients, snackbar, bookRequests,
-                        onSessionExpired = ::sessionExpired, onOpenConsultation = ::openConsultation,
-                        branchId = branchFilter, openSchedules = openSchedules,
-                    )
-                } else if (patient == null && destination == Destination.PATIENTS) {
-                    when {
-                        loading -> CenteredState { CircularProgressIndicator() }
-                        loadFailed -> CenteredState {
-                            RetryEmptyState(Res.string.patients_error_title, Res.string.patients_error_body, onRetry = { reload++ })
-                        }
-                        else -> PatientsTable(
-                            patients, onPatientClick = { selectedPatient = it },
-                            canDelete = { it.clinicId == clinic.id }, onDelete = { patientToDelete = it },
-                        )
-                    }
-                } else if (patient == null) {
-                    CenteredState { NoPatientSelected() }
-                } else if (section == PatientSection.HISTORY) {
-                    ConsultationsScreen(
-                        session.token, clinic, patient.document, profile?.specialty, snackbar,
-                        onBack = { openSection = null }, onSessionExpired = ::sessionExpired,
-                        canPrescribe = staff.prescribes,
-                        myEmail = session.email,
-                        missingRepresentative = patient.missingRepresentative(today()),
-                        documentType = patient.documentType,
-                        allergies = patient.allergies,
-                        noKnownAllergies = patient.noKnownAllergies,
-                        onAddRepresentative = if (editable) ({ editPatient(patient, NewPatientStep.REPRESENTATIVE) }) else null,
-                        // R-42 (F3): until the profile loads, assume it's incomplete; the server checks anyway.
-                        issuerGaps = profile?.issuerGaps() ?: IssuerGap.entries.toSet(),
-                        onOpenProfile = { goTo(Destination.PROFILE) },
-                        newRequested = newRequestedIn == PatientSection.HISTORY && canConsult,
-                        onNewHandled = { newRequestedIn = null },
-                        onOrderExams = { id -> examConsultation = id; requestNew(PatientSection.EXAMS) },
-                    )
-                } else if (section == PatientSection.PRESCRIPTIONS) {
-                    PatientPrescriptionsScreen(session.token, clinic.id, patient.document, snackbar, onBack = { openSection = null }, onSessionExpired = ::sessionExpired)
-                } else if (section == PatientSection.EXAMS) {
-                    ExamOrdersScreen(
-                        session.token, clinic, patient.document, session.email, snackbar, onBack = { openSection = null }, onSessionExpired = ::sessionExpired,
-                        newRequested = newRequestedIn == PatientSection.EXAMS, newOn = examConsultation,
-                        onNewHandled = { newRequestedIn = null; examConsultation = null },
-                    )
-                } else if (section == PatientSection.PERSONAL) {
-                    PatientPersonalScreen(patient, nameShown = nameShownFor == patient.document, onBack = { openSection = null })
-                } else if (section == PatientSection.ALLERGIES) {
-                    PatientBaselineScreen(
-                        patient, onBack = { openSection = null }, onShowHistory = { showVersions(patient) },
-                        onRecord = if (editable) ({ editPatient(patient, NewPatientStep.HEALTH) }) else null,
-                    )
-                    versionsShown?.let { PatientVersionsDialog(it, patient, nameShownFor == patient.document, onDismiss = { versionsShown = null }) }
-                } else if (section == PatientSection.APPOINTMENTS) {
-                    PatientAppointments(
-                        session.token, clinic, patient, session.email, snackbar,
-                        onBack = { openSection = null }, onOpenConsultation = ::openConsultation, onSessionExpired = ::sessionExpired,
-                        newRequested = newRequestedIn == PatientSection.APPOINTMENTS, onNewHandled = { newRequestedIn = null },
-                    )
-                } else {
-                    PatientOverview(
-                        patient,
-                        onSectionClick = { openSection = it },
-                        showClinical = staff.seesClinical,
-                        nameShown = nameShownFor == patient.document,
-                        onShowName = { revealName(patient) },
-                    )
-                    versionsShown?.let { PatientVersionsDialog(it, patient, nameShownFor == patient.document, onDismiss = { versionsShown = null }) }
-                }
+                // A3: from Large, an open patient in Pacientes sits beside the list instead of replacing it.
+                if (listDetail) Row(Modifier.fillMaxSize()) {
+                    PatientsListPane(patientsPage, selectedPatient, onPatientClick = { selectedPatient = it }, Modifier.width(ListPaneWidth))
+                    VerticalDivider(Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(Modifier.weight(1f).fillMaxHeight()) { page() }
+                } else page()
             }
         }
         }
@@ -899,24 +933,59 @@ fun MainScreen(
     }
 }
 
-/** A shell shortcut that is a printable key or works everywhere: [deskShortcut]. */
-internal enum class DeskShortcut { SEARCH, SHORTCUTS }
+/** What a key pressed in the shell does: [deskShortcut]. */
+internal sealed interface DeskShortcut {
+    data object Search : DeskShortcut
+    data object Shortcuts : DeskShortcut
+    data object NewPatient : DeskShortcut
+    /** A7: the page's main action, whatever it is (the filled title-row button or the FAB). */
+    data object PageAction : DeskShortcut
+    /** The [index]th clinic of the switcher (0-based). */
+    data class SwitchClinic(val index: Int) : DeskShortcut
+    /** A7: the [index]th navigation destination, in rail order (0-based). */
+    data class GoTo(val index: Int) : DeskShortcut
+}
+
+/** The digit keys 1–9, for clinics (all nine) and destinations (the first six). */
+private val DigitKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
- * H1: what a key pressed in the shell opens, or null to let it through. F1 and Ctrl/⌘+K ([command]) work anywhere;
- * "?" (the shortcut list) and "/" (search) are printable, so they act only while nothing inside the shell has focus
- * ([childFocused] false): in a field they are typed. Compose doesn't say what the focused child is, so a focused
- * button also lets them through; Ctrl/⌘+K still searches from there.
+ * H1/A7: what a key pressed in the shell does, or null to let it through.
+ *
+ * The app's own modifier ([web]: Alt, browsers keep Ctrl+N and Ctrl+1–9; elsewhere Ctrl/⌘) with N is a new patient,
+ * with Shift+N the page's main action, with 1–9 a clinic. F1 and Ctrl/⌘+K ([command]) work anywhere. Alt+1–6 opens a
+ * destination, on the desktop only (on the web Alt+digits are the clinics); where Alt types a character ([altTypes],
+ * Apple's ⌥) it does so only while no field has focus. Ctrl+Alt is AltGr on Windows, which types («@», «#»): never a
+ * shortcut. "?" (the shortcut list) and "/" (search) are printable, so they act only while nothing inside the shell
+ * has focus ([childFocused] false): in a field they are typed. Compose doesn't say what the focused child is, so a
+ * focused button also lets them through; Ctrl/⌘+K still searches from there.
  *
  * @param char the key's character ([KeyEvent.utf16CodePoint]), so "?" and "/" follow the keyboard's layout.
  */
-internal fun deskShortcut(key: Key, char: Int, command: Boolean, childFocused: Boolean): DeskShortcut? = when {
-    key == Key.F1 -> DeskShortcut.SHORTCUTS
-    command && key == Key.K -> DeskShortcut.SEARCH
-    command || childFocused -> null
-    char == '?'.code -> DeskShortcut.SHORTCUTS
-    char == '/'.code -> DeskShortcut.SEARCH
-    else -> null
+internal fun deskShortcut(
+    key: Key,
+    char: Int,
+    command: Boolean,
+    childFocused: Boolean,
+    alt: Boolean = false,
+    shift: Boolean = false,
+    web: Boolean = false,
+    altTypes: Boolean = false,
+): DeskShortcut? {
+    val app = if (web) alt && !command else command && !alt
+    val digit = DigitKeys.indexOf(key)
+    return when {
+        key == Key.F1 -> DeskShortcut.Shortcuts
+        command && alt -> null // AltGr
+        command && key == Key.K -> DeskShortcut.Search
+        app && key == Key.N -> if (shift) DeskShortcut.PageAction else DeskShortcut.NewPatient
+        app && digit >= 0 -> DeskShortcut.SwitchClinic(digit)
+        !web && alt && digit in 0..5 && !(childFocused && altTypes) -> DeskShortcut.GoTo(digit)
+        command || alt || childFocused -> null
+        char == '?'.code -> DeskShortcut.Shortcuts
+        char == '/'.code -> DeskShortcut.Search
+        else -> null
+    }
 }
 
 /** Fills the body and centers [content] a bit above the middle, clear of the FAB. */
@@ -927,9 +996,9 @@ private fun CenteredState(content: @Composable () -> Unit) {
 
 /** Centered column shared by the top bar and the content, so both sit on one axis. */
 @Composable
-private fun ContentColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun ContentColumn(modifier: Modifier = Modifier, maxWidth: Dp = ContentMaxWidth, content: @Composable ColumnScope.() -> Unit) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(horizontal = 24.dp), content = content)
+        Column(Modifier.widthIn(max = maxWidth).fillMaxWidth().padding(horizontal = 24.dp), content = content)
     }
 }
 
@@ -937,6 +1006,7 @@ private fun ContentColumn(modifier: Modifier = Modifier, content: @Composable Co
 @Composable
 private fun SharedTransitionScope.ClinicTopBar(
     wide: Boolean,
+    contentMax: Dp,
     searchOpen: Boolean,
     session: AuthResponse,
     profile: Profile,
@@ -955,7 +1025,7 @@ private fun SharedTransitionScope.ClinicTopBar(
     onOpenServerSettings: () -> Unit,
 ) {
     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-        ContentColumn {
+        ContentColumn(maxWidth = contentMax) {
             Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The active clinic replaces the product brand: it is where the user works, and the control to change it.
                 // Its own 8dp padding is pulled into the gutter so the logo stays on the content axis.
@@ -1037,13 +1107,24 @@ private class PageAction(val label: StringResource, val icon: DrawableResource? 
 @Composable
 private fun PageActionButton(action: PageAction, modifier: Modifier = Modifier) {
     val icon = action.icon
-    Button(onClick = action.onClick, modifier = modifier, contentPadding = if (icon != null) ButtonDefaults.ButtonWithIconContentPadding else ButtonDefaults.ContentPadding) {
-        if (icon != null) {
-            Icon(painterResource(icon), null, Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+    Box(modifier) {
+        PageActionTooltip {
+            Button(onClick = action.onClick, contentPadding = if (icon != null) ButtonDefaults.ButtonWithIconContentPadding else ButtonDefaults.ContentPadding) {
+                if (icon != null) {
+                    Icon(painterResource(icon), null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                }
+                Text(stringResource(action.label))
+            }
         }
-        Text(stringResource(action.label))
     }
+}
+
+/** A7: the page action's shortcut (Ctrl/⌘+Shift+N) as its tooltip; nothing without a keyboard. */
+@Composable
+private fun PageActionTooltip(content: @Composable () -> Unit) {
+    val hint = pageActionHint()
+    if (hint == null) content() else WithTooltip(hint, content)
 }
 
 /** «Cambios sin guardar», next to a form page's save. */

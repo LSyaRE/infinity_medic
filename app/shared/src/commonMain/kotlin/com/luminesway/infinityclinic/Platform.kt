@@ -68,6 +68,21 @@ fun appShortcutHint(key: String): String? = platform.commandKey?.let {
     if (!platform.appKeyIsAlt) it + key else if (it == "⌘") "⌥$key" else "Alt $key"
 }
 
+/** Hint for the page's main action: the app's modifier plus Shift ("Ctrl Shift N", "⌘⇧N", "Alt Shift N" on the web). */
+fun pageActionHint(): String? = appShortcutHint(if (platform.commandKey == "⌘") "⇧N" else "Shift N")
+
+/**
+ * Hint for Alt/⌥+1–6 (navigation destinations), or null where it doesn't exist: touch devices, and the web, where
+ * Alt+digits switch clinics.
+ */
+fun destinationShortcutHint(): String? = platform.commandKey?.takeIf { !platform.appKeyIsAlt }?.let { if (it == "⌘") "⌥1–6" else "Alt 1–6" }
+
+/** Whether this platform's app shortcuts use Alt (the web): see [Platform.appKeyIsAlt]. */
+val appKeyIsAlt: Boolean get() = platform.appKeyIsAlt
+
+/** Whether Alt/⌥ with a key types a character here (Apple keyboards: ⌥1 is «¡»), so in a field it isn't a shortcut. */
+val altTypes: Boolean get() = platform.commandKey == "⌘"
+
 /** Whether [event] holds the modifier of the app's own shortcuts on this platform. */
 fun isAppShortcut(event: KeyEvent): Boolean =
     if (platform.appKeyIsAlt) event.isAltPressed else event.isCtrlPressed || event.isMetaPressed

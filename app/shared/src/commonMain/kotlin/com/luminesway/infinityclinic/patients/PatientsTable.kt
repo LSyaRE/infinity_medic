@@ -16,7 +16,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
+import com.luminesway.infinityclinic.ui.Pagination
 import com.luminesway.infinityclinic.ui.PaginationBar
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.tooling.preview.Preview
+import kotlinx.datetime.LocalDate
 import com.luminesway.infinityclinic.ui.rememberPagination
 import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -32,6 +41,7 @@ const val PATIENTS_PAGE_SIZE = 20
 /**
  * Paged patients table. Wide: name | document | age | ⋮. Narrow: the document moves under the name.
  * [canDelete]: whether the row's ⋮ offers "Eliminar paciente" (patients of the active clinic, not shared ones).
+ * [pagination]: pass the one [PatientsListPane] uses, so the list beside a patient (A3) opens on the same page.
  */
 @Composable
 fun PatientsTable(
@@ -40,9 +50,9 @@ fun PatientsTable(
     canDelete: (PatientSummary) -> Boolean,
     onDelete: (PatientSummary) -> Unit,
     modifier: Modifier = Modifier,
+    pagination: Pagination<PatientSummary> = rememberPagination(patients, PATIENTS_PAGE_SIZE),
 ) {
     val colors = MaterialTheme.colorScheme
-    val pagination = rememberPagination(patients, PATIENTS_PAGE_SIZE)
 
     if (patients.isEmpty()) {
         Box(modifier.fillMaxSize().padding(bottom = 96.dp), contentAlignment = Alignment.Center) { EmptyPatients() }
@@ -84,12 +94,7 @@ private fun PatientRow(patient: PatientSummary, wide: Boolean, onClick: () -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(32.dp).background(colors.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(patient.initials, style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
-            }
+            PatientAvatar(patient)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(patient.displayLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -119,6 +124,70 @@ private fun PatientRow(patient: PatientSummary, wide: Boolean, onClick: () -> Un
     }
 }
 
+/**
+ * A3: the patients list beside the open record on wide windows (Large): avatar, name and document per row, the open
+ * patient highlighted, the table's pagination below. A click swaps the record on the right; the list stays, with its
+ * page and scroll. Opening a patient who is on another page (from search) turns to that page and scrolls them into view.
+ *
+ * @param pagination the table's ([PatientsTable]), so the list opens on the page the table was on.
+ * @param selected the open patient, highlighted; null highlights nothing.
+ * @param onPatientClick called with the clicked row's patient.
+ */
+@Composable
+fun PatientsListPane(
+    pagination: Pagination<PatientSummary>,
+    selected: PatientSummary?,
+    onPatientClick: (PatientSummary) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    fun isSelected(p: PatientSummary) = selected != null && p.clinicId == selected.clinicId && p.document == selected.document
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, pagination.pageItems.indexOfFirst(::isSelected)))
+    LaunchedEffect(selected?.clinicId, selected?.document) {
+        val index = pagination.items.indexOfFirst(::isSelected).takeIf { it >= 0 } ?: return@LaunchedEffect
+        pagination.goTo(index / pagination.pageSize)
+        val row = index % pagination.pageSize
+        if (list.layoutInfo.visibleItemsInfo.none { it.index == row }) list.scrollToItem(row)
+    }
+    Column(modifier) {
+        LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(bottom = 8.dp)) {
+            items(pagination.pageItems, key = { "${it.clinicId}/${it.document}" }) { patient ->
+                val active = isSelected(patient)
+                Row(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                        .background(if (active) colors.secondaryContainer else Color.Transparent)
+                        .selectable(selected = active, onClick = { onPatientClick(patient) })
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PatientAvatar(patient)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            patient.displayLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (active) colors.onSecondaryContainer else colors.onSurface,
+                        )
+                        Text(
+                            patient.document, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                            color = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        PaginationBar(pagination)
+    }
+}
+
+/** The 32dp initials circle of a list row. */
+@Composable
+private fun PatientAvatar(patient: PatientSummary) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.size(32.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+        Text(patient.initials, style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+    }
+}
+
 @Composable
 private fun HeaderCell(text: String, modifier: Modifier, align: TextAlign = TextAlign.Start) {
     Text(
@@ -128,4 +197,16 @@ private fun HeaderCell(text: String, modifier: Modifier, align: TextAlign = Text
         textAlign = align,
         modifier = modifier,
     )
+}
+
+@Preview
+@Composable
+private fun PatientsListPanePreview() {
+    val patients = listOf(
+        PatientSummary("Mora", "Lucía", "0912345678", LocalDate(1990, 4, 2)),
+        PatientSummary("Paredes", "Andrés", "1712345678", LocalDate(1984, 11, 20)),
+    )
+    MaterialTheme {
+        PatientsListPane(rememberPagination(patients, PATIENTS_PAGE_SIZE), selected = patients[1], onPatientClick = {}, Modifier.width(340.dp))
+    }
 }

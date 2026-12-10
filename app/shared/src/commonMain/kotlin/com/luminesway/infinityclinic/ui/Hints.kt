@@ -2,6 +2,8 @@ package com.luminesway.infinityclinic.ui
 
 import com.luminesway.infinityclinic.shortcutHint
 import com.luminesway.infinityclinic.appShortcutHint
+import com.luminesway.infinityclinic.destinationShortcutHint
+import com.luminesway.infinityclinic.pageActionHint
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -76,14 +78,30 @@ fun KeyHint(text: String) {
     )
 }
 
+/**
+ * A7: Ctrl/⌘+Enter runs [action], the main button of a form dialog's current step (Siguiente, Revisar, Guardar…).
+ * Put it on the dialog's surface, so it works from any field; [action] checks itself whether the button is enabled.
+ */
+fun Modifier.onSubmitShortcut(action: () -> Unit): Modifier = onPreviewKeyEvent { event ->
+    val submit = event.type == KeyEventType.KeyDown && (event.isCtrlPressed || event.isMetaPressed) &&
+        (event.key == Key.Enter || event.key == Key.NumPadEnter)
+    if (submit) action()
+    submit
+}
+
 /** Every keyboard shortcut of the app, opened with "?" / F1 or from the account menu. */
 @Composable
 fun ShortcutsDialog(onDismiss: () -> Unit) {
     val rows = listOf(
         listOf(shortcutHint("K") ?: "Ctrl K", "/") to Res.string.shortcut_search,
         listOf(appShortcutHint("N") ?: "Ctrl N") to Res.string.patients_create,
+        listOf(pageActionHint() ?: "Ctrl Shift N") to Res.string.shortcut_page_action,
+        listOf(shortcutHint("Enter") ?: "Ctrl Enter") to Res.string.shortcut_step_primary,
         listOf(appShortcutHint("1–9") ?: "Ctrl 1–9") to Res.string.shortcut_switch_clinic,
         listOf(appShortcutHint("S") ?: "Ctrl S") to Res.string.shortcut_save_clinic,
+    ) + listOfNotNull(
+        destinationShortcutHint()?.let { listOf(it) to Res.string.shortcut_destination }, // desktop only (web: clinics)
+    ) + listOf(
         listOf("?", "F1") to Res.string.shortcut_help,
         listOf("Esc") to Res.string.shortcut_close,
     )
