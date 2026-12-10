@@ -66,18 +66,28 @@ var serverUp by mutableStateOf<Boolean?>(null)
 var clientOutdated by mutableStateOf(false)
     internal set
 
-/** Checks the server periodically and shows a snackbar whenever the connection state changes. */
+/**
+ * H7: whether a check that found the server [up] shows a snackbar, given the last state shown ([lastUp], null before
+ * the first check or after «Reintentar») and whether the connection was [lost] earlier in this session. "Disconnected"
+ * shows on every change to it; "connected" only when the connection comes back, never on start or sign-in.
+ */
+internal fun showsServerNotice(up: Boolean, lastUp: Boolean?, lost: Boolean): Boolean = up != lastUp && (!up || lost)
+
+/** Checks the server periodically and shows a snackbar when the connection is lost or comes back ([showsServerNotice]). */
 @Composable
 fun ServerStatusWatcher(snackbar: SnackbarHostState) {
     // Restarts when Settings › Server points somewhere else, so the new server is checked at once.
     LaunchedEffect(currentServerUrl) {
         val retryNow = Channel<Unit>(Channel.CONFLATED)
         var lastUp: Boolean? = null
+        var lost = false
         while (true) {
             val up = isServerUp()
             serverUp = up
-            if (up != lastUp) {
-                lastUp = up
+            val show = showsServerNotice(up, lastUp, lost)
+            if (!up) lost = true
+            if (up != lastUp) lastUp = up
+            if (show) {
                 snackbar.currentSnackbarData?.dismiss()
                 // showSnackbar suspends until dismissed, so it runs apart from the polling loop.
                 launch {

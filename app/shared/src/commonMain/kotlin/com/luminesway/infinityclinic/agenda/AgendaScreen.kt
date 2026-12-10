@@ -18,6 +18,8 @@ import com.luminesway.infinityclinic.resources.*
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.AppointmentRow
 import com.luminesway.infinityclinic.ui.ChoiceField
+import com.luminesway.infinityclinic.ui.DialogError
+import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.EmptyState
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
@@ -93,21 +95,32 @@ internal fun AppointmentItems(
     val api = remember { AgendaApi() }
     val scope = rememberCoroutineScope()
     var cancelling by remember { mutableStateOf<Appointment?>(null) }
+    // While cancelling: the request in flight, and why it failed (H9, H10: shown in the dialog, not behind it).
+    var moving by remember { mutableStateOf(false) }
+    var cancelError by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf<Pair<Appointment, List<AppointmentEvent>>?>(null) }
     suspend fun notify(text: StringResource) {
         snackbar.currentSnackbarData?.dismiss()
         snackbar.showSnackbar(getString(text), withDismissAction = true)
     }
     fun move(a: Appointment, change: StatusChange) = scope.launch {
-        when (api.change(token, clinic.id, a.id, change)) {
+        moving = true
+        cancelError = null
+        val result = api.change(token, clinic.id, a.id, change)
+        moving = false
+        // A failed cancellation says why inside its dialog, which stays open with the reason typed.
+        suspend fun fail(text: StringResource) {
+            if (cancelling != null) cancelError = getString(text) else notify(text)
+        }
+        when (result) {
             is ApiResult.Ok -> {
                 cancelling = null
                 onChanged()
                 if (change.status == AppointmentStatus.IN_PROGRESS) onOpenConsultation(a)
             }
             ApiResult.SessionExpired -> onSessionExpired()
-            ApiResult.Rejected, ApiResult.Conflict -> { onChanged(); notify(Res.string.appointment_change_refused) }
-            ApiResult.Failed -> notify(Res.string.appointment_change_failed)
+            ApiResult.Rejected, ApiResult.Conflict -> { onChanged(); fail(Res.string.appointment_change_refused) }
+            ApiResult.Failed -> fail(Res.string.appointment_change_failed)
         }
     }
     fun showHistory(a: Appointment) = scope.launch {
@@ -134,34 +147,58 @@ internal fun AppointmentItems(
             AppointmentRow(a, showProfessional = showProfessional, showDate = showDate, actions = actions)
         }
     }
-    cancelling?.let { a -> CancelDialog(a, onConfirm = { move(a, StatusChange(AppointmentStatus.CANCELLED, it)) }, onDismiss = { cancelling = null }) }
+    cancelling?.let { a ->
+        CancelDialog(
+            a, moving, cancelError,
+            onConfirm = { move(a, StatusChange(AppointmentStatus.CANCELLED, it)) }, onDismiss = { cancelling = null; cancelError = null },
+        )
+    }
     history?.let { (a, events) -> HistoryDialog(a, events, onDismiss = { history = null }) }
 }
 
-/** Asks why an appointment is cancelled: required, administrative (R-21), at most [MAX_CANCEL_REASON]. */
+/**
+ * Asks why an appointment is cancelled: required, administrative (R-21), at most [MAX_CANCEL_REASON]. While [moving]
+ * the buttons are disabled and the confirm shows a spinner; [error] is why the last try failed. Closing it with a
+ * reason typed asks to discard it first.
+ */
 @Composable
-private fun CancelDialog(a: Appointment, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+private fun CancelDialog(a: Appointment, moving: Boolean, error: String?, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var reason by remember { mutableStateOf("") }
+    var confirmDiscard by remember { mutableStateOf(false) }
     val valid = reason.isNotBlank() && reason.trim().length <= MAX_CANCEL_REASON
+    val close: () -> Unit = { if (!moving) { if (reason.isNotBlank()) confirmDiscard = true else onDismiss() } }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = close,
         title = { Text(stringResource(Res.string.appointment_cancel_title, a.patientLabel ?: a.document, a.start.hhmm())) },
         text = {
-            OutlinedTextField(
-                reason, { reason = it.take(MAX_CANCEL_REASON) },
-                label = { Text(stringResource(Res.string.appointment_cancel_reason)) },
-                supportingText = { Text(stringResource(Res.string.appointment_cancel_hint)) },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column {
+                OutlinedTextField(
+                    reason, { reason = it.take(MAX_CANCEL_REASON) },
+                    label = { Text(stringResource(Res.string.appointment_cancel_reason)) },
+                    supportingText = { Text(stringResource(Res.string.appointment_cancel_hint)) },
+                    enabled = !moving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    DialogError(error)
+                }
+            }
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(reason.trim()) }, enabled = valid,
+                onClick = { onConfirm(reason.trim()) }, enabled = valid && !moving,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text(stringResource(Res.string.appointment_action_cancel)) }
+            ) {
+                if (moving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                else Text(stringResource(Res.string.appointment_action_cancel))
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.appointment_keep)) } },
+        dismissButton = { TextButton(onClick = close, enabled = !moving) { Text(stringResource(Res.string.appointment_keep)) } },
     )
+    if (confirmDiscard) {
+        DiscardDialog(stringResource(Res.string.appointment_cancel_discard_title), onKeepEditing = { confirmDiscard = false }, onDiscard = onDismiss)
+    }
 }
 
 /** The appointment's trail (F8): every status or time change, with who and when. */
@@ -229,8 +266,11 @@ fun AgendaScreen(
     // Health staff see only their own agenda (R-21): the filter would offer nothing.
     val ownOnly = !clinic.isAdmin && clinic.role == Role.WORKER && clinic.myStaffType.seesClinical
 
+    // H3: only presses made while this screen is shown open the dialog; coming back to the agenda doesn't replay one.
+    var handledRequests by remember { mutableStateOf(bookRequests) }
     LaunchedEffect(bookRequests) {
-        if (bookRequests > 0) {
+        if (bookRequests > handledRequests) {
+            handledRequests = bookRequests
             // The header's branch, unless the professional filtered on doesn't work there.
             val pro = schedules.firstOrNull { it.email == professional }
             val branch = branchId?.takeIf { id -> pro == null || pro.hours.any { it.branchId == id } }

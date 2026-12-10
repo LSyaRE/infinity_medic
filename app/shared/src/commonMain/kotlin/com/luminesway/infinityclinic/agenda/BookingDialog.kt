@@ -15,6 +15,8 @@ import com.luminesway.infinityclinic.patients.matches
 import com.luminesway.infinityclinic.resources.*
 import com.luminesway.infinityclinic.ui.ChoiceField
 import com.luminesway.infinityclinic.ui.DateField
+import com.luminesway.infinityclinic.ui.DialogError
+import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.hhmm
 import kotlinx.coroutines.launch
@@ -26,7 +28,8 @@ import org.jetbrains.compose.resources.stringResource
  * branch. Fields in order: patient → professional → branch → day → free slot → note for reception (R-21: never
  * clinical). Opened from the patient's file, the patient comes filled in; from a free slot of the agenda, everything
  * but the patient; a branch in [initial] is kept for any professional who works there. Only professionals and branches the account may book are offered ([seesAppointment], R-21). If the
- * slot was just taken (409), the slots reload and it says so.
+ * slot was just taken (409), the slots reload and it says so above the buttons, like any failure. Closing it with
+ * something picked or typed asks to discard first; while it saves nothing else can be pressed.
  *
  * @param patients whom to pick from; unused when [initial] already names the patient.
  * @param onBooked runs with the appointment as stored, after the server accepted it.
@@ -52,6 +55,9 @@ fun BookingDialog(
     var query by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<StringResource?>(null) }
+    var dayValid by remember { mutableStateOf(true) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val cancel: () -> Unit = { if (!saving) { if (draft != initial || query.isNotBlank()) confirmDiscard = true else onDismiss() } }
     val patientFixed = initial.document != null
 
     fun branchesOf(pro: ProfessionalSchedule) = clinic.branches.filter { b -> pro.hours.any { it.branchId == b.id } && clinic.mayBook(pro.email, b.id, me) }
@@ -94,10 +100,10 @@ fun BookingDialog(
     val noteError = AppointmentError.NOTE_TOO_LONG in draft.errors()
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
-        onDismissRequest = onDismiss,
+        onDismissRequest = cancel,
         title = { Text(stringResource(if (rescheduling == null) Res.string.booking_title else Res.string.booking_reschedule_title)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        text = { Column {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // 1. Patient
                 val chosen = rescheduling?.patientLabel ?: patients.firstOrNull { it.document == draft.document }?.displayLabel ?: draft.document
                 if (chosen != null) {
@@ -141,7 +147,10 @@ fun BookingDialog(
                 }
                 // 4. Day
                 val today = clinic.nowIn(draft.branchId).date
-                DateField(draft.date, { draft = draft.copy(date = it, slot = null) }, stringResource(Res.string.booking_day), min = today)
+                DateField(
+                    draft.date, { draft = draft.copy(date = it, slot = null) }, stringResource(Res.string.booking_day), min = today,
+                    required = true, onValidityChange = { dayValid = it },
+                )
                 // 5. Slot
                 val free = slots
                 when {
@@ -167,15 +176,21 @@ fun BookingDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                problem?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
-        },
+            problem?.let {
+                Spacer(Modifier.height(16.dp))
+                DialogError(stringResource(it))
+            }
+        } },
         confirmButton = {
             LoadingButton(
                 stringResource(if (rescheduling == null) Res.string.agenda_book else Res.string.appointment_action_reschedule),
-                loading = saving, onClick = ::save, enabled = draft.toAppointment() != null && !noteError,
+                loading = saving, onClick = ::save, enabled = draft.toAppointment() != null && !noteError && dayValid,
             )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
+        dismissButton = { TextButton(onClick = cancel, enabled = !saving) { Text(stringResource(Res.string.action_cancel)) } },
     )
+    if (confirmDiscard) {
+        DiscardDialog(stringResource(Res.string.booking_discard_title), onKeepEditing = { confirmDiscard = false }, onDiscard = onDismiss)
+    }
 }

@@ -11,6 +11,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.StringResource
+import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
 /** The vital signs the form asks for, in the order shown; [decimal] ones accept "36,8" or "36.8". */
@@ -32,7 +33,9 @@ enum class Vital(val label: StringResource, val decimal: Boolean) {
  * [attendedTime] ("14:30", optional, C26), which [toConsultation] joins to it. [transcribedFromPaper] marks a visit
  * first written on paper while the system was down and typed in later (R-26); it applies to today too, the usual case of an outage.
  * A08: [uid] is made once per draft, so saving it twice (a double click, a retry after a timeout) stores one consultation.
+ * Serializable for its local draft (H16, [DraftStore]), which keeps the [uid] too.
  */
+@Serializable
 data class ConsultationDraft(
     val reason: String = "",
     val history: String = "",

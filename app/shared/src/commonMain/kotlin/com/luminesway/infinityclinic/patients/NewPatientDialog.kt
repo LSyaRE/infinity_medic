@@ -21,6 +21,7 @@ import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.DialogStep
 import com.luminesway.infinityclinic.ui.StepDialog
@@ -110,6 +111,7 @@ internal fun patientSteps(showClinical: Boolean, withRepresentative: Boolean): L
  *
  * @param editing the patient to edit, as the caller sees it (already without clinical data for staff outside the
  * health chain); null registers a new one.
+ * @param error why the last save failed (offline, rejected, document taken), shown above the buttons; null for none.
  * @param initialStep the step the form opens on (the baseline section opens [NewPatientStep.HEALTH]); ignored when
  * that step isn't offered, so reception never lands on the health step (R-21).
  */
@@ -125,6 +127,7 @@ fun NewPatientDialog(
     initialBranchId: Long? = null,
     showClinical: Boolean = true,
     editing: PatientSummary? = null,
+    error: String? = null,
     initialStep: NewPatientStep = NewPatientStep.IDENTITY,
 ) {
     val p = editing
@@ -180,7 +183,9 @@ fun NewPatientDialog(
     fun errorOf(vararg kinds: PatientError) = kinds.firstOrNull { it in errors && flow.showsErrors(it.step) }?.message
 
     val steps = patientSteps(showClinical, withRepresentative)
-    val invalid = errors.mapTo(HashSet()) { it.step }
+    // H11: a half-typed birth date keeps the first step invalid, so the previous date is never saved in silence.
+    var birthDateValid by remember { mutableStateOf(true) }
+    val invalid = errors.mapTo(HashSet()) { it.step } + setOfNotNull(NewPatientStep.IDENTITY.takeIf { !birthDateValid })
     val saveValid: () -> Unit = saveValid@{
         val date = birthDate ?: return@saveValid
         // Editing keeps what the form doesn't show (clinic, branch name...); a reviewed name no longer needs review (R-01).
@@ -249,6 +254,7 @@ fun NewPatientDialog(
         saving = saving,
         onCancel = cancel,
         onSave = saveValid,
+        error = error,
         saveFromFirstStep = true,
     ) {
         when (step) {
@@ -292,6 +298,9 @@ fun NewPatientDialog(
                     error = errorOf(PatientError.BIRTH_DATE_REQUIRED, PatientError.BIRTH_DATE_FUTURE)?.let { stringResource(it) },
                     supporting = age?.let { stringResource(Res.string.new_patient_age, it) },
                     max = today,
+                    required = true,
+                    showErrors = flow.showsErrors(NewPatientStep.IDENTITY),
+                    onValidityChange = { birthDateValid = it },
                 )
                 ChipField(stringResource(Res.string.new_patient_sex), errorOf(PatientError.SEX_REQUIRED)) {
                     listOf(Sex.FEMALE to Res.string.new_patient_sex_female, Sex.MALE to Res.string.new_patient_sex_male)
@@ -409,13 +418,11 @@ fun NewPatientDialog(
     }
 
     if (confirmDiscard) {
-        ConfirmDialog(
-            title = stringResource(if (p == null) Res.string.discard_patient_title else Res.string.discard_clinic_title),
+        DiscardDialog(
+            stringResource(if (p == null) Res.string.discard_patient_title else Res.string.discard_clinic_title),
+            onKeepEditing = { confirmDiscard = false },
+            onDiscard = onDismiss,
             body = stringResource(Res.string.discard_patient_body),
-            confirmLabel = stringResource(Res.string.action_discard),
-            dismissLabel = stringResource(Res.string.action_keep_editing),
-            onDismiss = { confirmDiscard = false },
-            onConfirm = onDismiss,
         )
     }
 }

@@ -28,6 +28,8 @@ import com.luminesway.infinityclinic.getPlatform
 import com.luminesway.infinityclinic.serverUp
 import com.luminesway.infinityclinic.clientOutdated
 import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.DiscardDialog
+import androidx.compose.ui.focus.onFocusChanged
 import com.luminesway.infinityclinic.ui.EmptyState
 import com.luminesway.infinityclinic.ui.KeyHint
 import com.luminesway.infinityclinic.ui.ShortcutsDialog
@@ -84,6 +86,8 @@ import org.jetbrains.compose.resources.stringResource
 private val ContentMaxWidth = 960.dp
 private val WideLayout = 600.dp
 private val RailLayout = 1200.dp
+/** Where a picked patient replaces the page; anywhere else, picking one goes to Pacientes first (H2). */
+private val PatientDestinations = setOf(Destination.DASHBOARD, Destination.AGENDA, Destination.PATIENTS)
 private val ClinicKeys =listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
@@ -145,6 +149,10 @@ fun MainScreen(
     var reload by remember { mutableStateOf(0) }
     var shortcutsOpen by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    // H10: why the open patient form's last save failed, shown inside it.
+    var patientError by remember { mutableStateOf<String?>(null) }
+    // H1: the shell itself has focus, not a field (or button) inside it; only then do printable keys act as shortcuts.
+    var shellFocused by remember { mutableStateOf(false) }
     // null = closed; otherwise the modal is open, prefilled with this name (from search) or empty.
     var newPatientName by remember { mutableStateOf<String?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
@@ -261,6 +269,14 @@ fun MainScreen(
         destination = picked
         selectedPatient = null
         clinicDraft = null
+    }
+    // H2: a patient picked in search or just registered opens on their overview, from any destination: pages that
+    // can't show a patient (Configuración, Equipo, Clínicas, Mi perfil) hand over to Pacientes.
+    fun openPatient(p: PatientSummary) = guarded {
+        if (destination !in PatientDestinations) destination = Destination.PATIENTS
+        clinicDraft = null
+        selectedPatient = p
+        openSection = null
     }
     // R-22: opening a record goes through the server, which logs the READ. The list row lacks clinical data and a
     // catastrophic patient's names (F1 T5, R-08, R-21), so edits wait for the record: saving the row would send them
@@ -423,7 +439,7 @@ fun MainScreen(
     }
 
     // A patient open (from Inicio, Agenda or Pacientes) replaces that page; the band names them instead of a title.
-    val patientOpen = selectedPatient != null && destination in setOf(Destination.DASHBOARD, Destination.AGENDA, Destination.PATIENTS)
+    val patientOpen = selectedPatient != null && destination in PatientDestinations
     val staff = clinic.myStaffType
     // R-21: a clinical section without seesClinical falls back to the overview.
     val section = openSection?.takeIf { !it.clinical || staff.seesClinical }
@@ -461,10 +477,10 @@ fun MainScreen(
     }
 
     // Desk shortcuts: "/" or Ctrl/⌘+K search, Ctrl/⌘+N new patient, Ctrl/⌘+1–9 clinic, "?" or F1 this list.
-    // The palette and the dialogs handle their own keys.
+    // The palette and the dialogs handle their own keys; "/" and "?" only when no field has focus (H1, [deskShortcut]).
     // Also when the clinic editor opens or closes: the button that opened it is gone and would take focus with it.
     LaunchedEffect(searchOpen, newPatientName, editingPatient, clinicDraft) { if (!searchOpen && newPatientName == null && editingPatient == null) rootFocus.requestFocus() }
-    val shortcuts = Modifier.focusRequester(rootFocus).focusable().onPreviewKeyEvent { event ->
+    val shortcuts = Modifier.focusRequester(rootFocus).onFocusChanged { shellFocused = it.isFocused }.focusable().onPreviewKeyEvent { event ->
         if (searchOpen || newPatientName != null || editingPatient != null || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val command = event.isCtrlPressed || event.isMetaPressed
         when {
@@ -472,11 +488,13 @@ fun MainScreen(
             editingClinic && event.key == Key.Escape -> { guarded { clinicDraft = null }; true }
             editingClinic && isAppShortcut(event) && event.key == Key.S -> { clinicSaveRequests++; true }
             destination == Destination.PROFILE && isAppShortcut(event) && event.key == Key.S -> { profileSaveRequests++; true }
-            event.key == Key.F1 || event.utf16CodePoint == '?'.code -> { shortcutsOpen = true; true }
             isAppShortcut(event) && event.key in ClinicKeys -> { clinics.getOrNull(ClinicKeys.indexOf(event.key))?.let(::switchTo); true }
-            command && event.key == Key.K || event.key == Key.Slash -> { searchOpen = true; true }
             isAppShortcut(event) && event.key == Key.N -> { createPatient(null); true }
-            else -> false
+            else -> when (deskShortcut(event.key, event.utf16CodePoint, command, childFocused = !shellFocused)) {
+                DeskShortcut.SEARCH -> { searchOpen = true; true }
+                DeskShortcut.SHORTCUTS -> { shortcutsOpen = true; true }
+                null -> false
+            }
         }
     }
 
@@ -513,7 +531,8 @@ fun MainScreen(
                         onMenuClick = { scope.launch { drawer.open() } },
                         onSearchClick = { searchOpen = true },
                         onShowShortcuts = { shortcutsOpen = true },
-                        onLogout,
+                        // H4: unsaved edits in the clinic editor or the profile ask before signing out drops them.
+                        onLogout = { guarded(onLogout) },
                         onOpenProfile = { goTo(Destination.PROFILE) },
                     )
                     IncidentNotice(session.token, clinic) // R-25: under the header, on every page
@@ -725,7 +744,7 @@ fun MainScreen(
             visible = searchOpen,
             patients = patients,
             onDismiss = { searchOpen = false },
-            onPatientSelected = { selectedPatient = it; searchOpen = false },
+            onPatientSelected = { searchOpen = false; openPatient(it) },
             onAddPatient = { createPatient(it) },
         )
         if (shortcutsOpen) ShortcutsDialog(onDismiss = { shortcutsOpen = false })
@@ -760,13 +779,11 @@ fun MainScreen(
             CloseAccountDialog(session, onDismiss = { closingAccount = false }, onClosed = onAccountClosed, onSessionExpired = ::sessionExpired)
         }
         pendingLeave?.let { leave ->
-            ConfirmDialog(
-                title = stringResource(Res.string.discard_clinic_title),
+            DiscardDialog(
+                stringResource(Res.string.discard_clinic_title),
+                onKeepEditing = { pendingLeave = null },
+                onDiscard = { pendingLeave = null; clinicDirty = false; profileDirty = false; leave() },
                 body = stringResource(if (destination == Destination.PROFILE) Res.string.discard_profile_body else Res.string.discard_clinic_body),
-                confirmLabel = stringResource(Res.string.action_discard),
-                dismissLabel = stringResource(Res.string.action_keep_editing),
-                onDismiss = { pendingLeave = null },
-                onConfirm = { pendingLeave = null; clinicDirty = false; profileDirty = false; leave() },
             )
         }
         editingPatient?.let { target ->
@@ -777,9 +794,11 @@ fun MainScreen(
                 initialName = "",
                 existingDocuments = emptySet(),
                 saving = saving,
-                onDismiss = { editingPatient = null },
+                error = patientError,
+                onDismiss = { editingPatient = null; patientError = null },
                 onSave = { patient ->
                     saving = true
+                    patientError = null
                     scope.launch {
                         val result = api.update(session.token, clinic.id, patient, target.document)
                         saving = false
@@ -793,9 +812,9 @@ fun MainScreen(
                             }
                             ApiResult.SessionExpired -> { editingPatient = null; sessionExpired() }
                             // A16 (R-03): another patient has, or once had, the corrected document.
-                            ApiResult.Conflict -> notify(getString(Res.string.new_patient_document_taken))
-                            ApiResult.Rejected -> notify(getString(Res.string.save_rejected))
-                            else -> notify(getString(Res.string.save_failed_offline))
+                            ApiResult.Conflict -> patientError = getString(Res.string.new_patient_document_taken)
+                            ApiResult.Rejected -> patientError = getString(Res.string.save_rejected)
+                            else -> patientError = getString(Res.string.save_failed_offline)
                         }
                     }
                 },
@@ -813,10 +832,12 @@ fun MainScreen(
                 initialName = prefill,
                 existingDocuments = patients.mapTo(HashSet()) { it.document },
                 saving = saving,
-                onDismiss = { newPatientName = null },
+                error = patientError,
+                onDismiss = { newPatientName = null; patientError = null },
                 onSave = save@{ patient ->
                     val token = session.token
                     saving = true
+                    patientError = null
                     scope.launch {
                         val result = api.create(token, clinic.id, patient)
                         saving = false
@@ -826,14 +847,14 @@ fun MainScreen(
                                 patients = listOf(result.value) + patients // newest first, so it is on page 1
                                 lastBranchId = result.value.branchId
                                 newPatientName = null
-                                selectedPatient = result.value
+                                openPatient(result.value)
                                 notify(getString(Res.string.new_patient_saved, result.value.displayLabel))
                             }
-                            ApiResult.Conflict -> notify(getString(Res.string.new_patient_document_taken))
+                            ApiResult.Conflict -> patientError = getString(Res.string.new_patient_document_taken)
                             // ponytail: the typed form is lost here; keep it across re-login if expiries become common.
                             ApiResult.SessionExpired -> { newPatientName = null; sessionExpired() }
-                            ApiResult.Rejected -> notify(getString(Res.string.save_rejected))
-                            ApiResult.Failed -> notify(getString(Res.string.save_failed_offline))
+                            ApiResult.Rejected -> patientError = getString(Res.string.save_rejected)
+                            ApiResult.Failed -> patientError = getString(Res.string.save_failed_offline)
                         }
                     }
                 },
@@ -842,6 +863,26 @@ fun MainScreen(
     }
     }
     }
+}
+
+/** A shell shortcut that is a printable key or works everywhere: [deskShortcut]. */
+internal enum class DeskShortcut { SEARCH, SHORTCUTS }
+
+/**
+ * H1: what a key pressed in the shell opens, or null to let it through. F1 and Ctrl/⌘+K ([command]) work anywhere;
+ * "?" (the shortcut list) and "/" (search) are printable, so they act only while nothing inside the shell has focus
+ * ([childFocused] false): in a field they are typed. Compose doesn't say what the focused child is, so a focused
+ * button also lets them through; Ctrl/⌘+K still searches from there.
+ *
+ * @param char the key's character ([KeyEvent.utf16CodePoint]), so "?" and "/" follow the keyboard's layout.
+ */
+internal fun deskShortcut(key: Key, char: Int, command: Boolean, childFocused: Boolean): DeskShortcut? = when {
+    key == Key.F1 -> DeskShortcut.SHORTCUTS
+    command && key == Key.K -> DeskShortcut.SEARCH
+    command || childFocused -> null
+    char == '?'.code -> DeskShortcut.SHORTCUTS
+    char == '/'.code -> DeskShortcut.SEARCH
+    else -> null
 }
 
 /** Fills the body and centers [content] a bit above the middle, clear of the FAB. */

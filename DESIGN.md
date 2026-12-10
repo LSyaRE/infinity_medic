@@ -247,7 +247,11 @@ screen follows:
 ### Dialogs
 - Actions at the bottom end: **"Cancelar" on the left, main action on the right** (Material order). The confirm of a
   destructive dialog is in `error`.
-- Clicking outside does not close a dialog with typed data; Esc and "Cancelar" do, asking to discard if needed.
+- Clicking outside does not close a dialog with typed data; Esc and "Cancelar" do, asking «¿Descartar …?» first
+  (`DiscardDialog`) when something was typed or chosen; a dialog with nothing typed closes at once. Signing out with
+  unsaved edits in the clinic editor or Mi perfil asks the same.
+- While a dialog saves, only its spinner moves: Cancelar, Volver, the stepper and Esc wait. A failed save says why
+  inside the dialog, above its buttons (`DialogError`), never only in a snackbar behind the scrim.
 - **Confirm only where it matters:** destructive or irreversible acts. Reversible ones get a snackbar with
   "Deshacer" instead of a question.
 
@@ -314,13 +318,17 @@ Every text goes through `stringResource` in both languages; the same action keep
 ## Patterns
 
 - **Shared components (`ui/`):** `LoadingButton` (filled button; a spinner in the label's place while it waits,
-  disabled meanwhile), `ConfirmDialog` (yes/no before delete, remove or discard; confirm in `error`, "Cancelar" or
-  "Seguir editando" beside it), `PasswordField` (masked, full width, password keyboard; an eye button shows or hides each field on its own),
+  disabled meanwhile), `ConfirmDialog` (yes/no before delete, remove, void or discard; confirm in `error`, "Cancelar" or
+  "Seguir editando" beside it; `loading` puts a spinner in the confirm and disables both buttons and Esc while the
+  server answers (anular, revocar), `error` keeps a failure inside it),
+  `DiscardDialog` (the «¿Descartar …?» of every form with typed data: Descartar in `error`, «Seguir editando»),
+  `DialogError` (a failed save inside its dialog, above the buttons: warning icon + `error` text, announced as a live
+  region; takes no space without an error), `PasswordField` (masked, full width, password keyboard; an eye button shows or hides each field on its own),
   `DiagnosisPicker` (CIE‑10 search field by code or words, up to 8 matches below it; the only way to enter a diagnosis, R-13),
-  `DateField` (dd/mm/yyyy typed as digits, slashes added on their own, or picked from the calendar button; only real days in `min`..`max` reach the caller, a wrong one says why in the supporting line and leaving the field brings back the last good day; every date the user enters),
+  `DateField` (dd/mm/yyyy typed as digits, slashes added on their own, or picked from the calendar button; only real days in `min`..`max` reach the caller, a wrong one says why in the supporting line; a half-typed day stays as typed, says «Fecha incompleta» once left (or once a save was tried) and reports itself invalid through `onValidityChange`, so the form blocks saving instead of storing the previous day; `required` dates also block when emptied, an emptied optional one comes back on leaving; every date the user enters),
   `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive),
   `CheckboxRow` (checkbox and its label as one toggle target; every yes/no option of a form),
-  `StepDialog` + `StepFlow` (long form in steps: one height on every step (the window's, up to 720dp) so the buttons never jump, only the fields scroll; a stepper of numbered circles joined by short lines that always fits (six in 320dp; current filled primary, ✓ / ⚠ in the error color once left; 48dp targets with «Paso n: título, estado» and a tooltip) that jumps to any step before the first invalid one, "Paso n de m · …" and hint («Opcional · …» on optional steps); Cancelar left, Volver / Siguiente / save right, in two rows below 480dp; a step's errors show when leaving it; new patient, consultation, prescription, consent),
+  `StepDialog` + `StepFlow` (long form in steps: one height on every step (the window's, up to 720dp) so the buttons never jump, only the fields scroll; a stepper of numbered circles joined by short lines that always fits (six in 320dp; current filled primary, ✓ / ⚠ in the error color once left; 48dp targets with «Paso n: título, estado» and a tooltip) that jumps to any step before the first invalid one, "Paso n de m · …" and hint («Opcional · …» on optional steps); Cancelar left, Volver / Siguiente / save right, in two rows below 480dp; a step's errors show when leaving it; while saving everything but the save spinner is disabled and Esc waits; `error` shows a failed save above the buttons; new patient, consultation, prescription, consent),
   `ReviewStep` (last step before storing a clinical record, R-12: an icon note, one complete string per kind of record (`review_note_*`, or for a correction what happens to the original), that it can't be edited once saved and which verb corrects it, then the non-blank values as `LabeledValue`s; its button names the consequence, the one before it reads «Revisar»),
   `LabeledValue` (muted `labelMedium` label above its `bodyMedium` value; every read-only field, drops out when blank),
   `SectionHeader` (back arrow, `headlineSmall` title named like its overview tile, secondary controls at the end; every screen that replaces the patient overview),
@@ -462,8 +470,21 @@ Every text goes through `stringResource` in both languages; the same action keep
   becomes "Nueva clínica" (a new clinic becomes the active one). Logos are picked with FileKit and shrunk to 256 px PNG in the app.
 - **Patients:** load from the server for the active clinic (spinner while loading; switching clinics reloads). Saving keeps the modal open (button
   disabled) until the server answers; on failure it stays open with the data and a snackbar explains.
-- **Server status:** snackbar on state change only; "disconnected" persists with a "Reintentar" action.
-- **Desktop shortcuts:** `/` or `Ctrl/⌘+K` open search, `Ctrl/⌘+N` new patient.
+- **Server status:** "Sin conexión" as a snackbar when the server stops answering, persistent with "Reintentar";
+  «Conectado con la clínica» only when the connection comes back after being lost in this session, never on start or
+  sign-in.
+- **Local drafts (H16):** the new-consultation and new-prescription forms keep a draft a second after the last change,
+  per account, clinic and patient (and consultation, for prescriptions); corrections and reissues don't. Opening the
+  form with one shows «Tienes un borrador de las HH:mm · Recuperar · Descartar» at the top of step 1. Saving or
+  discarding the form drops it. Drafts never leave the device and aren't clinical records (R-12); on the desktop they
+  are written to its encrypted store (R-23), elsewhere they stay in memory and end with the app.
+- **Clinical documents that fail to load** (prescriptions, certificates, consents in Historia clínica): one error line
+  above the consultations with an outlined "Reintentar", never an empty list that reads as "none issued".
+- **Desktop shortcuts:** `/` or `Ctrl/⌘+K` open search, `Ctrl/⌘+N` new patient; `/` and `?` act only when no field
+  has focus (in a field they are typed), `Ctrl/⌘` shortcuts and `F1` work everywhere. Picking a patient in search, or
+  saving a new one, opens them from any page (pages that can't show a patient hand over to Pacientes).
+- **Recovery phrase:** its dialog closes only with «Ya la guardé» once two groups are typed back: no Cancelar, Esc or
+  click outside.
 - **Icons:** Material Symbols paths as vector drawables in `composeResources/drawable` (`ic_*`), one style.
 
 ## Settings (Configuración)

@@ -381,6 +381,8 @@ fun ClinicForm(
     val newBranchFocus = remember { FocusRequester() }
     var focusNewBranch by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
+    // H11: permit dates with something half typed (by an id remembered beside each branch); saving waits for them.
+    var badPermits by remember { mutableStateOf(emptySet<Any>()) }
     var unreadableImage by remember { mutableStateOf(false) }
     var readingImage by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -405,7 +407,7 @@ fun ClinicForm(
     val branchViews = remember(branches.size) { List(branches.size) { BringIntoViewRequester() } }
     val submit = {
         submitted = true
-        if (errors.isEmpty() && canSave) onSubmit(draft.cleaned())
+        if (errors.isEmpty() && badPermits.isEmpty() && canSave) onSubmit(draft.cleaned())
         else if (errors.isNotEmpty()) scope.launch {
             val keys = branches.map { cleanName(it.name).lowercase() }
             val firstBadBranch = branches.indices.firstOrNull { i ->
@@ -500,8 +502,11 @@ fun ClinicForm(
                 branches.forEachIndexed { index, branch ->
                     val own = branch.validate(requireProvince = true)
                     val duplicate = keys[index].isNotEmpty() && keys.indexOf(keys[index]) != index
+                    val permitId = remember { Any() }
                     BranchEditor(
                         branch = branch,
+                        showErrors = submitted,
+                        onPermitValidity = { ok -> badPermits = if (ok) badPermits - permitId else badPermits + permitId },
                         wide = wide,
                         nameError = shown(
                             if (duplicate) ClinicError.BRANCH_DUPLICATE
@@ -591,11 +596,14 @@ fun ClinicForm(
  * One branch inside the form: an outlined block with name | phone, address, city | province, then the regulatory
  * fields (R-50) folded behind a «Datos regulatorios» row. The ✕ to remove it sits in the
  * name field and is there only for unsaved branches ([onRemove] null), which is also why there is no title row:
- * the name field already says which branch it is.
+ * the name field already says which branch it is. A half-typed permit date reports itself through [onPermitValidity]
+ * and, with [showErrors] (a save was tried), says so even while focused (H11).
  */
 @Composable
 private fun BranchEditor(
     branch: Branch,
+    showErrors: Boolean,
+    onPermitValidity: (Boolean) -> Unit,
     wide: Boolean,
     nameError: String?,
     addressError: String?,
@@ -697,7 +705,7 @@ private fun BranchEditor(
                     second = {
                         DateField(
                             branch.permitExpiresOn, { onChange(branch.copy(permitExpiresOn = it)) }, stringResource(Res.string.clinic_branch_permit), it,
-                            error = warning,
+                            error = warning, showErrors = showErrors, onValidityChange = onPermitValidity,
                         )
                     },
                 )

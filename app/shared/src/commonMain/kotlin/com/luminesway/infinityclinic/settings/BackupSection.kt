@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -62,7 +63,6 @@ internal fun BackupSection(backups: Backups, email: String, modifier: Modifier =
     var hasRecovery by remember { mutableStateOf(true) }
     var phrase by remember { mutableStateOf<String?>(null) }
     var changingPhrase by remember { mutableStateOf(false) }
-    var unconfirmed by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf<PlatformFile?>(null) }
     suspend fun reload() = withContext(Dispatchers.Default) { Triple(backups.last(), backups.names(), backups.hasRecovery()) }.let { (l, n, r) ->
         last = l; names = n; hasRecovery = r; busy = false
@@ -104,7 +104,6 @@ internal fun BackupSection(backups: Backups, email: String, modifier: Modifier =
             style = MaterialTheme.typography.bodySmall,
             color = if (hasRecovery) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
         )
-        if (unconfirmed) Text(stringResource(Res.string.backup_recovery_unconfirmed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         OutlinedButton(
             onClick = {
                 busy = true
@@ -115,11 +114,7 @@ internal fun BackupSection(backups: Backups, email: String, modifier: Modifier =
         ) { Text(stringResource(if (hasRecovery) Res.string.backup_recovery_change else Res.string.backup_recovery_create)) }
     }
     phrase?.let { shown ->
-        RecoveryPhraseDialog(
-            shown, changingPhrase,
-            onConfirmed = { phrase = null; unconfirmed = false },
-            onDismiss = { phrase = null; unconfirmed = true },
-        )
+        RecoveryPhraseDialog(shown, changingPhrase, onConfirmed = { phrase = null })
     }
     importing?.let { file ->
         ForeignRestoreDialog(
@@ -176,16 +171,18 @@ private fun RestoreDialog(names: List<String>, onConfirm: (String) -> Unit, onDi
 /**
  * A14, R-23: shows the new recovery [phrase] once and closes only when two of its groups, picked at random, are typed
  * back, so it was really written down. [changing]: says that earlier copies of the block open with the old phrase.
- * The phrase is already in force when this opens: [onDismiss] (closing without confirming) only means it may be lost.
+ * The phrase is already in force when this opens, so there is no way out but «Ya la guardé»: no Cancelar, and neither
+ * Esc nor a click outside closes it (H5), since a phrase closed unseen is a lost key.
  */
 @Composable
-private fun RecoveryPhraseDialog(phrase: String, changing: Boolean, onConfirmed: () -> Unit, onDismiss: () -> Unit) {
+private fun RecoveryPhraseDialog(phrase: String, changing: Boolean, onConfirmed: () -> Unit) {
     val groups = remember(phrase) { phrase.split('-') }
     val asked = remember(phrase) { groups.indices.shuffled().take(2).sorted() }
     val typed = remember(phrase) { mutableStateListOf("", "") }
     val matches = asked.indices.all { normalizedGroup(typed[it]) == groups[asked[it]] }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
         title = { Text(stringResource(Res.string.backup_recovery_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -204,7 +201,6 @@ private fun RecoveryPhraseDialog(phrase: String, changing: Boolean, onConfirmed:
             }
         },
         confirmButton = { Button(onClick = onConfirmed, enabled = matches) { Text(stringResource(Res.string.backup_recovery_done)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
     )
 }
 

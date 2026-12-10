@@ -544,7 +544,6 @@
     <string name="backup_recovery_check">To close, type group %1$d and group %2$d.</string>
     <string name="backup_recovery_group">Group %1$d</string>
     <string name="backup_recovery_done">I’ve saved it</string>
-    <string name="backup_recovery_unconfirmed">You didn’t confirm you saved the phrase. It is already active: if you didn’t write it down, create another.</string>
     <string name="backup_import">Restore from another computer…</string>
     <string name="backup_import_title">Restore from another computer</string>
     <string name="backup_import_body">Backup: %1$s. Type the clinic’s recovery phrase. This computer’s data is replaced by the backup’s (the current data is kept aside for 30 days). It applies the next time you open the app; a large database may take a few minutes.</string>
@@ -589,7 +588,6 @@
     <string name="consultation_vitals_invalid">Check the vital signs: a value isn’t a number or is impossible</string>
     <string name="consultation_diagnosis_unknown">A diagnosis isn’t in ICD‑10: remove it and pick it from the list.</string>
     <string name="consultation_discard_title">Discard the consultation?</string>
-    <string name="consultation_discard_body">What you typed will be lost.</string>
     <string name="consultation_step_reason">Reason</string>
     <string name="consultation_step_reason_hint">Why the patient came and how it started.</string>
     <string name="consultation_step_vitals">Vital signs</string>
@@ -1037,4 +1035,16 @@
     <string name="pdf_doc_certificate">the rest certificate</string>
     <string name="pdf_doc_consent">the informed consent</string>
     <string name="pdf_doc_exam">the test order</string>
+    <string name="discard_body">What you typed will be lost.</string>
+    <string name="discard_typed_title">Discard what you typed?</string>
+    <string name="prescription_discard_title">Discard the prescription?</string>
+    <string name="consent_discard_title">Discard the consent?</string>
+    <string name="rest_certificate_discard_title">Discard the certificate?</string>
+    <string name="exam_discard_title">Discard the order?</string>
+    <string name="booking_discard_title">Discard the appointment?</string>
+    <string name="appointment_cancel_discard_title">Discard the reason?</string>
+    <string name="date_incomplete">Incomplete date: type it as dd/mm/yyyy</string>
+    <string name="documents_load_failed">Prescriptions, certificates or consents couldn’t be loaded: some may be missing. Retry before issuing a new one.</string>
+    <string name="draft_found">You have a draft from %1$s</string>
+    <string name="draft_recover">Recover</string>
 </resources>

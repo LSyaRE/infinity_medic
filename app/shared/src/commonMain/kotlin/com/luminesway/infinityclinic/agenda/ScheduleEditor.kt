@@ -14,6 +14,7 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.resources.*
 import com.luminesway.infinityclinic.ui.ChoiceField
 import com.luminesway.infinityclinic.ui.DateField
+import com.luminesway.infinityclinic.ui.DialogError
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.WithTooltip
 import kotlinx.coroutines.launch
@@ -43,8 +44,8 @@ private val ScheduleError.message: StringResource get() = when (this) {
 /**
  * Edits one professional's weekly ranges and time off (F8). Each range is a day, a branch, from–to and the slot length
  * ([DEFAULT_SLOT_MINUTES] for new ones, D6), optionally a specialty. Time off is whole days, from–to, with an
- * administrative reason. Errors are core's ([scheduleErrorsFor]) and keep «Guardar» disabled. The state is the
- * caller's: [value] and [onValueChange].
+ * administrative reason. Errors are core's ([scheduleErrorsFor]) and keep «Guardar» disabled, as does a half-typed
+ * day (H11). The state is the caller's: [value] and [onValueChange]. While [saving], Cancelar is disabled.
  *
  * @param onSave runs with [value] when it has no errors.
  */
@@ -60,6 +61,9 @@ fun ScheduleEditor(
     saving: Boolean = false,
 ) {
     val errors = scheduleErrorsFor(value, branches)
+    // H11: the day fields with something half typed; each one is known by an id remembered beside it.
+    var badDates by remember { mutableStateOf(emptySet<Any>()) }
+    fun validity(id: Any): (Boolean) -> Unit = { ok -> badDates = if (ok) badDates - id else badDates + id }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(Res.string.schedule_hours), style = MaterialTheme.typography.titleSmall)
         value.hours.forEachIndexed { i, h ->
@@ -94,8 +98,16 @@ fun ScheduleEditor(
             // Whole days: from the first day's 00:00 to the day after the last.
             val lastDay = b.to.date.minus(DatePeriod(days = 1))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                DateField(b.from.date, { set(b.copy(from = it.atTime(0, 0))) }, stringResource(Res.string.schedule_block_from), Modifier.width(180.dp))
-                DateField(lastDay, { set(b.copy(to = it.plus(DatePeriod(days = 1)).atTime(0, 0))) }, stringResource(Res.string.schedule_block_to), Modifier.width(180.dp))
+                val fromId = remember { Any() }
+                val toId = remember { Any() }
+                DateField(
+                    b.from.date, { set(b.copy(from = it.atTime(0, 0))) }, stringResource(Res.string.schedule_block_from), Modifier.width(180.dp),
+                    required = true, onValidityChange = validity(fromId),
+                )
+                DateField(
+                    lastDay, { set(b.copy(to = it.plus(DatePeriod(days = 1)).atTime(0, 0))) }, stringResource(Res.string.schedule_block_to), Modifier.width(180.dp),
+                    required = true, onValidityChange = validity(toId),
+                )
                 OutlinedTextField(
                     b.reason.orEmpty(), { set(b.copy(reason = it.take(MAX_BLOCK_REASON))) },
                     label = { Text(stringResource(Res.string.schedule_block_reason)) }, singleLine = true, modifier = Modifier.width(240.dp),
@@ -110,8 +122,8 @@ fun ScheduleEditor(
 
         errors.forEach { Text(stringResource(it.message), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            TextButton(onClick = onCancel) { Text(stringResource(Res.string.action_cancel)) }
-            LoadingButton(stringResource(Res.string.action_save_changes), loading = saving, onClick = { onSave(value) }, enabled = errors.isEmpty())
+            TextButton(onClick = onCancel, enabled = !saving) { Text(stringResource(Res.string.action_cancel)) }
+            LoadingButton(stringResource(Res.string.action_save_changes), loading = saving, onClick = { onSave(value) }, enabled = errors.isEmpty() && badDates.isEmpty())
         }
     }
 }
@@ -158,7 +170,7 @@ internal fun ScheduleDialog(
     }
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(stringResource(Res.string.agenda_schedules)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -201,7 +213,7 @@ internal fun ScheduleDialog(
                         ) { Text(stringResource(Res.string.specialties_add)) }
                     }
                 }
-                problem?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+                problem?.let { DialogError(stringResource(it)) }
             }
         },
         confirmButton = { if (editing == null) TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_close)) } },

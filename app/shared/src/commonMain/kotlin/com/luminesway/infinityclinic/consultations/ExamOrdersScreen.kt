@@ -20,6 +20,8 @@ import com.luminesway.infinityclinic.resources.*
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.ChoiceField
 import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.DialogError
+import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.EmptyState
 import com.luminesway.infinityclinic.ui.LabeledValue
 import com.luminesway.infinityclinic.ui.LoadingButton
@@ -101,6 +103,8 @@ fun ExamOrdersScreen(
     var annulling by remember { mutableStateOf<ExamOrder?>(null) }
     var attaching by remember { mutableStateOf<ExamOrder?>(null) }
     var saving by remember { mutableStateOf(false) }
+    // H10: why the open form's (or the annulment's) last save failed, shown inside it.
+    var saveError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(clinicId, document, reload) {
         failed = false
@@ -144,6 +148,7 @@ fun ExamOrdersScreen(
     }
     fun send(o: ExamOrder, done: StringResource) {
         saving = true
+        saveError = null
         scope.launch {
             val result = api.create(token, clinicId, document, o)
             saving = false
@@ -151,8 +156,8 @@ fun ExamOrdersScreen(
                 is ApiResult.Ok -> { draft = null; annulling = null; reload++; notify(done) }
                 ApiResult.Conflict -> { annulling = null; reload++; notify(Res.string.exam_already_annulled) }
                 ApiResult.SessionExpired -> { draft = null; annulling = null; onSessionExpired() }
-                ApiResult.Rejected -> notify(Res.string.save_rejected)
-                ApiResult.Failed -> notify(Res.string.save_failed_offline)
+                ApiResult.Rejected -> saveError = getString(Res.string.save_rejected)
+                ApiResult.Failed -> saveError = getString(Res.string.save_failed_offline)
             }
         }
     }
@@ -216,7 +221,7 @@ fun ExamOrdersScreen(
     }
 
     draft?.let { initial ->
-        ExamOrderDialog(initial, consultations, saving, onDismiss = { draft = null }, onSave = { send(it, Res.string.exam_saved) })
+        ExamOrderDialog(initial, consultations, saving, saveError, onDismiss = { draft = null; saveError = null }, onSave = { send(it, Res.string.exam_saved) })
     }
     annulling?.let { o ->
         val uid = remember(o) { newUid() } // A08: one per confirmation, so a retry doesn't annul twice
@@ -224,8 +229,10 @@ fun ExamOrdersScreen(
             title = stringResource(Res.string.exam_annul_title),
             body = stringResource(Res.string.exam_annul_body),
             confirmLabel = stringResource(Res.string.exam_annul),
-            onDismiss = { annulling = null },
+            onDismiss = { annulling = null; saveError = null },
             onConfirm = { send(ExamOrder(o.consultationId, status = ExamOrderStatus.ANULADA, replacesId = o.id, uid = uid), Res.string.exam_annulled_done) },
+            loading = saving,
+            error = saveError,
         )
     }
 }
@@ -258,17 +265,23 @@ private fun ExamOrderCard(o: ExamOrder, annulment: ExamOrder?, actions: List<Men
     }
 }
 
-/** New order form; [onSave] gets it cleaned and valid. Errors show after the first try. */
+/**
+ * New order form; [onSave] gets it cleaned and valid. Errors show after the first try; [error] is why the last save
+ * failed. Closing it with something changed asks to discard first; while [saving] nothing else can be pressed.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExamOrderDialog(
     initial: ExamOrderDraft,
     consultations: List<Consultation>,
     saving: Boolean,
+    error: String?,
     onDismiss: () -> Unit,
     onSave: (ExamOrder) -> Unit,
 ) {
     var d by remember { mutableStateOf(initial) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val cancel: () -> Unit = { if (!saving) { if (d != initial) confirmDiscard = true else onDismiss() } }
     var attempted by remember { mutableStateOf(false) }
     var reviewing by remember { mutableStateOf(false) }
     val errors = d.errors()
@@ -281,11 +294,11 @@ private fun ExamOrderDialog(
     // R-12: the form, then a review of what will be ordered; Esc and Cancelar close it, a click outside doesn't.
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
-        onDismissRequest = onDismiss,
+        onDismissRequest = cancel,
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(Res.string.exam_new)) },
-        text = {
-            if (reviewing) Column(Modifier.verticalScroll(rememberScrollState())) {
+        text = { Column {
+            if (reviewing) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 val order = d.toOrder()
                 ReviewStep(
                     stringResource(Res.string.review_note_exam),
@@ -297,7 +310,7 @@ private fun ExamOrderDialog(
                         Res.string.exam_indication to order.indication,
                     ),
                 )
-            } else Column(Modifier.verticalScroll(rememberScrollState())) {
+            } else Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     ExamKind.entries.forEachIndexed { index, kind ->
                         SegmentedButton(
@@ -327,17 +340,24 @@ private fun ExamOrderDialog(
                     error = errorOf(ExamOrderError.INDICATION_REQUIRED, ExamOrderError.INDICATION_TOO_LONG),
                 )
             }
-        },
+            if (error != null) {
+                Spacer(Modifier.height(16.dp))
+                DialogError(error)
+            }
+        } },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (reviewing) {
-                    OutlinedButton(onClick = { reviewing = false }) { Text(stringResource(Res.string.action_back)) }
+                    OutlinedButton(onClick = { reviewing = false }, enabled = !saving) { Text(stringResource(Res.string.action_back)) }
                     LoadingButton(stringResource(Res.string.exam_order), loading = saving, onClick = { if (errors.isEmpty()) onSave(d.toOrder()) })
                 } else {
                     Button(onClick = { attempted = true; reviewing = errors.isEmpty() }) { Text(stringResource(Res.string.review_action)) }
                 }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
+        dismissButton = { TextButton(onClick = cancel, enabled = !saving) { Text(stringResource(Res.string.action_cancel)) } },
     )
+    if (confirmDiscard) {
+        DiscardDialog(stringResource(Res.string.exam_discard_title), onKeepEditing = { confirmDiscard = false }, onDiscard = onDismiss)
+    }
 }

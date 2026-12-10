@@ -545,7 +545,6 @@
     <string name="backup_recovery_check">Para cerrar, escribe el grupo %1$d y el grupo %2$d.</string>
     <string name="backup_recovery_group">Grupo %1$d</string>
     <string name="backup_recovery_done">Ya la guardé</string>
-    <string name="backup_recovery_unconfirmed">No confirmaste haber guardado la frase. Ya está activa: si no la apuntaste, crea otra.</string>
     <string name="backup_import">Restaurar desde otra computadora…</string>
     <string name="backup_import_title">Restaurar desde otra computadora</string>
     <string name="backup_import_body">Respaldo: %1$s. Escribe la frase de recuperación de la clínica. Los datos de esta computadora se reemplazan por los del respaldo (los actuales se guardan aparte 30 días). Se aplica la próxima vez que abras la app; con una base grande puede tardar unos minutos.</string>
@@ -590,7 +589,6 @@
     <string name="consultation_vitals_invalid">Revisa los signos vitales: algún valor no es un número o es imposible</string>
     <string name="consultation_diagnosis_unknown">Un diagnóstico no está en CIE‑10: quítalo y elígelo de la lista.</string>
     <string name="consultation_discard_title">¿Descartar la consulta?</string>
-    <string name="consultation_discard_body">Se perderá lo que escribiste.</string>
     <string name="consultation_step_reason">Motivo</string>
     <string name="consultation_step_reason_hint">Por qué viene el paciente y cómo empezó.</string>
     <string name="consultation_step_vitals">Signos vitales</string>
@@ -1038,4 +1036,16 @@
     <string name="pdf_doc_certificate">el certificado de reposo</string>
     <string name="pdf_doc_consent">el consentimiento informado</string>
     <string name="pdf_doc_exam">la orden de exámenes</string>
+    <string name="discard_body">Se perderá lo que escribiste.</string>
+    <string name="discard_typed_title">¿Descartar lo escrito?</string>
+    <string name="prescription_discard_title">¿Descartar la receta?</string>
+    <string name="consent_discard_title">¿Descartar el consentimiento?</string>
+    <string name="rest_certificate_discard_title">¿Descartar el certificado?</string>
+    <string name="exam_discard_title">¿Descartar la orden?</string>
+    <string name="booking_discard_title">¿Descartar la cita?</string>
+    <string name="appointment_cancel_discard_title">¿Descartar el motivo?</string>
+    <string name="date_incomplete">Fecha incompleta: escríbela como dd/mm/aaaa</string>
+    <string name="documents_load_failed">No se pudieron cargar las recetas, los certificados o los consentimientos: puede faltar alguno. Reinténtalo antes de emitir uno nuevo.</string>
+    <string name="draft_found">Tienes un borrador de las %1$s</string>
+    <string name="draft_recover">Recuperar</string>
 </resources>

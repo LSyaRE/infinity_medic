@@ -17,6 +17,7 @@ import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.DialogStep
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
@@ -66,6 +67,8 @@ internal fun ConsentSection(
     var revoking by remember { mutableStateOf<Consent?>(null) }
     var attaching by remember { mutableStateOf<Consent?>(null) }
     var saving by remember { mutableStateOf(false) }
+    // H10: why the open form's (or the revocation's) last save failed, shown inside it.
+    var saveError by remember { mutableStateOf<String?>(null) }
     val shown = consents.filter { it.status != ConsentStatus.REVOCADO && it.consultationId in consultationIds }
     LaunchedEffect(newRequests) { if (newRequests > 0 && canRecord) creating = true }
 
@@ -90,6 +93,7 @@ internal fun ConsentSection(
     }
     fun send(c: Consent, done: StringResource) {
         saving = true
+        saveError = null
         scope.launch {
             val result = api.create(token, clinicId, document, c)
             saving = false
@@ -97,8 +101,8 @@ internal fun ConsentSection(
                 is ApiResult.Ok -> { creating = false; revoking = null; onChanged(); notify(done) }
                 ApiResult.Conflict -> { revoking = null; onChanged(); notify(Res.string.consent_already_revoked) }
                 ApiResult.SessionExpired -> { creating = false; revoking = null; onSessionExpired() }
-                ApiResult.Rejected -> notify(Res.string.save_rejected)
-                ApiResult.Failed -> notify(Res.string.save_failed_offline)
+                ApiResult.Rejected -> saveError = getString(Res.string.save_rejected)
+                ApiResult.Failed -> saveError = getString(Res.string.save_failed_offline)
             }
         }
     }
@@ -135,7 +139,10 @@ internal fun ConsentSection(
     }
 
     if (creating) {
-        ConsentDialog(currentId, missingRepresentative, saving, onDismiss = { creating = false }, onSave = { send(it, Res.string.consent_saved) })
+        ConsentDialog(
+            currentId, missingRepresentative, saving, saveError,
+            onDismiss = { creating = false; saveError = null }, onSave = { send(it, Res.string.consent_saved) },
+        )
     }
     revoking?.let { c ->
         val uid = remember(c) { newUid() } // A08: one per confirmation, so a retry doesn't revoke twice
@@ -143,8 +150,10 @@ internal fun ConsentSection(
             title = stringResource(Res.string.consent_revoke_title),
             body = stringResource(if (missingRepresentative) Res.string.consent_error_representative else Res.string.consent_revoke_body),
             confirmLabel = stringResource(Res.string.consent_revoke),
-            onDismiss = { revoking = null },
+            onDismiss = { revoking = null; saveError = null },
             onConfirm = { send(Consent(c.consultationId, ConsentStatus.REVOCADO, replacesId = c.id, uid = uid), Res.string.consent_revoked_done) },
+            loading = saving,
+            error = saveError,
         )
     }
 }
@@ -213,13 +222,15 @@ private enum class ConsentStep(override val title: StringResource, override val 
 /**
  * Records an accepted or refused consent in consultation [consultationId]: sections a–f of form 024 and, for a
  * refusal the patient won't sign, the witness. The fixed text of the answer (AM 5316) is shown as it will print.
- * [onSave] gets it cleaned and valid; a step's errors show once the user tries to leave it.
+ * [onSave] gets it cleaned and valid; a step's errors show once the user tries to leave it, and [error] is why the
+ * last save failed. Closing it with anything typed or chosen asks to discard first.
  */
 @Composable
 private fun ConsentDialog(
     consultationId: Long,
     missingRepresentative: Boolean,
     saving: Boolean,
+    error: String?,
     onDismiss: () -> Unit,
     onSave: (Consent) -> Unit,
 ) {
@@ -243,6 +254,8 @@ private fun ConsentDialog(
         refusedToSign, witnessName, witnessDocument, uid = uid,
     ).cleaned()
     val errors = consent.validate(missingRepresentative)
+    val untouched = remember { consent }
+    var confirmDiscard by remember { mutableStateOf(false) }
     // Each step checks its own fields; the server's check ([errors]) stays the gate on saving.
     fun missing(field: ConsentField) = field.required && f(field).isBlank()
     val witnessMissing = ConsentError.WITNESS_REQUIRED in errors
@@ -271,8 +284,9 @@ private fun ConsentDialog(
         invalid = invalid,
         saveLabel = stringResource(Res.string.consent_record),
         saving = saving,
-        onCancel = onDismiss,
+        onCancel = { if (consent != untouched) confirmDiscard = true else onDismiss() },
         onSave = { if (errors.isEmpty()) onSave(consent) },
+        error = error,
         review = true,
     ) {
         val step = flow.step
@@ -334,6 +348,9 @@ private fun ConsentDialog(
                 if (errors.isNotEmpty() && invalid.isEmpty()) errors.map { it.message }.distinct().forEach { Error(it) }
             }
         }
+    }
+    if (confirmDiscard) {
+        DiscardDialog(stringResource(Res.string.consent_discard_title), onKeepEditing = { confirmDiscard = false }, onDiscard = onDismiss)
     }
 }
 

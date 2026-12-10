@@ -90,12 +90,16 @@ class StepFlow<S>(first: S) {
  * last one Siguiente becomes a [LoadingButton] with [saveLabel], which saves only when every step is valid and
  * otherwise opens the first one with errors. With [review] the last step is a [ReviewStep] and the button before it
  * reads «Revisar». A click outside doesn't close it, so typed data isn't lost; Esc and Cancelar call [onCancel].
+ * While [saving], every other button and the stepper are disabled and Esc does nothing, so the form can't change or
+ * close under a save in flight. A failed save shows as [error] (a [DialogError]) right above the buttons.
  *
  * @param steps the steps in order; may change while open (the new patient's representative step).
  * @param saveLabel the save button, naming the consequence ("Guardar consulta", "Emitir receta").
  * @param saving true while the save runs: the save button shows a spinner and is disabled.
- * @param onCancel runs on Cancelar, Esc or Back. Ask before discarding typed data here.
+ * @param onCancel runs on Cancelar, Esc or Back (not while [saving]). Ask before discarding typed data here
+ *   ([DiscardDialog]).
  * @param onSave runs when the save button is pressed and no step is [invalid].
+ * @param error why the last save failed (`save_failed_offline`, `save_rejected` or a specific refusal); null for none.
  * @param saveFromFirstStep the save button shows on every step, enabled once the first step is valid; the other
  *   steps are optional (new patient).
  * @param header what must stay in sight on every step, above the fields and outside their scroll (the patient's
@@ -113,6 +117,7 @@ fun <S : DialogStep> StepDialog(
     onCancel: () -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
+    error: String? = null,
     review: Boolean = false,
     saveFromFirstStep: Boolean = false,
     header: @Composable ColumnScope.() -> Unit = {},
@@ -124,7 +129,7 @@ fun <S : DialogStep> StepDialog(
     val reachable = flow.reachable(steps, invalid)
     val save = { if (flow.finish(steps, invalid)) onSave() }
     Dialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = { if (!saving) onCancel() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
     ) {
         Surface(
@@ -136,7 +141,7 @@ fun <S : DialogStep> StepDialog(
             Column(Modifier.padding(24.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(12.dp))
-                Stepper(steps, index, reachable, flow, invalid)
+                Stepper(steps, index, if (saving) -1 else reachable, flow, invalid)
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(Res.string.wizard_step, index + 1, steps.size, stringResource(step.title)), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
@@ -149,6 +154,10 @@ fun <S : DialogStep> StepDialog(
                 val scroll = remember(step) { ScrollState(0) }
                 Column(Modifier.weight(1f).verticalScroll(scroll).padding(top = 8.dp)) { content() }
                 Spacer(Modifier.height(16.dp))
+                if (error != null) {
+                    DialogError(error)
+                    Spacer(Modifier.height(12.dp))
+                }
                 StepButtons(
                     showBack = index > 0,
                     showNext = !isLast,
@@ -231,7 +240,10 @@ private fun <S : DialogStep> Stepper(steps: List<S>, index: Int, reachable: Int,
     }
 }
 
-/** Cancelar left; Volver, Siguiente and the save button right. Below 480dp, Cancelar and Volver go on a row above. */
+/**
+ * Cancelar left; Volver, Siguiente and the save button right. Below 480dp, Cancelar and Volver go on a row above.
+ * While [saving] only the save button's spinner moves: the rest are disabled.
+ */
 @Composable
 private fun StepButtons(
     showBack: Boolean,
@@ -246,12 +258,13 @@ private fun StepButtons(
     onNext: () -> Unit,
     onSave: () -> Unit,
 ) {
-    val cancel = @Composable { TextButton(onClick = onCancel) { Text(stringResource(Res.string.action_cancel)) } }
-    val back = @Composable { if (showBack) OutlinedButton(onClick = onBack) { Text(stringResource(Res.string.action_back)) } }
+    val idle = !saving
+    val cancel = @Composable { TextButton(onClick = onCancel, enabled = idle) { Text(stringResource(Res.string.action_cancel)) } }
+    val back = @Composable { if (showBack) OutlinedButton(onClick = onBack, enabled = idle) { Text(stringResource(Res.string.action_back)) } }
     // One filled button: Siguiente is outlined when the save button sits beside it.
     val main = @Composable {
         if (showNext) {
-            if (showSave) OutlinedButton(onClick = onNext) { Text(nextLabel) } else Button(onClick = onNext) { Text(nextLabel) }
+            if (showSave) OutlinedButton(onClick = onNext, enabled = idle) { Text(nextLabel) } else Button(onClick = onNext, enabled = idle) { Text(nextLabel) }
         }
         if (showSave) LoadingButton(saveLabel, loading = saving, onClick = onSave, enabled = saveEnabled)
     }

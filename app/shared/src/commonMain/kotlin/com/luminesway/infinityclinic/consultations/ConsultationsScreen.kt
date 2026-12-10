@@ -31,6 +31,10 @@ import com.luminesway.infinityclinic.ui.SectionHeader
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
 import com.luminesway.infinityclinic.ui.DialogStep
+import com.luminesway.infinityclinic.ui.DialogError
+import com.luminesway.infinityclinic.ui.DiscardDialog
+import com.luminesway.infinityclinic.WireJson
+import kotlinx.coroutines.delay
 import com.luminesway.infinityclinic.ui.ReviewStep
 import com.luminesway.infinityclinic.ui.WithTooltip
 import com.luminesway.infinityclinic.ui.StepDialog
@@ -101,10 +105,14 @@ fun ConsultationsScreen(
     val scope = rememberCoroutineScope()
     var consultations by remember { mutableStateOf<List<Consultation>?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // H8: prescriptions, certificates or consents that didn't load; said above the list so nobody issues a duplicate.
+    var documentsFailed by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
     // null = closed; otherwise the form, empty or on the version being corrected.
     var draft by remember { mutableStateOf<ConsultationDraft?>(null) }
     var saving by remember { mutableStateOf(false) }
+    // H10: why the open form's last save failed, shown inside it.
+    var saveError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(newRequested) {
         if (newRequested) {
             draft = ConsultationDraft()
@@ -114,16 +122,25 @@ fun ConsultationsScreen(
 
     LaunchedEffect(clinicId, document, reload) {
         failed = false
+        documentsFailed = false
+        // A list that fails keeps what it had and raises [documentsFailed]: an empty list would read as "none issued".
+        fun <T> ApiResult<List<T>>.orKeep(set: (List<T>) -> Unit) {
+            when (this) {
+                is ApiResult.Ok -> set(value)
+                ApiResult.SessionExpired -> onSessionExpired()
+                else -> documentsFailed = true
+            }
+        }
         when (val result = api.list(token, clinicId, document)) {
             is ApiResult.Ok -> {
                 consultations = result.value
-                (prescriptionApi.list(token, clinicId, document) as? ApiResult.Ok)?.let { prescriptions = it.value }
-                (consentApi.list(token, clinicId, document) as? ApiResult.Ok)?.let { consents = it.value }
+                prescriptionApi.list(token, clinicId, document).orKeep { prescriptions = it }
+                consentApi.list(token, clinicId, document).orKeep { consents = it }
+                certificateApi.list(token, clinicId, document).orKeep { certificates = it }
             }
             ApiResult.SessionExpired -> onSessionExpired()
             else -> failed = true
         }
-        (certificateApi.list(token, clinicId, document) as? ApiResult.Ok)?.let { certificates = it.value }
     }
     suspend fun notify(text: StringResource) {
         snackbar.currentSnackbarData?.dismiss()
@@ -147,6 +164,13 @@ fun ConsultationsScreen(
             ProfileIncompleteNotice(issuerGaps, onOpenProfile, Modifier.padding(bottom = 16.dp))
         }
         val list = consultations
+        if (documentsFailed && !failed && !list.isNullOrEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                DialogError(stringResource(Res.string.documents_load_failed), Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+            }
+        }
         when {
             failed -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(Res.drawable.ic_cloud_off, Res.string.consultations_error_title, Res.string.consultations_error_body)
@@ -223,23 +247,28 @@ fun ConsultationsScreen(
     }
 
     draft?.let { initial ->
+        // H16: a new consultation keeps a local draft; a correction doesn't (it starts from the stored version).
+        val key = draftKey("consultation", myEmail, clinicId, document).takeIf { initial.replaces == null }
         ConsultationDialog(
             initial = initial,
             allergies = allergies,
             saving = saving,
-            onDismiss = { draft = null },
+            error = saveError,
+            draftKey = key,
+            onDismiss = { draft = null; saveError = null },
             onSave = { consultation ->
                 saving = true
+                saveError = null
                 scope.launch {
                     val result = api.create(token, clinicId, document, consultation)
                     saving = false
                     when (result) {
-                        is ApiResult.Ok -> { draft = null; reload++; notify(Res.string.consultation_saved) }
+                        is ApiResult.Ok -> { key?.let(localDrafts::clear); draft = null; reload++; notify(Res.string.consultation_saved) }
                         // Someone corrected it first: show theirs; correcting again starts from the newest.
                         ApiResult.Conflict -> { draft = null; reload++; notify(Res.string.consultation_already_corrected) }
                         ApiResult.SessionExpired -> { draft = null; onSessionExpired() }
-                        ApiResult.Rejected -> notify(Res.string.save_rejected)
-                        ApiResult.Failed -> notify(Res.string.save_failed_offline)
+                        ApiResult.Rejected -> saveError = getString(Res.string.save_rejected)
+                        ApiResult.Failed -> saveError = getString(Res.string.save_failed_offline)
                     }
                 }
             },
@@ -257,9 +286,11 @@ fun ConsultationsScreen(
                 )
             },
             saving = saving,
-            onDismiss = { certifying = null },
+            error = saveError,
+            onDismiss = { certifying = null; saveError = null },
             onIssue = { cert ->
                 saving = true
+                saveError = null
                 scope.launch {
                     val result = certificateApi.issue(token, clinicId, document, cert)
                     saving = false
@@ -267,8 +298,8 @@ fun ConsultationsScreen(
                         is ApiResult.Ok -> { certifying = null; reload++; notify(Res.string.rest_certificate_issued) }
                         ApiResult.Conflict -> { certifying = null; reload++; notify(Res.string.rest_certificate_already_annulled) }
                         ApiResult.SessionExpired -> { certifying = null; onSessionExpired() }
-                        ApiResult.Rejected -> notify(Res.string.save_rejected)
-                        ApiResult.Failed -> notify(Res.string.save_failed_offline)
+                        ApiResult.Rejected -> saveError = getString(Res.string.save_rejected)
+                        ApiResult.Failed -> saveError = getString(Res.string.save_failed_offline)
                     }
                 }
             },
@@ -448,13 +479,18 @@ private val ConsultationError.message get() = when (this) {
 
 /**
  * New consultation or correction ([ConsultationDraft.replaces]), [allergies] on top; [onSave] gets it cleaned and
- * valid. It ends on a [ReviewStep] of what will be stored (R-12).
+ * valid. It ends on a [ReviewStep] of what will be stored (R-12). [error] is why the last save failed.
+ *
+ * With a [draftKey] (new consultations only, H16) what is typed is kept in [localDrafts] a second after the last
+ * change, and a draft found on opening is offered at the top of the first step; discarding the form drops it.
  */
 @Composable
 private fun ConsultationDialog(
     initial: ConsultationDraft,
     allergies: String?,
     saving: Boolean,
+    error: String?,
+    draftKey: String?,
     onDismiss: () -> Unit,
     onSave: (Consultation) -> Unit,
 ) {
@@ -463,6 +499,13 @@ private fun ConsultationDialog(
     val step = flow.step
     var query by remember { mutableStateOf("") }
     var confirmDiscard by remember { mutableStateOf(false) }
+    var attendedValid by remember { mutableStateOf(true) }
+    var offered by remember { mutableStateOf(draftKey?.let { localDrafts[it] }) }
+    LaunchedEffect(d) {
+        if (draftKey == null || d == initial) return@LaunchedEffect
+        delay(1_000)
+        localDrafts.put(draftKey, WireJson.encodeToString(ConsultationDraft.serializer(), d), Clock.System.now().toEpochMilliseconds())
+    }
     val errors = d.errors(Clock.System.now().toEpochMilliseconds())
     fun errorOf(s: ConsultationStep) = errors.firstOrNull { it.step == s && flow.showsErrors(s) }?.message
     fun errorOf(e: ConsultationError) = e.message.takeIf { e in errors && flow.showsErrors(e.step) }
@@ -472,7 +515,9 @@ private fun ConsultationDialog(
         title = stringResource(if (initial.replaces == null) Res.string.consultation_new else Res.string.consultation_correct_title),
         flow = flow,
         steps = ConsultationStep.entries,
-        invalid = errors.mapTo(HashSet()) { it.step },
+        // H11: a half-typed visit day blocks saving instead of storing the previous one.
+        invalid = errors.mapTo(HashSet()) { it.step } + setOfNotNull(ConsultationStep.REASON.takeIf { !attendedValid }),
+        error = error,
         saveLabel = stringResource(if (initial.replaces == null) Res.string.consultation_save else Res.string.consultation_save_correction),
         saving = saving,
         onCancel = cancel,
@@ -487,6 +532,20 @@ private fun ConsultationDialog(
         }
         when (step) {
             ConsultationStep.REASON -> {
+                offered?.let { found ->
+                    DraftNotice(
+                        found.savedAt,
+                        onRecover = {
+                            runCatching { WireJson.decodeFromString(ConsultationDraft.serializer(), found.json) }.onSuccess { d = it }
+                            offered = null
+                        },
+                        onDiscard = {
+                            offered = null
+                            draftKey?.let { localDrafts.clear(it) }
+                        },
+                        Modifier.padding(bottom = 12.dp),
+                    )
+                }
                 Field(d.reason, { d = d.copy(reason = it) }, Res.string.consultation_reason, errorOf(ConsultationError.REASON_REQUIRED))
                 // R-11: to record a past visit; never ahead of today. When it was recorded is kept apart (createdAt).
                 val now = Clock.System.now().toEpochMilliseconds()
@@ -496,6 +555,9 @@ private fun ConsultationDialog(
                     error = errorOf(ConsultationError.ATTENDED_IN_FUTURE)?.let { stringResource(it) },
                     supporting = stringResource(Res.string.consultation_attended_hint),
                     max = localDay(now),
+                    required = true,
+                    showErrors = flow.showsErrors(ConsultationStep.REASON),
+                    onValidityChange = { attendedValid = it },
                 )
                 // R-11 (C26): a past visit's time is optional; without it the day alone is kept and shown.
                 if (d.attendedDayOnly) {
@@ -572,13 +634,10 @@ private fun ConsultationDialog(
     }
 
     if (confirmDiscard) {
-        ConfirmDialog(
-            title = stringResource(Res.string.consultation_discard_title),
-            body = stringResource(Res.string.consultation_discard_body),
-            confirmLabel = stringResource(Res.string.action_discard),
-            dismissLabel = stringResource(Res.string.action_keep_editing),
-            onDismiss = { confirmDiscard = false },
-            onConfirm = onDismiss,
+        DiscardDialog(
+            stringResource(Res.string.consultation_discard_title),
+            onKeepEditing = { confirmDiscard = false },
+            onDiscard = { draftKey?.let { localDrafts.clear(it) }; onDismiss() },
         )
     }
 }

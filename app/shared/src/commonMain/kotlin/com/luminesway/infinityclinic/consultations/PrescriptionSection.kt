@@ -17,6 +17,11 @@ import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.ui.AllergyStrip
 import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.DiscardDialog
+import com.luminesway.infinityclinic.WireJson
+import kotlinx.coroutines.delay
+import kotlinx.serialization.Serializable
+import kotlin.time.Clock
 import com.luminesway.infinityclinic.ui.DialogStep
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
@@ -73,6 +78,10 @@ internal fun PrescriptionSection(
     var draft by remember { mutableStateOf<PrescriptionDraft?>(null) }
     var voiding by remember { mutableStateOf<Prescription?>(null) }
     var saving by remember { mutableStateOf(false) }
+    // H10: why the open form's (or the void confirmation's) last save failed, shown inside it.
+    var saveError by remember { mutableStateOf<String?>(null) }
+    // H16: a new prescription keeps a local draft per consultation; a reissue doesn't.
+    val newDraftKey = draftKey("prescription", myEmail, clinicId, document, currentId)
     val shown = prescriptions.filter { it.status == PrescriptionStatus.EMITIDA && it.consultationId in consultationIds }
     LaunchedEffect(newRequests) { if (newRequests > 0 && canPrescribe && canIssue) draft = PrescriptionDraft(currentId) }
 
@@ -83,15 +92,19 @@ internal fun PrescriptionSection(
     val savePdf = rememberPdfSaver { saved -> if (saved) scope.launch { notify(Res.string.prescription_pdf_saved) } }
     fun send(p: Prescription, done: StringResource) {
         saving = true
+        saveError = null
         scope.launch {
             val result = api.create(token, clinicId, document, p)
             saving = false
             when (result) {
-                is ApiResult.Ok -> { draft = null; voiding = null; onChanged(); notify(done) }
+                is ApiResult.Ok -> {
+                    if (p.status == PrescriptionStatus.EMITIDA && p.replacesId == null) localDrafts.clear(newDraftKey)
+                    draft = null; voiding = null; onChanged(); notify(done)
+                }
                 ApiResult.Conflict -> { draft = null; voiding = null; onChanged(); notify(Res.string.prescription_already_replaced) }
                 ApiResult.SessionExpired -> { draft = null; voiding = null; onSessionExpired() }
-                ApiResult.Rejected -> notify(Res.string.save_rejected)
-                ApiResult.Failed -> notify(Res.string.save_failed_offline)
+                ApiResult.Rejected -> saveError = getString(Res.string.save_rejected)
+                ApiResult.Failed -> saveError = getString(Res.string.save_failed_offline)
             }
         }
     }
@@ -120,7 +133,11 @@ internal fun PrescriptionSection(
     }
 
     draft?.let { initial ->
-        PrescriptionDialog(initial, documentType, hasDiagnosis, allergies, saving, onDismiss = { draft = null }, onSave = { send(it, Res.string.prescription_issued) })
+        PrescriptionDialog(
+            initial, documentType, hasDiagnosis, allergies, saving, saveError,
+            draftKey = newDraftKey.takeIf { initial.replaces == null },
+            onDismiss = { draft = null; saveError = null }, onSave = { send(it, Res.string.prescription_issued) },
+        )
     }
     voiding?.let { p ->
         val uid = remember(p) { newUid() } // A08: one per confirmation, so a retry doesn't void twice
@@ -128,8 +145,10 @@ internal fun PrescriptionSection(
             title = stringResource(Res.string.prescription_void_title),
             body = stringResource(Res.string.prescription_void_body),
             confirmLabel = stringResource(Res.string.prescription_void),
-            onDismiss = { voiding = null },
+            onDismiss = { voiding = null; saveError = null },
             onConfirm = { send(Prescription(p.consultationId, status = PrescriptionStatus.ANULADA, replacesId = p.id, uid = uid), Res.string.prescription_voided_done) },
+            loading = saving,
+            error = saveError,
         )
     }
 }
@@ -167,6 +186,7 @@ internal fun PrescriptionCard(p: Prescription, newer: Prescription?, actions: Li
  * The form's texts, kept as typed; [toPrescription] turns them into what is sent. R-43 (F3): [amount] is the quantity
  * in numbers (spelled out on the PDF), [quantity] its unit or presentation.
  */
+@Serializable
 internal data class ItemDraft(
     val generic: String = "", val brand: String = "", val concentration: String = "", val form: String = "",
     val route: String = "", val quantity: String = "", val dose: String = "", val frequency: String = "", val days: String = "",
@@ -175,8 +195,9 @@ internal data class ItemDraft(
 
 /**
  * A new prescription, or the reissue of [replaces] in consultation [consultationId]. [warningSigns] and
- * [recommendations] go on the tear-off indications for the patient (R-43).
+ * [recommendations] go on the tear-off indications for the patient (R-43). Serializable for its local draft (H16).
  */
+@Serializable
 internal data class PrescriptionDraft(
     val consultationId: Long,
     val controlled: Boolean = false,
@@ -233,7 +254,12 @@ private enum class PrescriptionStep(override val title: StringResource, override
     REVIEW(Res.string.review_step, Res.string.review_step_hint),
 }
 
-/** Issue or reissue form, a [StepDialog] with [allergies] on top; [onSave] gets it cleaned and valid. */
+/**
+ * Issue or reissue form, a [StepDialog] with [allergies] on top; [onSave] gets it cleaned and valid, [error] is why the
+ * last try failed. Closing it with something typed asks to discard first. With a [draftKey] (new prescriptions only,
+ * H16) what is typed is kept in [localDrafts] a second after the last change and a draft found on opening is offered
+ * at the top of the first step; discarding the form drops it.
+ */
 @Composable
 private fun PrescriptionDialog(
     initial: PrescriptionDraft,
@@ -241,11 +267,20 @@ private fun PrescriptionDialog(
     hasDiagnosis: Boolean,
     allergies: String?,
     saving: Boolean,
+    error: String?,
+    draftKey: String?,
     onDismiss: () -> Unit,
     onSave: (Prescription) -> Unit,
 ) {
     var d by remember { mutableStateOf(initial) }
     val flow = remember { StepFlow(PrescriptionStep.MEDICINES) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var offered by remember { mutableStateOf(draftKey?.let { localDrafts[it] }) }
+    LaunchedEffect(d) {
+        if (draftKey == null || d == initial) return@LaunchedEffect
+        delay(1_000)
+        localDrafts.put(draftKey, WireJson.encodeToString(PrescriptionDraft.serializer(), d), Clock.System.now().toEpochMilliseconds())
+    }
     val problems = d.toPrescription().validate(documentType)
     // A bad amount shows on its own field; a long note under the indications; the rest below the items.
     val itemErrors = (problems - PrescriptionError.QUANTITY_AMOUNT_INVALID - PrescriptionError.NOTE_TOO_LONG).map { it.message } +
@@ -268,13 +303,29 @@ private fun PrescriptionDialog(
         invalid = invalid,
         saveLabel = stringResource(Res.string.prescription_issue),
         saving = saving,
-        onCancel = onDismiss,
+        onCancel = { if (d != initial) confirmDiscard = true else onDismiss() },
         onSave = { onSave(d.toPrescription()) },
+        error = error,
         review = true,
         header = { AllergyStrip(allergies, Modifier.padding(bottom = 8.dp)) }, // R-43: in sight on every step
     ) {
         when (flow.step) {
             PrescriptionStep.MEDICINES -> {
+                offered?.let { found ->
+                    DraftNotice(
+                        found.savedAt,
+                        onRecover = {
+                            // The draft's consultation is this one (the key says so); its uid comes back too (A08).
+                            runCatching { WireJson.decodeFromString(PrescriptionDraft.serializer(), found.json) }.onSuccess { d = it }
+                            offered = null
+                        },
+                        onDiscard = {
+                            offered = null
+                            draftKey?.let { localDrafts.clear(it) }
+                        },
+                        Modifier.padding(bottom = 12.dp),
+                    )
+                }
                 if (initial.replaces != null) {
                     Text(stringResource(Res.string.prescription_replace_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -325,6 +376,13 @@ private fun PrescriptionDialog(
                 )
             }
         }
+    }
+    if (confirmDiscard) {
+        DiscardDialog(
+            stringResource(Res.string.prescription_discard_title),
+            onKeepEditing = { confirmDiscard = false },
+            onDiscard = { draftKey?.let { localDrafts.clear(it) }; onDismiss() },
+        )
     }
 }
 

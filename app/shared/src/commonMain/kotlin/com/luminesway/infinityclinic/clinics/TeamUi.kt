@@ -20,6 +20,8 @@ import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.normalizeEmail
 import com.luminesway.infinityclinic.ui.ConfirmDialog
+import com.luminesway.infinityclinic.ui.DialogError
+import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.EmptyState
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.auth.Profile
@@ -122,6 +124,7 @@ fun TeamScreen(
     var removing by remember { mutableStateOf<Member?>(null) }
     var editing by remember { mutableStateOf<Member?>(null) }
     var savingMember by remember { mutableStateOf(false) }
+    var memberError by remember { mutableStateOf<String?>(null) }
     suspend fun notify(text: String, action: String? = null): SnackbarResult {
         snackbar.currentSnackbarData?.dismiss()
         return snackbar.showSnackbar(text, actionLabel = action, withDismissAction = true)
@@ -208,8 +211,9 @@ fun TeamScreen(
     }
 
     editing?.let { member ->
-        EditMemberDialog(member, clinic, branches, saving = savingMember, onDismiss = { editing = null }) { edited ->
+        EditMemberDialog(member, clinic, branches, saving = savingMember, error = memberError, onDismiss = { editing = null; memberError = null }) { edited ->
             savingMember = true
+            memberError = null
             scope.launch {
                 val result = api.updateMember(session.token, clinic.id, edited)
                 savingMember = false
@@ -221,7 +225,7 @@ fun TeamScreen(
                         notify(getString(Res.string.team_updated, member.email))
                     }
                     ApiResult.SessionExpired -> { editing = null; onSessionExpired() }
-                    else -> notify(getString(Res.string.team_update_failed))
+                    else -> memberError = getString(Res.string.team_update_failed)
                 }
             }
         }
@@ -345,7 +349,8 @@ internal fun ChoiceRow(label: StringResource, chips: @Composable FlowRowScope.()
 /**
  * Changes a team member's staff type (R-21: it decides who sees clinical data) and, for the administrator, their role
  * and branch, as in [AddMemberForm]. The e-mail can't change: that is someone else, removed and added instead.
- * [onSave] gets the edited member; the caller closes the dialog once the server confirms.
+ * [onSave] gets the edited member; the caller closes the dialog once the server confirms, or passes [error].
+ * Closing it with a choice changed asks to discard first.
  */
 @Composable
 private fun EditMemberDialog(
@@ -353,15 +358,19 @@ private fun EditMemberDialog(
     clinic: Clinic,
     branches: List<Branch>,
     saving: Boolean,
+    error: String?,
     onDismiss: () -> Unit,
     onSave: (Member) -> Unit,
 ) {
     var role by remember { mutableStateOf(member.role) }
     var branchId by remember { mutableStateOf(member.branchId) }
     var staffType by remember { mutableStateOf(member.staffType) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val changed = role != member.role || branchId != member.branchId || staffType != member.staffType
+    val cancel: () -> Unit = { if (!saving) { if (changed) confirmDiscard = true else onDismiss() } }
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, // the StepDialog's surface: one look for every form
-        onDismissRequest = onDismiss,
+        onDismissRequest = cancel,
         title = { Text(stringResource(Res.string.team_edit_title, member.name ?: member.email)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -380,6 +389,10 @@ private fun EditMemberDialog(
                     }
                 }
                 StaffTypeChips(staffType, { staffType = it }, Res.string.team_staff_type)
+                if (error != null) {
+                    Spacer(Modifier.height(16.dp))
+                    DialogError(error)
+                }
             }
         },
         confirmButton = {
@@ -388,8 +401,11 @@ private fun EditMemberDialog(
                 onClick = { onSave(member.copy(role = role, branchId = branchId, staffType = staffType)) },
             )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
+        dismissButton = { TextButton(onClick = cancel, enabled = !saving) { Text(stringResource(Res.string.action_cancel)) } },
     )
+    if (confirmDiscard) {
+        DiscardDialog(stringResource(Res.string.discard_clinic_title), onKeepEditing = { confirmDiscard = false }, onDiscard = onDismiss)
+    }
 }
 
 /** A branch's people under its name, in one outlined list, like the branches in Clínicas. */

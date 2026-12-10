@@ -20,6 +20,7 @@ import com.luminesway.infinityclinic.patients.display
 import com.luminesway.infinityclinic.patients.label
 import com.luminesway.infinityclinic.settings.LocalAppSettings
 import com.luminesway.infinityclinic.ui.PasswordField
+import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.MfaCodeField
 import com.luminesway.infinityclinic.auth.canSubmitMfaCode
 import com.luminesway.infinityclinic.resources.*
@@ -146,8 +147,11 @@ private fun SyncPasswordDialog(sync: SyncController, onDismiss: () -> Unit) {
         }
     }
     val codeError = sync.error.takeIf { askCode && it == SyncError.WRONG_MFA_CODE }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    // A typed password is asked about before it's dropped, like any form; an empty dialog just closes.
+    val cancel: () -> Unit = { if (!busy) { if (password.isNotEmpty() || code.isNotEmpty()) confirmDiscard = true else onDismiss() } }
     AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = cancel,
         title = { Text(stringResource(Res.string.sync_password_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -173,8 +177,11 @@ private fun SyncPasswordDialog(sync: SyncController, onDismiss: () -> Unit) {
                 enabled = password.isNotEmpty() && (!askCode || canSubmitMfaCode(code)) && !busy,
             ) { Text(stringResource(Res.string.sync_password_connect)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(Res.string.action_cancel)) } },
+        dismissButton = { TextButton(onClick = cancel, enabled = !busy) { Text(stringResource(Res.string.action_cancel)) } },
     )
+    if (confirmDiscard) {
+        DiscardDialog(stringResource(Res.string.discard_typed_title), onKeepEditing = { confirmDiscard = false }, onDiscard = onDismiss)
+    }
 }
 
 /**
