@@ -4,9 +4,11 @@
             <pattern>%d{YYYY-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
         </encoder>
     </appender>
-    <root level="trace">
+    <root level="${LOG_LEVEL:-INFO}">
         <appender-ref ref="STDOUT"/>
     </root>
+    <!-- LOG_SQL_LEVEL=DEBUG only in development, with test data: it prints statements with patient values (R-23). -->
+    <logger name="Exposed" level="${LOG_SQL_LEVEL:-WARN}"/>
     <logger name="org.eclipse.jetty" level="INFO"/>
     <logger name="io.netty" level="INFO"/>
 </configuration>

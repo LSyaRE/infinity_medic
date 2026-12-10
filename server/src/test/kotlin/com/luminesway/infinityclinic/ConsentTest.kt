@@ -2,8 +2,6 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
-import com.luminesway.infinityclinic.auth.AuthResponse
-import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ExportedPatientRecord
@@ -23,11 +21,8 @@ import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.plugins.*
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
-import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
 import org.apache.pdfbox.Loader
@@ -48,17 +43,6 @@ fun consentProcedure() = ConsentProcedure(
 
 /** R-15, R-06, R-12, R-21, R-22: informed consents are taken, revoked by a new record, signed by whom they must and printed. */
 class ConsentTest {
-    private suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
-        val client = createClient { install(ContentNegotiation) { json() } }
-        val token = client.post("/auth/register") {
-            contentType(ContentType.Application.Json)
-            setBody(Credentials(email, "secreto123"))
-        }.body<AuthResponse>().token
-        return createClient {
-            install(ContentNegotiation) { json() }
-            defaultRequest { bearerAuth(token) }
-        }
-    }
 
     private suspend fun HttpClient.send(url: String, c: Consent) = post(url) { contentType(ContentType.Application.Json); setBody(c) }
 

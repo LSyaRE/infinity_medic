@@ -71,6 +71,7 @@ fun Application.module(db: Database = connectDatabase(), operatorToken: String? 
             delay(1.days)
         }
     }
+    installObservability()
     install(ContentNegotiation) { json() }
     // Needed by the web app, served from a different origin. Auth uses bearer tokens, not cookies.
     // ponytail: any origin allowed; restrict to the real web domain before going to production.

@@ -2,8 +2,6 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
-import com.luminesway.infinityclinic.auth.AuthResponse
-import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.auth.Profession
 import com.luminesway.infinityclinic.auth.Profile
 import com.luminesway.infinityclinic.clinics.Branch
@@ -24,12 +22,9 @@ import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.plugins.*
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
@@ -39,19 +34,7 @@ import kotlin.test.*
 
 /** R-43 (verified parts), R-12, R-21, R-22, R-40, R-42: prescriptions are issued by prescribers only and never edited. */
 class PrescriptionRoutesTest {
-    private suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
-        val client = createClient { install(ContentNegotiation) { json() } }
-        val token = client.post("/auth/register") {
-            contentType(ContentType.Application.Json)
-            setBody(Credentials(email, "secreto123"))
-        }.body<AuthResponse>().token
-        return createClient {
-            install(ContentNegotiation) { json() }
-            defaultRequest { bearerAuth(token) }
-        }
-    }
 
-    private suspend fun HttpClient.json(url: String, body: Any) = post(url) { contentType(ContentType.Application.Json); setBody(body) }
 
     private val item = PrescriptionItem("Amoxicilina", "Amoxil", "500 mg", "cápsula", "oral", "21 cápsulas", "1 cápsula", "cada 8 horas", 7)
 
@@ -63,50 +46,50 @@ class PrescriptionRoutesTest {
             contentType(ContentType.Application.Json)
             setBody(Profile(name = "Dra. Ana Ruiz", cedula = "0102030400", profession = Profession.MEDICINE, acessRegistration = "1005-2019-123"))
         }
-        val clinic = doc.json("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1")))).body<Clinic>()
+        val clinic = doc.postJson("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1")))).body<Clinic>()
         val branch = clinic.branches.single().id
         for ((email, type) in listOf("recepcion@clinica.com" to StaffType.RECEPCION, "enfermera@clinica.com" to StaffType.ENFERMERIA)) {
-            doc.json("/clinics/${clinic.id}/members", Member(email, Role.WORKER, branch, staffType = type))
+            doc.postJson("/clinics/${clinic.id}/members", Member(email, Role.WORKER, branch, staffType = type))
         }
-        doc.json("/clinics/${clinic.id}/patients", PatientSummary(firstSurname = "Torres", firstName = "Luis", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.MALE, branchId = branch))
+        doc.postJson("/clinics/${clinic.id}/patients", PatientSummary(firstSurname = "Torres", firstName = "Luis", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.MALE, branchId = branch))
         val patient = "/clinics/${clinic.id}/patients/1700000001"
-        val withDx = doc.json("$patient/consultations", Consultation(reason = "Tos", diagnoses = listOf(Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)))).body<Consultation>()
-        val noDx = doc.json("$patient/consultations", Consultation(reason = "Control")).body<Consultation>()
+        val withDx = doc.postJson("$patient/consultations", Consultation(reason = "Tos", diagnoses = listOf(Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)))).body<Consultation>()
+        val noDx = doc.postJson("$patient/consultations", Consultation(reason = "Control")).body<Consultation>()
         val url = "$patient/prescriptions"
 
         // LOS art. 168, R-21: reception and nursing can't issue; nursing still reads, reception doesn't.
         val nurse = signUp("enfermera@clinica.com")
         val reception = signUp("recepcion@clinica.com")
-        assertEquals(HttpStatusCode.Forbidden, nurse.json(url, Prescription(withDx.id, listOf(item))).status)
-        assertEquals(HttpStatusCode.Forbidden, reception.json(url, Prescription(withDx.id, listOf(item))).status)
+        assertEquals(HttpStatusCode.Forbidden, nurse.postJson(url, Prescription(withDx.id, listOf(item))).status)
+        assertEquals(HttpStatusCode.Forbidden, reception.postJson(url, Prescription(withDx.id, listOf(item))).status)
         assertEquals(HttpStatusCode.OK, nurse.get(url).status)
         assertEquals(HttpStatusCode.Forbidden, reception.get(url).status)
 
         // R-11: author and date are the server's.
-        val issued = doc.json(url, Prescription(withDx.id, listOf(item), authorEmail = "otro@clinica.com", issuedAt = 1))
+        val issued = doc.postJson(url, Prescription(withDx.id, listOf(item), authorEmail = "otro@clinica.com", issuedAt = 1))
         assertEquals(HttpStatusCode.Created, issued.status)
         val original = issued.body<Prescription>()
         assertEquals("doc@clinica.com", original.authorEmail)
         assertTrue(original.issuedAt > 1)
-        assertEquals(HttpStatusCode.BadRequest, doc.json(url, Prescription(999, listOf(item))).status)
+        assertEquals(HttpStatusCode.BadRequest, doc.postJson(url, Prescription(999, listOf(item))).status)
 
         // ACESS‑2022‑0046: one medicine, at most 90 days, and the consultation's CIE‑10 diagnosis.
-        assertEquals(HttpStatusCode.BadRequest, doc.json(url, Prescription(withDx.id, listOf(item, item), controlled = true)).status)
-        assertEquals(HttpStatusCode.BadRequest, doc.json(url, Prescription(withDx.id, listOf(item.copy(durationDays = 91)), controlled = true)).status)
-        val noDiagnosis = doc.json(url, Prescription(noDx.id, listOf(item), controlled = true))
+        assertEquals(HttpStatusCode.BadRequest, doc.postJson(url, Prescription(withDx.id, listOf(item, item), controlled = true)).status)
+        assertEquals(HttpStatusCode.BadRequest, doc.postJson(url, Prescription(withDx.id, listOf(item.copy(durationDays = 91)), controlled = true)).status)
+        val noDiagnosis = doc.postJson(url, Prescription(noDx.id, listOf(item), controlled = true))
         assertEquals(HttpStatusCode.BadRequest, noDiagnosis.status)
         assertEquals(listOf("DIAGNOSIS_REQUIRED"), noDiagnosis.body<List<String>>())
-        val special = doc.json(url, Prescription(withDx.id, listOf(item.copy(genericName = "Clonazepam", brandName = null, durationDays = 90)), controlled = true))
+        val special = doc.postJson(url, Prescription(withDx.id, listOf(item.copy(genericName = "Clonazepam", brandName = null, durationDays = 90)), controlled = true))
         assertEquals(HttpStatusCode.Created, special.status)
 
         // R-12: no edit or delete; voiding is a new record and the original stays, once.
         assertNotEquals(HttpStatusCode.OK, doc.put("$url/${original.id}") { contentType(ContentType.Application.Json); setBody(original) }.status)
         assertNotEquals(HttpStatusCode.OK, doc.delete("$url/${original.id}").status)
-        val void = doc.json(url, Prescription(0, status = PrescriptionStatus.ANULADA, replacesId = original.id)).body<Prescription>()
+        val void = doc.postJson(url, Prescription(0, status = PrescriptionStatus.ANULADA, replacesId = original.id)).body<Prescription>()
         assertEquals(original.consultationId, void.consultationId)
         assertTrue(void.items.isEmpty())
-        assertEquals(HttpStatusCode.Conflict, doc.json(url, Prescription(withDx.id, listOf(item), replacesId = original.id)).status)
-        assertEquals(HttpStatusCode.BadRequest, doc.json(url, Prescription(0, status = PrescriptionStatus.ANULADA, replacesId = void.id)).status)
+        assertEquals(HttpStatusCode.Conflict, doc.postJson(url, Prescription(withDx.id, listOf(item), replacesId = original.id)).status)
+        assertEquals(HttpStatusCode.BadRequest, doc.postJson(url, Prescription(0, status = PrescriptionStatus.ANULADA, replacesId = void.id)).status)
         val list = doc.get(url).body<List<Prescription>>()
         val kept = list.single { it.id == original.id }
         assertEquals(original.items, kept.items)
@@ -145,16 +128,16 @@ class PrescriptionRoutesTest {
         val record = Json.decodeFromString<ExportedPatientRecord>(doc.get("$patient/export").bodyAsText())
         assertEquals(list.map { it.id }, record.prescriptions.map { it.id })
         doc.get("/clinics/${clinic.id}/export")
-        assertEquals(HttpStatusCode.OK, doc.json("/clinics/${clinic.id}/terminate", TerminateRequest("Norte")).status)
+        assertEquals(HttpStatusCode.OK, doc.postJson("/clinics/${clinic.id}/terminate", TerminateRequest("Norte")).status)
     }
 
     @Test
     fun onlyTheAuthorOrTheAdminVoidsAndControlledNeedsADocument() = testApplication {
         application { module(testDatabase()) }
         val admin = signUp("admin@clinica.com")
-        val clinic = admin.json("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1")))).body<Clinic>()
+        val clinic = admin.postJson("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1")))).body<Clinic>()
         val branch = clinic.branches.single().id
-        admin.json("/clinics/${clinic.id}/members", Member("medico@clinica.com", Role.WORKER, branch, staffType = StaffType.MEDICINA))
+        admin.postJson("/clinics/${clinic.id}/members", Member("medico@clinica.com", Role.WORKER, branch, staffType = StaffType.MEDICINA))
         val colleague = signUp("medico@clinica.com")
         val dx = listOf(Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO))
         fun patient(document: String, type: DocumentType?) = PatientSummary(
@@ -162,18 +145,18 @@ class PrescriptionRoutesTest {
             birthDate = LocalDate(1990, 1, 1), sex = Sex.MALE, branchId = branch,
         )
         val url = "/clinics/${clinic.id}/patients/1700000001/prescriptions"
-        admin.json("/clinics/${clinic.id}/patients", patient("1700000001", null))
-        val consultation = admin.json("/clinics/${clinic.id}/patients/1700000001/consultations", Consultation(reason = "Ansiedad", diagnoses = dx)).body<Consultation>()
-        suspend fun HttpClient.issue() = json(url, Prescription(consultation.id, listOf(item))).body<Prescription>()
+        admin.postJson("/clinics/${clinic.id}/patients", patient("1700000001", null))
+        val consultation = admin.postJson("/clinics/${clinic.id}/patients/1700000001/consultations", Consultation(reason = "Ansiedad", diagnoses = dx)).body<Consultation>()
+        suspend fun HttpClient.issue() = postJson(url, Prescription(consultation.id, listOf(item))).body<Prescription>()
         fun voiding(p: Prescription) = Prescription(0, status = PrescriptionStatus.ANULADA, replacesId = p.id)
 
         // R-43 (C09, decision 4): another prescriber can neither void nor reissue someone else's prescription.
         val byAdmin = admin.issue()
-        assertEquals(HttpStatusCode.Forbidden, colleague.json(url, voiding(byAdmin)).status)
-        assertEquals(HttpStatusCode.Forbidden, colleague.json(url, Prescription(consultation.id, listOf(item), replacesId = byAdmin.id)).status)
+        assertEquals(HttpStatusCode.Forbidden, colleague.postJson(url, voiding(byAdmin)).status)
+        assertEquals(HttpStatusCode.Forbidden, colleague.postJson(url, Prescription(consultation.id, listOf(item), replacesId = byAdmin.id)).status)
         // Its author can, and so can the clinic's administrator; the voiding stays in the access log (R-22).
-        assertEquals(HttpStatusCode.Created, colleague.json(url, voiding(colleague.issue())).status)
-        assertEquals(HttpStatusCode.Created, admin.json(url, voiding(colleague.issue())).status)
+        assertEquals(HttpStatusCode.Created, colleague.postJson(url, voiding(colleague.issue())).status)
+        assertEquals(HttpStatusCode.Created, admin.postJson(url, voiding(colleague.issue())).status)
         val logged = admin.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.first()
         assertEquals(AccessAction.CREATE to "admin@clinica.com", logged.action to logged.email)
 
@@ -185,10 +168,10 @@ class PrescriptionRoutesTest {
             Triple("12345678901234567", DocumentType.PASAPORTE, HttpStatusCode.Created),
             Triple("76543210987654321", DocumentType.SIN_DOCUMENTO, HttpStatusCode.BadRequest),
         )) {
-            assertEquals(HttpStatusCode.Created, admin.json("/clinics/${clinic.id}/patients", patient(document, type)).status, document)
+            assertEquals(HttpStatusCode.Created, admin.postJson("/clinics/${clinic.id}/patients", patient(document, type)).status, document)
             val base = "/clinics/${clinic.id}/patients/$document"
-            val c = admin.json("$base/consultations", Consultation(reason = "Ansiedad", diagnoses = dx)).body<Consultation>()
-            val response = admin.json("$base/prescriptions", controlled.copy(consultationId = c.id))
+            val c = admin.postJson("$base/consultations", Consultation(reason = "Ansiedad", diagnoses = dx)).body<Consultation>()
+            val response = admin.postJson("$base/prescriptions", controlled.copy(consultationId = c.id))
             assertEquals(status, response.status, document)
             if (status == HttpStatusCode.BadRequest) assertEquals(listOf("CONTROLLED_NO_DOCUMENT"), response.body<List<String>>())
         }
