@@ -2,8 +2,6 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
-import com.luminesway.infinityclinic.auth.Credentials
-import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
@@ -16,11 +14,8 @@ import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.plugins.*
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
-import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
 import org.apache.pdfbox.Loader
@@ -29,17 +24,6 @@ import kotlin.test.*
 
 /** R-40: the history PDF says «CONFIDENCIAL» on every page and nothing identifying in its file name or title. */
 class HistoryPdfTest {
-    private suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
-        val client = createClient { install(ContentNegotiation) { json() } }
-        val token = client.post("/auth/register") {
-            contentType(ContentType.Application.Json)
-            setBody(Credentials(email, "secreto123"))
-        }.body<AuthResponse>().token
-        return createClient {
-            install(ContentNegotiation) { json() }
-            defaultRequest { bearerAuth(token) }
-        }
-    }
 
     @Test
     fun confidentialOnEveryPageAndAnonymousFileName() = testApplication {

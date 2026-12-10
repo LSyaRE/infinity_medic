@@ -5,8 +5,6 @@ import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.audit.accessLogOf
 import com.luminesway.infinityclinic.audit.verifyAccessLog
 import com.luminesway.infinityclinic.auth.PasswordConfirmation
-import com.luminesway.infinityclinic.auth.AuthResponse
-import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ExportedClinic
@@ -29,12 +27,9 @@ import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.plugins.*
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
@@ -47,17 +42,6 @@ import kotlin.time.Duration.Companion.days
 
 /** R-33: the administrator exports everything, and only an exported clinic can be terminated (erased). */
 class ExportTest {
-    private suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
-        val client = createClient { install(ContentNegotiation) { json() } }
-        val token = client.post("/auth/register") {
-            contentType(ContentType.Application.Json)
-            setBody(Credentials(email, "secreto123"))
-        }.body<AuthResponse>().token
-        return createClient {
-            install(ContentNegotiation) { json() }
-            defaultRequest { bearerAuth(token) }
-        }
-    }
 
     private fun unzip(bytes: ByteArray): Map<String, String> = buildMap {
         ZipInputStream(bytes.inputStream()).use { zip ->

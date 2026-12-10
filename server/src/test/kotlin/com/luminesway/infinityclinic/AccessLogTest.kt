@@ -8,8 +8,6 @@ import com.luminesway.infinityclinic.audit.carryOverAccessLog
 import com.luminesway.infinityclinic.audit.eraseAccessLogOf
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.verifyAccessLog
-import com.luminesway.infinityclinic.auth.AuthResponse
-import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
@@ -19,11 +17,8 @@ import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.plugins.*
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
-import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -32,17 +27,6 @@ import kotlin.test.*
 
 /** R-22: opening a record and every write leave a line; altering a line is detected. */
 class AccessLogTest {
-    private suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
-        val client = createClient { install(ContentNegotiation) { json() } }
-        val token = client.post("/auth/register") {
-            contentType(ContentType.Application.Json)
-            setBody(Credentials(email, "secreto123"))
-        }.body<AuthResponse>().token
-        return createClient {
-            install(ContentNegotiation) { json() }
-            defaultRequest { bearerAuth(token) }
-        }
-    }
 
     @Test
     fun openingARecordAndWritesAreLoggedAndTamperingIsDetected() = testApplication {

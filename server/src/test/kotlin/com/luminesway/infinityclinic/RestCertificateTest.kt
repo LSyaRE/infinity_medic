@@ -2,8 +2,6 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
-import com.luminesway.infinityclinic.auth.AuthResponse
-import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.auth.Profession
 import com.luminesway.infinityclinic.auth.Profile
 import com.luminesway.infinityclinic.clinics.Branch
@@ -26,11 +24,8 @@ import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.plugins.*
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
-import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
 import com.luminesway.infinityclinic.pdf.GALAPAGOS_ZONE
 import com.luminesway.infinityclinic.pdf.PDF_ZONE
@@ -52,17 +47,6 @@ private fun day(d: LocalDate) = "${d.day.toString().padStart(2, '0')}/${d.month.
 
 /** R-44, R-12, R-21, R-22: rest certificates are issued within the day limit, annulled by a new one, and printed. */
 class RestCertificateTest {
-    private suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
-        val client = createClient { install(ContentNegotiation) { json() } }
-        val token = client.post("/auth/register") {
-            contentType(ContentType.Application.Json)
-            setBody(Credentials(email, "secreto123"))
-        }.body<AuthResponse>().token
-        return createClient {
-            install(ContentNegotiation) { json() }
-            defaultRequest { bearerAuth(token) }
-        }
-    }
 
     private suspend fun HttpClient.issue(url: String, c: RestCertificate) =
         post(url) { contentType(ContentType.Application.Json); setBody(c) }

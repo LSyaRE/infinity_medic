@@ -2,8 +2,6 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
-import com.luminesway.infinityclinic.auth.AuthResponse
-import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Member
@@ -14,12 +12,9 @@ import com.luminesway.infinityclinic.patients.PatientVersion
 import com.luminesway.infinityclinic.patients.Sex
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.plugins.*
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -28,16 +23,6 @@ import kotlin.test.*
 
 /** R-12: a patient's replaced versions can be read, with who replaced them (R-11), within what R-21 lets each one see. */
 class PatientVersionsTest {
-    private suspend fun ApplicationTestBuilder.signUp(email: String): HttpClient {
-        val token = createClient { install(ContentNegotiation) { json() } }.post("/auth/register") {
-            contentType(ContentType.Application.Json)
-            setBody(Credentials(email, "secreto123"))
-        }.body<AuthResponse>().token
-        return createClient {
-            install(ContentNegotiation) { json() }
-            defaultRequest { bearerAuth(token) }
-        }
-    }
 
     @Test
     fun twoEditsGiveTwoVersionsNewestFirstWithTheirAuthorClinicalOnesOnlyForTheHealthChain() = testApplication {
