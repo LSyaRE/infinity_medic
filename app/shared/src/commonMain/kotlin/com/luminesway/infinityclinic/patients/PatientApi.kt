@@ -42,9 +42,13 @@ class PatientApi(
         }
     }
 
-    /** Replaces its details; the server keeps the version it replaces (R-12). Document and branch don't change. */
-    suspend fun update(token: String, clinicId: Long, patient: PatientSummary): ApiResult<PatientSummary> = apiCall {
-        client.put("$baseUrl/clinics/$clinicId/patients/${patient.document.encodeURLPathPart()}") {
+    /**
+     * Replaces its details; the server keeps the version it replaces (R-12). The branch doesn't change. A16 (R-02):
+     * [document] is the one it has now; a different [PatientSummary.document] corrects it ([ApiResult.Conflict] if
+     * another patient ever had it).
+     */
+    suspend fun update(token: String, clinicId: Long, patient: PatientSummary, document: String = patient.document): ApiResult<PatientSummary> = apiCall {
+        client.put("$baseUrl/clinics/$clinicId/patients/${document.encodeURLPathPart()}") {
             bearerAuth(token)
             contentType(ContentType.Application.Json)
             setBody(patient)

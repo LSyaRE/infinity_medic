@@ -13,6 +13,7 @@ import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
 import com.luminesway.infinityclinic.clinics.Typology
 import com.luminesway.infinityclinic.consultations.*
+import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.PatientApi
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.patients.Sex
@@ -611,6 +612,43 @@ class SyncTest {
         assertEquals("Norte Centro" to listOf("Principal"), remote.name to remote.branches.map { it.name })
         val local = clinics.list(token).value().single()
         assertEquals("Norte Centro" to listOf("Principal"), local.name to local.branches.map { it.name })
+    }
+
+    /**
+     * A16 (R-02, R-03, R-12): a document corrected on either side reaches the other: the patient pairs by uid, nobody
+     * is duplicated, and the consultations stay with the patient on both sides, under the document they were written with.
+     */
+    @Test
+    fun aCorrectedDocumentTravelsBothWays() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        val patients = PatientApi(server = { here })
+        val temporary = "76543210987654321"
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = temporary, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, documentType = DocumentType.SIN_DOCUMENTO)
+        patients.create(token, clinic.id, ana).value()
+        ConsultationApi(server = { here }).create(token, clinic.id, temporary, Consultation(reason = "Tos")).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        var state = sync(SyncState())
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+        val rPatients = PatientApi(server = { there })
+
+        // Corrected on the server: comes down.
+        val rAna = rPatients.get(remoteToken, rClinic.id, temporary).value()
+        rPatients.update(remoteToken, rClinic.id, rAna.copy(document = "1710034065", documentType = DocumentType.CEDULA), temporary).value()
+        state = sync(state)
+        assertEquals(listOf("1710034065"), patients.list(token, clinic.id).value().map { it.document })
+        assertEquals(listOf("Tos"), ConsultationApi(server = { here }).list(token, clinic.id, "1710034065").value().map { it.reason })
+
+        // Corrected here (it was mistyped again, say): goes up.
+        val local = patients.get(token, clinic.id, "1710034065").value()
+        patients.update(token, clinic.id, local.copy(document = "0926687856"), "1710034065").value()
+        sync(state)
+        assertEquals(listOf("0926687856"), rPatients.list(remoteToken, rClinic.id).value().map { it.document })
+        assertEquals(1, ConsultationApi(server = { there }).list(remoteToken, rClinic.id, "0926687856").value().size)
+        assertEquals(1, ConsultationApi(server = { here }).list(token, clinic.id, temporary).value().size) // the old number still finds it
     }
 
     /** A08 (R-11, R-12): a clinical record pairs by uid, even when the two servers disagree on its creation time. */
