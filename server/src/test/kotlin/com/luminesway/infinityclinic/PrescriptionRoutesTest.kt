@@ -27,7 +27,12 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.todayIn
+import kotlin.time.Clock
 import kotlinx.serialization.json.Json
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.text.PDFTextStripper
@@ -184,7 +189,8 @@ class PrescriptionRoutesTest {
     ): Pair<String, Long> {
         val clinic = doc.postJson("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1", city = city)))).body<Clinic>()
         val branch = clinic.branches.single().id
-        doc.postJson("/clinics/${clinic.id}/patients", PatientSummary(firstSurname = "Torres", firstName = "Luis", document = "1700000001", birthDate = birth, sex = Sex.MALE, branchId = branch, allergies = allergies))
+        doc.postJson("/clinics/${clinic.id}/patients", PatientSummary(firstSurname = "Torres", firstName = "Luis", document = "1700000001", birthDate = birth, sex = Sex.MALE, branchId = branch, allergies = allergies,
+            representativeName = "Rosa Torres", representativeDocument = "1710034065", representativeRelation = "Madre", representativePhone = "0991234567"))
         val patient = "/clinics/${clinic.id}/patients/1700000001"
         val consultation = doc.postJson("$patient/consultations", Consultation(reason = "Tos", diagnoses = listOf(Diagnosis("J06.9", "", DiagnosisKind.DEFINITIVO)))).body<Consultation>()
         return "$patient/prescriptions" to consultation.id
@@ -214,5 +220,60 @@ class PrescriptionRoutesTest {
         val listed = doc.get(url).body<List<Prescription>>().single()
         assertEquals("Fiebre", listed.warningSigns)
         assertNull(listed.recommendations)
+    }
+
+    private suspend fun pdfText(response: HttpResponse): String =
+        Loader.loadPDF(response.readRawBytes()).use { PDFTextStripper().getText(it) }
+
+    @Test
+    fun prescriptionPdfHasEverythingTheAgreementAsks() = testApplication {
+        // R-43 (AM 0031-2020 art. 6 ⚠️): city, age in years and months under 5, allergies, CIE-10 on every prescription,
+        // quantity in numbers and words, antimicrobial validity and the tear-off indications.
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        doc.putJson("/auth/profile", Profile(name = "Dra. Ana Ruiz", cedula = "0102030400", profession = Profession.MEDICINE, acessRegistration = "1005-2019-123", phone = "0991112222"))
+        val birth = Clock.System.todayIn(TimeZone.of("America/Guayaquil")).minus(DatePeriod(years = 2, months = 3))
+        val (url, consultationId) = setUp(doc, city = "Quito", birth = birth, allergies = "Penicilina")
+        val id = doc.postJson(
+            url,
+            Prescription(
+                consultationId, listOf(item.copy(antimicrobial = true)),
+                warningSigns = "Fiebre de más de 3 días", recommendations = "Abundantes líquidos",
+            ),
+        ).body<Prescription>().id
+        val text = pdfText(doc.get("$url/$id/pdf"))
+        for (expected in listOf(
+            "Ciudad: Quito", "Edad: 2 años 3 meses", "Alergias: Penicilina", "J06.9", "Cantidad: 21 (veintiuno) cápsulas",
+            "válida por 3 días", "Recortar por aquí", "Signos de alarma: Fiebre de más de 3 días", "Recomendaciones: Abundantes líquidos",
+            "Teléfono: 0991112222",
+        )) assertContains(text, expected)
+        assertFalse("Registro de la prescripción" in text) // only on controlled ones
+        assertTrue(text.indexOf("Indicaciones para el paciente") < text.lastIndexOf("Registro ACESS"))
+        assertTrue(text.indexOf("Recortar por aquí") < text.lastIndexOf("1. Amoxicilina"))
+    }
+
+    @Test
+    fun prescriptionPdfSaysWhenNoAllergiesAreRecorded() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, consultationId) = setUp(doc)
+        val id = doc.postJson(url, Prescription(consultationId, listOf(item))).body<Prescription>().id
+        val text = pdfText(doc.get("$url/$id/pdf"))
+        assertContains(text, "Alergias: no registradas")
+        assertContains(text, "Ciudad: —")
+        assertContains(text, "Edad: 3") // over 5: years only
+        assertFalse("meses" in text.substringAfter("Edad:").substringBefore("\n"))
+    }
+
+    @Test
+    fun legacyPrescriptionPrintsItsFreeQuantity() = testApplication {
+        application { module(testDatabase()) }
+        val doc = signUp("doc@clinica.com")
+        val (url, consultationId) = setUp(doc)
+        val legacy = Prescription(consultationId, listOf(item.copy(quantity = "21 cápsulas", quantityAmount = null)), authorEmail = "doc@clinica.com")
+        val id = doc.post(url) {
+            header(SYNC_CREATED_AT_HEADER, "${System.currentTimeMillis() - 86_400_000}"); contentType(ContentType.Application.Json); setBody(legacy)
+        }.body<Prescription>().id
+        assertContains(pdfText(doc.get("$url/$id/pdf")), "Cantidad: 21 cápsulas")
     }
 }

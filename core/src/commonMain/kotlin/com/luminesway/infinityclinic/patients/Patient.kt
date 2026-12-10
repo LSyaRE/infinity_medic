@@ -4,6 +4,7 @@ import com.luminesway.infinityclinic.auth.EMAIL_REGEX
 import com.luminesway.infinityclinic.isValidCedula
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
 import kotlinx.datetime.todayIn
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
@@ -168,6 +169,17 @@ fun completedYears(birth: LocalDate, date: LocalDate): Int {
     val years = date.year - birth.year
     val birthdayPassed = date.month > birth.month || (date.month == birth.month && date.day >= birth.day)
     return if (birthdayPassed) years else years - 1
+}
+
+/**
+ * The age a prescription prints (R-43, AM 0031‑2020 art. 6 ⚠️): under 5 completed years, in years and months
+ * ("4 años 11 meses", months completed since the last birthday); from 5 on, in years ("34 años").
+ */
+fun ageText(birth: LocalDate, on: LocalDate): String {
+    val years = completedYears(birth, on)
+    if (years >= 5) return "$years años"
+    val months = (on.year - birth.year) * 12 + (on.month.number - birth.month.number) - (if (on.day < birth.day) 1 else 0) - years * 12
+    return "$years ${if (years == 1) "año" else "años"} $months ${if (months == 1) "mes" else "meses"}"
 }
 
 /** Age of majority in Ecuador. */
