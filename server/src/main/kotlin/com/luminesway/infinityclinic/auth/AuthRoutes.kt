@@ -195,7 +195,10 @@ fun Route.authRoutes(service: AuthService, throttle: LoginThrottle = LoginThrott
             val email = normalizeEmail(body.email)
             val address = call.request.origin.remoteHost
             // Checked before the password, so a locked attempt costs no PBKDF2 either.
-            if (throttle.isLocked(email, address)) return@post call.respond(HttpStatusCode.TooManyRequests)
+            if (throttle.isLocked(email, address)) {
+                Metrics.counter("rate_limited_total").increment() // A12: no labels (R-46)
+                return@post call.respond(HttpStatusCode.TooManyRequests)
+            }
             val response = service.login(email, body.password)
             if (response == null) {
                 throttle.recordFailure(email, address)

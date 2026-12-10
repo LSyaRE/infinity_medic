@@ -27,6 +27,7 @@ class JVMPlatform : Platform {
     // R-23 (F1 T7): encrypted; none until desktopApp sets the key, so nothing is ever written in plain text.
     override val syncStorage: SyncStorage? get() = desktopSyncKey?.let { EncryptedSyncStorage(localDataDir, it) }
     override val backups get() = desktopBackups
+    override fun localLogIntact(clinicId: Long) = desktopLogCheck?.invoke(clinicId)
     override val commandKey: String =
         if (System.getProperty("os.name").orEmpty().startsWith("Mac")) "⌘" else "Ctrl "
 }
@@ -41,6 +42,9 @@ actual fun getPlatform(): Platform = JVMPlatform()
 
 /** Set by desktopApp before the window opens: the local server keeps the backups, and this module can't see it. */
 var desktopBackups: Backups? = null
+
+/** Set by desktopApp before the window opens: reads the local server's hourly access-log check (A12); this module can't see it. */
+var desktopLogCheck: ((clinicId: Long) -> Boolean?)? = null
 
 /** Set by desktopApp before the window opens: the local database's key, from which the sync state's is derived. */
 var desktopSyncKey: String? = null

@@ -74,20 +74,14 @@ data class SyncState(
     val epochs: Map<String, String> = emptyMap(),
     /** A09: likewise for [clinics] and [branches], kept with them in the server's file, so one reset serves every account. */
     val mapEpochs: Map<String, String> = emptyMap(),
-    /** This computer's id, the same for every account: tells the central server whose access log it gets (A04, A12). */
+    /**
+     * This computer's id, the same for every account: tells the central server whose telemetry (A12) and access log
+     * (A04) it gets. A UUID made on the first sync, kept in the server's file with the id maps.
+     */
     val nodeId: String = "",
     /** A04: per local clinic, the hash of the last access-log line the central server took. Kept with [clinics]. */
     val logCursors: Map<Long, String> = emptyMap(),
 )
-
-/** Why a sync stopped. Everything uploaded before it is kept, so the next one picks up from there. */
-enum class SyncError {
-    NETWORK, LOCAL_SESSION, REMOTE_SESSION, WRONG_PASSWORD, REJECTED,
-    /** R-23: the remote server is plain http:// outside this computer ([isAllowedServerUrl]); nothing is sent. */
-    INSECURE,
-    /** A06, R-12: the server needs a newer app (426); nothing more is sent. */
-    CLIENT_OUTDATED,
-}
 
 /** R-23: stops before anything, password included, goes to a server that isn't [isAllowedServerUrl]. */
 internal fun requireAllowedServer(remoteUrl: String) {
@@ -172,6 +166,11 @@ class SyncEngine(
     private val remoteToken: String,
     initial: SyncState,
     private val localUrl: () -> String = { currentServerUrl },
+    /**
+     * A12 (R-25, R-26): what to report to the remote server for a local clinic this account administers, after a
+     * pass that finished; null sends nothing. Its failure never turns a good sync into a failed one.
+     */
+    private val telemetry: (localClinicId: Long, state: SyncState) -> NodeTelemetry? = { _, _ -> null },
 ) {
     init { requireAllowedServer(remoteUrl) }
 
@@ -247,6 +246,12 @@ class SyncEngine(
             false
         }.map { it.name }
         lastSync = Clock.System.now().toEpochMilliseconds()
+        for (lc in localClinics) {
+            val rid = clinicMap[lc.id] ?: continue
+            val report = telemetry(lc.id, state) ?: continue
+            // The answer is ignored: telemetry never fails a sync (A12).
+            runCatching { remote.clinics.sendTelemetry(remoteToken, rid, report) }
+        }
         progress(total, total)
     }
 

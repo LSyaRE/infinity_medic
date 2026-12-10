@@ -31,8 +31,19 @@ android {
         applicationId = "com.luminesway.infinityclinic"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
+        // F2 T6: raise it on every store release with -Pclinic.versionCode=<n>.
+        versionCode = providers.gradleProperty("clinic.versionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("clinic.version").get()
+    }
+    // F2 T6: release signing from the environment (CI secrets); without it the release APK comes out unsigned.
+    val keystore = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = file(keystore)
+            storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").get()
+        }
     }
     packaging {
         resources {
@@ -41,7 +52,9 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

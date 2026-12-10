@@ -38,25 +38,34 @@ import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.plugins.cors.routing.*
+import io.ktor.server.plugins.forwardedheaders.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import com.luminesway.infinityclinic.clinics.telemetryRoutes
 
 /**
  * The central server. A07: on PostgreSQL from CLINIC_DB_URL (see [centralDb]); only in development (gradlew
  * :server:run) without it, on the SQLite file of [connectDatabase]. A wrong setting stops it with exit code 2.
+ * F2 T2/T3 (R-23, D3): CORS only for CLINIC_WEB_ORIGINS ([webOrigins]); listens on HOST ([serverHost], loopback by
+ * default) and trusts X-Forwarded-For only with TRUST_PROXY=true ([trustProxy]), behind Caddy or a tunnel.
+ * With [args], runs an operator command instead (`verify-restore`, `adopt-restore`: see [runOperatorCommand]).
  */
-fun main() {
+fun main(args: Array<String>) {
+    if (args.isNotEmpty()) runOperatorCommand(args.toList())
     val development = System.getProperty("io.ktor.development") == "true"
-    val db = try {
-        centralDb(System.getenv(), development)?.let { connectPostgres(centralDataSource(it)) } ?: connectDatabase()
+    val env = System.getenv()
+    val (db, origins) = try {
+        val db = centralDb(env, development)?.let { connectPostgres(centralDataSource(it)) } ?: connectDatabase()
+        db to webOrigins(env, development)
     } catch (e: ConfigError) {
         System.err.println(e.message)
         exitProcess(2)
     }
-    embeddedServer(Netty, port = serverPort(System.getenv("PORT")), host = "0.0.0.0") {
-        module(db)
+    embeddedServer(Netty, port = serverPort(env["PORT"]), host = serverHost(env["HOST"])) {
+        module(db, origins = origins, trustProxy = trustProxy(env["TRUST_PROXY"]))
         requireClientVersion()
     }.start(wait = true)
 }
@@ -96,15 +105,21 @@ fun startLocalServer(
 /**
  * [metricsToken]: `/metrics` exists only with it (A12, see [installMetrics]); the desktop passes null.
  * [localIdentity]: `GET` [LOCAL_IDENTITY_PATH] exists only with it, on the desktop's local server (F1 T8, R-23).
+ * [origins]: the web origins CORS allows (F2 T2, R-23, see [webOrigins]); null allows any (tests, the desktop's local
+ * server, development). Read from the environment only in [main], so callers here never need it set.
+ * [trustProxy]: the client IP comes from X-Forwarded-For (F2 T3), only behind Caddy or a tunnel; the desktop never.
  */
 fun Application.module(
     db: Database = connectDatabase(),
     operatorToken: String? = System.getenv("OPERATOR_TOKEN"),
     metricsToken: String? = System.getenv("METRICS_TOKEN"),
     localIdentity: String? = null,
+    origins: List<String>? = null,
+    trustProxy: Boolean = false,
 ) {
     val authService = AuthService(db)
-    metricsToken?.takeIf { it.isNotBlank() }?.let { installMetrics(it) }
+    if (trustProxy) install(XForwardedHeaders)
+    metricsToken?.takeIf { it.isNotBlank() }?.let { installMetrics(it, db) }
     // Development only (IntelliJ runs with -Dio.ktor.development=true): a known account to try the app.
     // register() ignores an existing email, so restarts don't fail or reset its password.
     if (developmentMode) authService.register(DEMO_EMAIL, DEMO_PASSWORD)
@@ -112,12 +127,14 @@ fun Application.module(
     scheduleJob(db, "purge-closed-accounts", 1.days) { purgeClosedAccounts(db) }
     // F1 T3, R-23: expired sessions are dropped once a day.
     scheduleJob(db, "purge-expired-sessions", 1.days) { authService.purgeExpiredSessions() }
+    // A12, R-22, R-25: hourly, here and on the desktop, whose telemetry reports the result (F6 keeps the name).
+    scheduleJob(db, "verify-access-logs", 1.hours) { verifyAccessLogs(db) }
     installObservability()
     install(ContentNegotiation) { json(WireJson) }
     // Needed by the web app, served from a different origin. Auth uses bearer tokens, not cookies.
-    // ponytail: any origin allowed; restrict to the real web domain before going to production.
     install(CORS) {
-        anyHost()
+        if (origins == null) anyHost()
+        else origins.forEach { allowHost(it.removePrefix("https://"), schemes = listOf("https")) }
         // Ktor only allows GET, POST and HEAD by default: without these, every edit and delete fails in the browser.
         allowMethod(HttpMethod.Put)
         allowMethod(HttpMethod.Delete)
@@ -154,6 +171,7 @@ fun Application.module(
                     memberRoutes(MemberService(db), clinics)
                     clinicIncidentRoutes(incidents)
                     exportRoutes(exports)
+                    telemetryRoutes(db) // A12: desktops' health, administrators only
                     clinical {
                         route("/patients/{document}") {
                             consultationRoutes(ConsultationService(db))

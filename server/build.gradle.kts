@@ -20,6 +20,7 @@ dependencies {
     implementation(libs.ktor.serverStatusPages)
     implementation(libs.ktor.serverCallLogging)
     implementation(libs.ktor.serverBodyLimit)
+    implementation(libs.ktor.serverForwardedHeader)
     implementation(libs.ktor.serverMetricsMicrometer)
     implementation(libs.micrometer.prometheus)
     implementation(libs.ktor.serializationKotlinxJson)
