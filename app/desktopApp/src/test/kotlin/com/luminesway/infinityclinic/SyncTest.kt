@@ -573,4 +573,66 @@ class SyncTest {
         assertEquals(1, localBefore.count { it.action == AccessAction.SYNC_PULL && it.document == "1700000001" })
         assertEquals(1, remoteBefore.count { it.action == AccessAction.SYNC_PULL && it.document == "1700000001" })
     }
+
+    /** A08 (R-03): two clinics with the same name are two clinics on the server too. */
+    @Test
+    fun twoClinicsWithTheSameNameStayTwo() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinics = ClinicApi(server = { here })
+        repeat(2) { clinics.save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. $it")))).value() }
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        SyncEngine(there, token, remoteToken, SyncState(), localUrl = { here }).run()
+        val remote = ClinicApi(server = { there }).list(remoteToken).value()
+        assertEquals(clinics.list(token).value().map { it.uid }.toSet(), remote.map { it.uid }.toSet())
+        assertEquals(listOf("Norte", "Norte"), remote.map { it.name })
+    }
+
+    /**
+     * A08 (R-03): with the id file lost, a clinic and a branch renamed on the server still pair up by uid: nothing is
+     * duplicated, and the rename comes down (a one-sided change, merged without a base as after a restore).
+     */
+    @Test
+    fun losingTheIdFileDoesntDuplicateARenamedClinicOrBranch() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinics = ClinicApi(server = { here })
+        clinics.save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        val state = SyncEngine(there, token, remoteToken, SyncState(), localUrl = { here }).apply { run() }.state
+        val rClinics = ClinicApi(server = { there })
+        val rClinic = rClinics.list(remoteToken).value().single()
+        rClinics.save(remoteToken, rClinic.copy(name = "Norte Centro", branches = rClinic.branches.map { it.copy(name = "Principal") })).value()
+
+        SyncEngine(there, token, remoteToken, SyncState(base = state.base), localUrl = { here }).run()
+        val remote = rClinics.list(remoteToken).value().single()
+        assertEquals("Norte Centro" to listOf("Principal"), remote.name to remote.branches.map { it.name })
+        val local = clinics.list(token).value().single()
+        assertEquals("Norte Centro" to listOf("Principal"), local.name to local.branches.map { it.name })
+    }
+
+    /** A08 (R-11, R-12): a clinical record pairs by uid, even when the two servers disagree on its creation time. */
+    @Test
+    fun clinicalRecordsPairByUid() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        PatientApi(server = { here }).create(token, clinic.id, ana).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        val state = sync(SyncState())
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+
+        // The same consultation reached both servers with different clocks (a sync time declared on one of them).
+        val sent = Consultation(reason = "Tos", uid = newUid(), authorEmail = "doc@clinica.com")
+        ConsultationApi(server = { here }).create(token, clinic.id, ana.document, sent).value()
+        ConsultationApi(server = { there }).create(remoteToken, rClinic.id, ana.document, sent, System.currentTimeMillis() - 60_000).value()
+        sync(sync(state))
+        assertEquals(listOf(sent.uid), ConsultationApi(server = { here }).list(token, clinic.id, ana.document).value().map { it.uid })
+        assertEquals(listOf(sent.uid), ConsultationApi(server = { there }).list(remoteToken, rClinic.id, ana.document).value().map { it.uid })
+    }
 }

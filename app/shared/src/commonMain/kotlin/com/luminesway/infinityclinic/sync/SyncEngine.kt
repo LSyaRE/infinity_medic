@@ -22,7 +22,6 @@ import com.luminesway.infinityclinic.consultations.RestCertificate
 import com.luminesway.infinityclinic.consultations.RestCertificateApi
 import com.luminesway.infinityclinic.patients.PatientApi
 import com.luminesway.infinityclinic.patients.PatientSummary
-import com.luminesway.infinityclinic.patients.cleanName
 import com.luminesway.infinityclinic.settings.isAllowedServerUrl
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -212,9 +211,13 @@ class SyncEngine(
         val total = (localClinics + memberOf).sumOf { local.patientsOf(it.id).size }.coerceAtLeast(1)
         var done = 0
         for (lc in localClinics) {
+            // A08 (R-03): the same clinic on both sides has the same uid, whatever its name; never paired by name.
             val rid = clinicMap[lc.id]
-                ?: remoteClinics.firstOrNull { rc -> rc.id !in clinicMap.values && cleanName(rc.name).equals(cleanName(lc.name), true) }?.id
-                ?: remote.clinics.save(remoteToken, lc.copy(id = 0, branches = lc.branches.map { it.copy(id = 0) })).ok(true).id
+                ?: remoteClinics.firstOrNull { it.uid == lc.uid }?.id
+                ?: when (val created = remote.clinics.save(remoteToken, lc.copy(id = 0, branches = lc.branches.map { it.copy(id = 0) }))) {
+                    ApiResult.Conflict -> continue // its uid is a clinic deleted on the server: not brought back
+                    else -> created.ok(true).id
+                }
             clinicMap[lc.id] = rid
             remoteClinics = remote.ownClinics()
             val rc = remoteClinics.firstOrNull { it.id == rid } ?: continue // deleted on the server: not brought back
@@ -222,7 +225,8 @@ class SyncEngine(
         }
         // Created on the server from another device: comes down. Deleted here ones already left clinicMap and the server.
         for (rc in remote.ownClinics().filter { it.id !in clinicMap.values }) {
-            val lc = local.clinics.save(localToken, rc.copy(id = 0, branches = emptyList())).ok(false)
+            // With its uid (A08); a Conflict is a clinic deleted here, which isn't brought back either.
+            val lc = local.clinics.save(localToken, rc.copy(id = 0, branches = emptyList())).createdOrNull(false) ?: continue
             clinicMap[lc.id] = rc.id
             base[SyncTarget(SyncKind.CLINIC, lc.id).key] = encode(Clinic.serializer(), lc)
             syncClinic(lc, rc) {}
@@ -242,7 +246,7 @@ class SyncEngine(
      * A09 (R-12, R-33): a restore on either side, told by a new database epoch (see [SyncState.epochs]): what the merge base
      * remembers may no longer be there, and must not read as deleted (here, deleted on the other side; there, not
      * uploaded again). So the base and open conflicts are forgotten, and the id maps too (a restored database reuses
-     * ids): clinics and branches pair up again by name, records merge without a base (an empty value is filled, two
+     * ids): clinics and branches pair up again by uid (A08), records merge without a base (an empty value is filled, two
      * different ones become a conflict). An empty epoch (an older server) is no change.
      */
     private suspend fun checkEpochs() {
@@ -284,14 +288,14 @@ class SyncEngine(
         var rc = remote.clinic(rid) ?: return lc
         val missing = lc.branches.filter { lb ->
             val match = branchMap[lb.id]?.let { id -> rc.branches.firstOrNull { it.id == id } }
-                ?: rc.branches.firstOrNull { rb -> rb.id !in branchMap.values && cleanName(rb.name).equals(cleanName(lb.name), true) }
+                ?: rc.branches.firstOrNull { it.uid == lb.uid } // A08: by uid, never by name
             if (match != null) branchMap[lb.id] = match.id
             match == null
         }
         if (missing.isNotEmpty()) {
             rc = remote.clinics.save(remoteToken, rc.copy(branches = rc.branches + missing.map { it.copy(id = 0) })).ok(true)
             for (lb in missing) {
-                rc.branches.firstOrNull { cleanName(it.name).equals(cleanName(lb.name), true) }?.let { branchMap[lb.id] = it.id }
+                rc.branches.firstOrNull { it.uid == lb.uid }?.let { branchMap[lb.id] = it.id }
                 base[SyncTarget(SyncKind.BRANCH, branchId = lb.id).key] = encode(Branch.serializer(), lb)
             }
         }
@@ -302,7 +306,7 @@ class SyncEngine(
             val now = local.clinic(lc.id) ?: return lc
             here = local.clinics.save(localToken, now.copy(branches = now.branches + created.map { it.copy(id = 0) })).ok(false)
             for (rb in created) {
-                val lb = here.branches.firstOrNull { it.id !in branchMap.keys && cleanName(it.name).equals(cleanName(rb.name), true) } ?: continue
+                val lb = here.branches.firstOrNull { it.uid == rb.uid } ?: continue
                 branchMap[lb.id] = rb.id
                 base[SyncTarget(SyncKind.BRANCH, branchId = lb.id).key] = encode(Branch.serializer(), lb)
             }
@@ -423,7 +427,8 @@ class SyncEngine(
      * R-12: one patient's consultations, prescriptions, rest certificates and consents with their scans. They are never
      * edited, so nothing merges: what one side lacks is created there, a correction after its original with
      * [Consultation.replacesId] (and the consultation a document hangs from) in that side's ids. A record is the same
-     * on both sides when author and creation time match, so a second sync, or one cut short, never duplicates.
+     * on both sides when its uid matches (A08), whatever either clock says, so a second sync, or one cut short, never
+     * duplicates: a create the server already has answers the stored record.
      * R-11: only the account's own records travel, keeping author, time and issuer copy (the server checks it,
      * `SYNC_CREATED_AT_HEADER`); a colleague's wait until they sync from here with their own account. Staff who don't
      * see clinical data (403, R-21) skip it all. A record the other server refuses (say, already corrected there) stays
@@ -460,7 +465,7 @@ class SyncEngine(
         val mine = kind.list(local, lid, document).listedOrNull(false) ?: return null
         val theirs = kind.list(remote, rid, document).listedOrNull(true) ?: return null
         val pairs = mine.mapNotNull { l ->
-            theirs.firstOrNull { kind.author(it) == kind.author(l) && kind.createdAt(it) == kind.createdAt(l) }?.let { l to it }
+            theirs.firstOrNull { kind.uid(it) == kind.uid(l) }?.let { l to it }
         }.toMutableList()
         val up = Ids(
             own = { id -> pairs.firstOrNull { kind.id(it.first) == id }?.let { kind.id(it.second) } },
@@ -564,6 +569,7 @@ class SyncEngine(
         val list: suspend (Side, Long, String) -> ApiResult<List<T>>,
         val create: suspend (Side, Long, String, T, Long) -> ApiResult<T>,
         val id: (T) -> Long,
+        val uid: (T) -> String?,
         val author: (T) -> String,
         val createdAt: (T) -> Long,
         val replacesId: (T) -> Long?,
@@ -574,19 +580,19 @@ class SyncEngine(
     private companion object {
         val CONSULTATIONS = Inserts<Consultation>(
             { s, c, d -> s.consultations.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.consultations.create(s.token, c, d, r, at) },
-            { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { null },
+            { it.id }, { it.uid }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { null },
         ) { r, replaces, _, branch -> r.copy(replacesId = replaces, branchId = r.branchId?.let(branch)) }
         val PRESCRIPTIONS = Inserts<Prescription>(
             { s, c, d -> s.prescriptions.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.prescriptions.create(s.token, c, d, r, at) },
-            { it.id }, { it.authorEmail }, { it.issuedAt }, { it.replacesId }, { it.consultationId },
+            { it.id }, { it.uid }, { it.authorEmail }, { it.issuedAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
         val CERTIFICATES = Inserts<RestCertificate>(
             { s, c, d -> s.certificates.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.certificates.issue(s.token, c, d, r, at) },
-            { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
+            { it.id }, { it.uid }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
         val CONSENTS = Inserts<Consent>(
             { s, c, d -> s.consents.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.consents.create(s.token, c, d, r, at) },
-            { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
+            { it.id }, { it.uid }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
     }
 
