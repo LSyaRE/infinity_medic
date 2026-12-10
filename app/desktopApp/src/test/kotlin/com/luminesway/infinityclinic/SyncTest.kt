@@ -32,15 +32,74 @@ import kotlinx.datetime.todayIn
 import kotlin.time.Clock
 import java.io.File
 import java.net.ServerSocket
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.*
 
 /** This computer's server and a remote one, both real, and the sync between them. */
 class SyncTest {
-    private fun startServer(): String {
+    private val dbKey = "11".repeat(32)
+
+    /** [path]: the database file, for tests that change it behind the server's back (a restore). */
+    private fun startServer(path: String = File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path): String {
         val port = ServerSocket(0).use { it.localPort }
         // Encrypted like the desktop's (R-23), so sync is tested on the real setup.
-        assertTrue(startLocalServer(File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path, port, "11".repeat(32)))
+        assertTrue(startLocalServer(path, port, dbKey))
         return "http://127.0.0.1:$port"
+    }
+
+    private fun tempDb() = File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path
+
+    /**
+     * A09 (R-12, R-33): after a backup is restored here (stood for by a deletion plus a new epoch), what the merge base
+     * remembers and is missing here isn't deleted on the server: the sync starts over without a base, and it comes down.
+     */
+    @Test
+    fun afterARestoreHereNothingIsDeletedOnTheServer() = runBlocking {
+        val herePath = tempDb()
+        val here = startServer(herePath)
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val patients = PatientApi(server = { here })
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)
+        patients.create(token, clinic.id, ana).value()
+        patients.create(token, clinic.id, ana.copy(firstSurname = "Pérez", firstName = "Luis", document = "1700000002")).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        var state = sync(SyncState())
+
+        patients.delete(token, clinic.id, "1700000002").value() // missing after the restore
+        renewEpoch(connectDatabase(herePath, dbKey))
+        state = sync(state)
+
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+        assertEquals(setOf("1700000001", "1700000002"), PatientApi(server = { there }).list(remoteToken, rClinic.id).value().map { it.document }.toSet())
+        assertEquals(state, sync(state).copy(lastSync = state.lastSync)) // the new epochs are remembered: no second reset
+    }
+
+    /** A09 (R-12): after the server is restored, what it lost but the merge base remembers as uploaded goes up again. */
+    @Test
+    fun afterARestoreOfTheServerWhatItLostGoesUpAgain() = runBlocking {
+        val here = startServer()
+        val therePath = tempDb()
+        val there = startServer(therePath)
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)
+        PatientApi(server = { here }).create(token, clinic.id, ana).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        val state = sync(SyncState())
+
+        val thereDb = connectDatabase(therePath, dbKey)
+        transaction(thereDb) { // a backup from before Ana
+            for (t in listOf(Patients, PatientVersions, PatientClinical, PatientClinicalVersions)) exec("DELETE FROM ${t.tableName}")
+        }
+        renewEpoch(thereDb)
+        sync(state)
+
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+        assertEquals(listOf("1700000001"), PatientApi(server = { there }).list(remoteToken, rClinic.id).value().map { it.document })
     }
 
     private fun <T> ApiResult<T>.value(): T = (this as ApiResult.Ok).value

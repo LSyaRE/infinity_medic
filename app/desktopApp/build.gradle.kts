@@ -17,6 +17,9 @@ dependencies {
 
     // SyncTest runs two real servers: this computer's and a remote one.
     testImplementation(libs.kotlin.testJunit)
+    // A09: the restore tests change a server's database behind its back.
+    testImplementation(libs.exposed.core)
+    testImplementation(libs.exposed.jdbc)
 }
 
 compose.desktop {
