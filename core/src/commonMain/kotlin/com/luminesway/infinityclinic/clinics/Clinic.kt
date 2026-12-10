@@ -33,6 +33,8 @@ data class Clinic(
     val myBranchId: Long? = null,
     val myStaffType: StaffType = StaffType.MEDICINA,
     val logoHash: String? = null,
+    /** A08: identity across servers (R-03, R-12): made by the creating app, or by the server if missing; never changed once stored. */
+    val uid: String? = null,
 ) {
     /** Whether the signed-in account may edit or delete the clinic and its branches: only its administrator. */
     val isAdmin: Boolean get() = role == Role.ADMIN
@@ -78,6 +80,8 @@ data class Branch(
     val ruesCode: String? = null,
     val permitExpiresOn: LocalDate? = null,
     val province: Province? = null,
+    /** A08: identity across servers (R-03, R-12): made by the creating app, or by the server if missing; never changed once stored. */
+    val uid: String? = null,
 ) {
     /**
      * R-50: whether the administrator should be warned about the ACESS permit, which lasts one year (LOS art. 130):

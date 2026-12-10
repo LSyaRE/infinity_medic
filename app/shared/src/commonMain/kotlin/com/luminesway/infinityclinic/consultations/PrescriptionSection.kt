@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic.consultations
 
+import com.luminesway.infinityclinic.newUid
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -118,12 +119,13 @@ internal fun PrescriptionSection(
         PrescriptionDialog(initial, documentType, hasDiagnosis, saving, onDismiss = { draft = null }, onSave = { send(it, Res.string.prescription_issued) })
     }
     voiding?.let { p ->
+        val uid = remember(p) { newUid() } // A08: one per confirmation, so a retry doesn't void twice
         ConfirmDialog(
             title = stringResource(Res.string.prescription_void_title),
             body = stringResource(Res.string.prescription_void_body),
             confirmLabel = stringResource(Res.string.prescription_void),
             onDismiss = { voiding = null },
-            onConfirm = { send(Prescription(p.consultationId, status = PrescriptionStatus.ANULADA, replacesId = p.id), Res.string.prescription_voided_done) },
+            onConfirm = { send(Prescription(p.consultationId, status = PrescriptionStatus.ANULADA, replacesId = p.id, uid = uid), Res.string.prescription_voided_done) },
         )
     }
 }
@@ -188,6 +190,8 @@ internal data class PrescriptionDraft(
     val replaces: Long? = null,
     val warningSigns: String = "",
     val recommendations: String = "",
+    /** A08: made once per draft, so saving it twice stores one prescription. */
+    val uid: String = newUid(),
 ) {
     /** Cleaned; days that aren't a number become 0 and an amount that isn't one null, which [validate] rejects. */
     fun toPrescription() = Prescription(
@@ -198,7 +202,7 @@ internal data class PrescriptionDraft(
                 it.days.trim().toIntOrNull() ?: 0, it.amount.trim().toIntOrNull(), it.antimicrobial,
             )
         },
-        controlled, replacesId = replaces, warningSigns = warningSigns, recommendations = recommendations,
+        controlled, replacesId = replaces, warningSigns = warningSigns, recommendations = recommendations, uid = uid,
     ).cleaned()
 
     companion object {

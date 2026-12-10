@@ -311,6 +311,8 @@
     <string name="access_action_node_log_broken">The log uploaded by a computer had been altered</string>
     <string name="access_action_sync_pull">Synced</string>
     <string name="access_action_list">Viewed the patient list</string>
+    <string name="access_log_document_was">%1$s (was %2$s)</string>
+    <string name="access_action_document_changed">Corrected the document (it was this one)</string>
     <string name="action_more">More options</string>
     <string name="patient_export">Export patient data</string>
     <string name="patient_delete">Delete patient</string>
@@ -457,6 +459,7 @@
     <string name="patient_versions_empty">Not changed since it was registered.</string>
     <string name="patient_versions_failed">Couldn’t load the history. Try again.</string>
     <string name="patient_versions_by">%1$s · %2$s</string>
+    <string name="patient_version_synced">synced on %1$s</string>
     <string name="patient_versions_no_visible_changes">No changes you can see.</string>
     <string name="patient_versions_change">%1$s → %2$s</string>
     <string name="sync_field_typology">Typology</string>
@@ -761,4 +764,6 @@
     <string name="consent_error_too_long">A text is too long</string>
     <string name="consent_error_witness">If the patient refuses to sign, a witness signs: enter their name and ID number</string>
     <string name="consent_error_representative">The patient needs a legal representative on their record (minor or incapable) before signing.</string>
+    <string name="patient_document_change_title">Correct the document</string>
+    <string name="patient_document_change_body">The previous document stays in the history and the access log. Paper records with the old number still find this patient.</string>
 </resources>

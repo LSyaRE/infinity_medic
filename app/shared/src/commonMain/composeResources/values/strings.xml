@@ -312,6 +312,8 @@
     <string name="access_action_node_log_broken">La bitácora subida por un equipo estaba alterada</string>
     <string name="access_action_sync_pull">Sincronizó</string>
     <string name="access_action_list">Vio la lista de pacientes</string>
+    <string name="access_log_document_was">%1$s (antes %2$s)</string>
+    <string name="access_action_document_changed">Corrigió el documento (era este)</string>
     <string name="action_more">Más opciones</string>
     <string name="patient_export">Exportar datos del paciente</string>
     <string name="patient_delete">Eliminar paciente</string>
@@ -458,6 +460,7 @@
     <string name="patient_versions_empty">No se ha modificado desde que se registró.</string>
     <string name="patient_versions_failed">No se pudo cargar el historial. Inténtalo de nuevo.</string>
     <string name="patient_versions_by">%1$s · %2$s</string>
+    <string name="patient_version_synced">sincronizado el %1$s</string>
     <string name="patient_versions_no_visible_changes">Sin cambios visibles para ti.</string>
     <string name="patient_versions_change">%1$s → %2$s</string>
     <string name="sync_field_typology">Tipología</string>
@@ -762,4 +765,6 @@
     <string name="consent_error_too_long">Algún texto es demasiado largo</string>
     <string name="consent_error_witness">Si el paciente se niega a firmar, firma un testigo: escribe su nombre y cédula</string>
     <string name="consent_error_representative">El paciente necesita un representante legal en su ficha (menor o incapaz) antes de firmar.</string>
+    <string name="patient_document_change_title">Corregir el documento</string>
+    <string name="patient_document_change_body">El documento anterior queda en el historial y en la bitácora. Las historias en papel con el número anterior siguen encontrando a este paciente.</string>
 </resources>

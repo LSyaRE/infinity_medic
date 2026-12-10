@@ -4,6 +4,8 @@ import com.luminesway.infinityclinic.Branches
 import com.luminesway.infinityclinic.Clinics
 import com.luminesway.infinityclinic.Members
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.requireValidUids
+import com.luminesway.infinityclinic.retryingUidRace
 import org.jetbrains.exposed.v1.core.JoinType
 import io.ktor.http.*
 import kotlinx.datetime.LocalDate
@@ -73,8 +75,30 @@ class ClinicService(private val db: Database) {
     private fun closedAccounts(): Set<String> =
         Users.selectAll().where { Users.deletedAt.isNotNull() }.mapTo(HashSet()) { it[Users.email] }
 
-    fun create(owner: String, c: Clinic): Clinic = transaction(db) {
+    /** What [create] did. */
+    sealed interface Created {
+        data class New(val clinic: Clinic) : Created
+        /** A08: a clinic with that uid was already the owner's, alive: this is it, untouched (a retried create). */
+        data class Existing(val clinic: Clinic) : Created
+        /** A08: the uid (of the clinic or a branch) belongs to a deleted clinic or someone else's. */
+        data object Taken : Created
+    }
+
+    /**
+     * Stores [c] for [owner], with its branches. A08 (R-03): the clinic and each branch keep the uid they were sent
+     * with, or get one; a clinic sent again with a uid already stored answers [Created.Existing] or [Created.Taken].
+     */
+    fun create(owner: String, c: Clinic): Created = transaction(db) {
+        c.uid?.let { uid ->
+            val row = Clinics.selectAll().where { Clinics.uid eq uid }.singleOrNull()
+            if (row != null) {
+                val mine = row[Clinics.ownerEmail] == owner && row[Clinics.deletedAt] == null
+                return@transaction if (mine) Created.Existing(get(owner, row[Clinics.id])!!) else Created.Taken
+            }
+        }
+        if (c.branches.any { b -> b.uid?.let { branchClinic(it) } != null }) return@transaction Created.Taken
         val id = Clinics.insert {
+            c.uid?.let { uid -> it[Clinics.uid] = uid }
             it[ownerEmail] = owner
             it[name] = c.name
             it[logo] = c.logo
@@ -85,13 +109,25 @@ class ClinicService(private val db: Database) {
             it[ownerStaffType] = c.myStaffType.name
             it[createdAt] = System.currentTimeMillis()
         }[Clinics.id]
+        for (b in c.branches) insertBranch(id, b)
         // Its creator is its administrator, whatever role the body carried.
-        c.copy(id = id, logoHash = c.logo?.let(::logoHash), branches = c.branches.map { b -> b.copy(id = insertBranch(id, b)) }, role = Role.ADMIN, myBranchId = null)
+        Created.New(get(owner, id)!!)
+    }
+
+    /** A08: the clinic holding the branch with [uid], or null. */
+    private fun branchClinic(uid: String): Long? =
+        Branches.selectAll().where { Branches.uid eq uid }.singleOrNull()?.get(Branches.clinicId)
+
+    /** A08: whether a new branch of [c] carries the uid of a branch of another clinic than [id] (a 409). */
+    fun branchUidTaken(id: Long, c: Clinic): Boolean = transaction(db) {
+        c.branches.any { b -> b.id == 0L && b.uid?.let { branchClinic(it) }.let { it != null && it != id } }
     }
 
     /**
      * Null if the clinic isn't the owner's. Branches with id 0 are added, the others renamed; a branch left out
      * of [c] is kept, since its patients still point at it. Returns the clinic as stored.
+     * A08: uids never change here. A branch with id 0 whose uid is already this clinic's is that branch, sent again
+     * (a retried save): it is updated, not added twice. Check [branchUidTaken] first.
      */
     fun update(owner: String, id: Long, c: Clinic): Clinic? = transaction(db) {
         val updated = Clinics.update({ (Clinics.id eq id) and (Clinics.ownerEmail eq owner) }) {
@@ -106,7 +142,10 @@ class ClinicService(private val db: Database) {
         if (!updated) return@transaction null // not its own: members can't edit the clinic
         for (b in c.branches) {
             // clinicId in the filter: a branch id of another clinic is ignored, not renamed.
-            if (b.id == 0L) insertBranch(id, b)
+            val sameUid = b.uid?.takeIf { b.id == 0L }
+                ?.let { uid -> Branches.selectAll().where { (Branches.uid eq uid) and (Branches.clinicId eq id) }.singleOrNull() }
+            if (sameUid != null) Branches.update({ Branches.id eq sameUid[Branches.id] }) { it.setFields(b) }
+            else if (b.id == 0L) insertBranch(id, b)
             else Branches.update({ (Branches.id eq b.id) and (Branches.clinicId eq id) }) { it.setFields(b) }
         }
         get(owner, id)
@@ -140,6 +179,7 @@ class ClinicService(private val db: Database) {
     }
 
     private fun insertBranch(clinicId: Long, b: Branch): Long = Branches.insert {
+        b.uid?.let { uid -> it[Branches.uid] = uid }
         it[Branches.clinicId] = clinicId
         it.setFields(b)
         it[createdAt] = System.currentTimeMillis()
@@ -167,6 +207,7 @@ class ClinicService(private val db: Database) {
                     it[Branches.typology]?.let { t -> Typology.entries.firstOrNull { e -> e.name == t } },
                     it[Branches.ruesCode], it[Branches.permitExpiresOn]?.let(LocalDate::parse),
                     it[Branches.province]?.let { p -> Province.entries.firstOrNull { e -> e.name == p } },
+                    it[Branches.uid],
                 )
             }
         return clinics.map { it.copy(branches = byClinic[it.id].orEmpty()) }
@@ -182,6 +223,7 @@ class ClinicService(private val db: Database) {
         phone = r[Clinics.phone],
         email = r[Clinics.email],
         myStaffType = StaffType.valueOf(r[Clinics.ownerStaffType]),
+        uid = r[Clinics.uid],
     )
 }
 
@@ -204,9 +246,14 @@ fun Route.clinicRoutes(clinics: ClinicService) {
         get { call.respond(clinics.list(call.owner).map { it.answered() }) }
         post {
             val clinic = call.receive<Clinic>().cleaned()
+            requireValidUids(clinic.uid, *clinic.branches.map { it.uid }.toTypedArray())
             val errors = clinic.validate()
             if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-            call.respond(HttpStatusCode.Created, clinics.create(call.owner, clinic).answered())
+            when (val created = retryingUidRace { clinics.create(call.owner, clinic) }) {
+                is ClinicService.Created.New -> call.respond(HttpStatusCode.Created, created.clinic.answered())
+                is ClinicService.Created.Existing -> call.respond(created.clinic.answered())
+                ClinicService.Created.Taken -> call.respond(HttpStatusCode.Conflict)
+            }
         }
         post("/{id}/restore") {
             val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.NotFound)
@@ -220,8 +267,10 @@ fun Route.clinicEditRoutes(clinics: ClinicService) {
     put {
         val id = call.clinic.id
         val clinic = call.receive<Clinic>().cleaned().copy(id = id)
+        requireValidUids(*clinic.branches.map { it.uid }.toTypedArray())
         val errors = clinic.validate()
         if (errors.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
+        if (clinics.branchUidTaken(id, clinic)) return@put call.respond(HttpStatusCode.Conflict)
         val stored = clinics.update(call.owner, id, clinic) ?: return@put call.respond(HttpStatusCode.NotFound)
         call.respond(stored.answered())
     }

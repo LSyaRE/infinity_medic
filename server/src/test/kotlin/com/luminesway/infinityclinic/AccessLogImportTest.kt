@@ -146,7 +146,7 @@ class AccessLogImportTest {
     @Test
     fun exportCarriesImportedLinesAndTerminationErasesThem() {
         val db = testDatabase()
-        val clinic = ClinicService(db).create("doc@clinica.com", Clinic(name = "Norte"))
+        val clinic = (ClinicService(db).create("doc@clinica.com", Clinic(name = "Norte")) as ClinicService.Created.New).clinic
         transaction(db) { importAccessLines(clinic.id, node, desktopLines("a")) }
         val zip = ExportService(db).export(clinic, "doc@clinica.com")
         val files = buildMap { ZipInputStream(zip.inputStream()).use { z -> while (true) put((z.nextEntry ?: break).name, z.readBytes().decodeToString()) } }

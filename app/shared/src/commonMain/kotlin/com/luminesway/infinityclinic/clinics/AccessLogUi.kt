@@ -36,6 +36,7 @@ private val AccessAction.label: StringResource
         AccessAction.LOG_BROKEN -> Res.string.access_action_log_broken
         AccessAction.SYNC_PULL -> Res.string.access_action_sync_pull
         AccessAction.LIST -> Res.string.access_action_list
+        AccessAction.DOCUMENT_CHANGED -> Res.string.access_action_document_changed
         AccessAction.NODE_LOG_BROKEN -> Res.string.access_action_node_log_broken
     }
 
@@ -113,7 +114,9 @@ internal fun AccessLogSection(session: AuthResponse, clinic: Clinic, onSessionEx
                                 if (i > 0) HorizontalDivider(color = colors.outlineVariant)
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                                     Text(
-                                        "${stringResource(entry.action.label)} · ${entry.member ?: entry.document}",
+                                        "${stringResource(entry.action.label)} · ${entry.member
+                                            ?: entry.currentDocument?.let { stringResource(Res.string.access_log_document_was, it, entry.document) }
+                                            ?: entry.document}",
                                         style = MaterialTheme.typography.bodyLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,

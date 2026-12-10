@@ -18,6 +18,8 @@ enum class AccessAction {
     LOG_BROKEN, SYNC_PULL,
     /** F1 T5 (R-22): opened the patient list; [AccessEntry.document] is empty. One line per call. */
     LIST,
+    /** A16 (R-02, R-22): the patient's document was corrected; [AccessEntry.document] is the one it had before. */
+    DOCUMENT_CHANGED,
     /** A04 (R-22): a desktop's uploaded log didn't verify; [AccessEntry.document] is its node id without dashes. */
     NODE_LOG_BROKEN,
 }
@@ -30,6 +32,7 @@ enum class AccessAction {
 val AccessAction.changesData: Boolean get() = when (this) {
     AccessAction.CREATE, AccessAction.UPDATE, AccessAction.DELETE, AccessAction.RESTORE, AccessAction.ERASE_CONTACT,
     AccessAction.MEMBER_ADD, AccessAction.MEMBER_UPDATE, AccessAction.MEMBER_REMOVE, AccessAction.LOG_BROKEN,
+    AccessAction.DOCUMENT_CHANGED -> true
     AccessAction.NODE_LOG_BROKEN -> true
     AccessAction.READ, AccessAction.EXPORT, AccessAction.PRINT, AccessAction.REVEAL_NAME, AccessAction.SYNC_PULL,
     AccessAction.LIST -> false
@@ -50,6 +53,11 @@ data class AccessEntry(
     val action: AccessAction,
     val member: String? = null,
     val change: MemberChange? = null,
+    /**
+     * A16 (R-02): the patient's document now, when [document] was corrected since this line; filled in by the server
+     * when it lists the log, never stored nor hashed.
+     */
+    val currentDocument: String? = null,
 )
 
 /**

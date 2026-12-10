@@ -5,6 +5,8 @@ import com.luminesway.infinityclinic.auth.Profession
 import com.luminesway.infinityclinic.clinics.owner
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.plugins.BadRequestException
+import com.luminesway.infinityclinic.patients.SYNC_EDITED_AT_HEADER
+import com.luminesway.infinityclinic.patients.SYNC_EDITED_BY_HEADER
 import com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER
 import com.luminesway.infinityclinic.patients.professionLabel
 import com.luminesway.infinityclinic.pdf.PdfWriter
@@ -38,6 +40,25 @@ internal fun ApplicationCall.syncedCreatedAt(author: String?): Long? {
     val latest = System.currentTimeMillis() + ATTENDED_AT_CLOCK_SKEW.inWholeMilliseconds
     if (at == null || at <= 0 || at > latest || author != owner) throw BadRequestException("Invalid $SYNC_CREATED_AT_HEADER")
     return at
+}
+
+/** A10, R-11: who and when a desktop sync declares for the last edit of a patient. */
+data class SyncedEdit(val by: String, val at: Long)
+
+/**
+ * A10, R-11: the edit a desktop sync declares in [SYNC_EDITED_BY_HEADER] and [SYNC_EDITED_AT_HEADER] (both or
+ * neither), or null for an ordinary edit. Same rules as [syncedCreatedAt]: honoured for whoever may edit the patient
+ * (the route checks that first), members included, but only for the caller's own edit and never in the future
+ * (F1 T6). That it isn't before the patient's stored history is checked by the service. Anything else is a 400.
+ */
+internal fun ApplicationCall.syncedEdit(): SyncedEdit? {
+    val by = request.headers[SYNC_EDITED_BY_HEADER]
+    val sent = request.headers[SYNC_EDITED_AT_HEADER]
+    if (by == null && sent == null) return null
+    val at = sent?.toLongOrNull()
+    val latest = System.currentTimeMillis() + ATTENDED_AT_CLOCK_SKEW.inWholeMilliseconds
+    if (at == null || at <= 0 || at > latest || by != owner) throw BadRequestException("Invalid $SYNC_EDITED_BY_HEADER/$SYNC_EDITED_AT_HEADER")
+    return SyncedEdit(by, at)
 }
 
 /**

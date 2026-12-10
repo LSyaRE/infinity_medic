@@ -86,6 +86,8 @@ data class Prescription(
     val replacedById: Long? = null,
     /** R-11, R-42: the prescriber as when issued; filled when listed. */
     val issuer: Issuer? = null,
+    /** A08: identity across servers (R-03, R-12): made by the creating app, or by the server if missing; never changed once stored. */
+    val uid: String? = null,
 ) {
     /** Trimmed texts, a blank brand or note as null. */
     fun cleaned(): Prescription = copy(

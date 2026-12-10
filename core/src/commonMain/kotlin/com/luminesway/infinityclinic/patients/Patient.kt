@@ -95,6 +95,18 @@ data class PatientSummary(
      * records from before F3, means a cédula.
      */
     val representativeDocumentType: DocumentType? = null,
+    /**
+     * A16 (R-03): the patient's identity, the same on every server, while [document] can be corrected. Made by the app
+     * that registers the patient (A08's newUid), or by the server if missing; never changed once stored.
+     */
+    val uid: String? = null,
+    /**
+     * A10 (R-11): who last changed it (identification or clinical, R-14) and when (epoch millis), on this server; for
+     * an edit a sync brought, who made it and when on the other one. Filled in by the server, never stored from what
+     * an app sends, like [contactErasedAt].
+     */
+    val updatedBy: String? = null,
+    val updatedAt: Long? = null,
 ) {
     /** "Torres Pérez Ana María": the cédula's order. What lists show and search looks in. */
     val fullName: String
@@ -207,13 +219,29 @@ fun cleanName(name: String): String = name.trim().split(Regex("\\s+")).filter { 
  */
 const val SYNC_COPY_HEADER = "X-Sync-Copy"
 
+/** A10, R-11: who made the last edit a sync carries, on the server it was made on. Must be the caller. */
+const val SYNC_EDITED_BY_HEADER = "X-Sync-Edited-By"
+
+/** A10, R-11: when (epoch millis) that edit was made there. Not in the future, not before the stored history. */
+const val SYNC_EDITED_AT_HEADER = "X-Sync-Edited-At"
+
 /** R-22 (A02): the request is a desktop sync listing, logged as one SYNC_PULL per account, patient and day. */
 const val SYNC_PULL_HEADER = "X-Sync-Pull"
 
 enum class PatientError {
     FIRST_SURNAME_REQUIRED, FIRST_NAME_REQUIRED, NAME_TOO_LONG, DOCUMENT_REQUIRED, DOCUMENT_INVALID, DOCUMENT_TAKEN, BIRTH_DATE_REQUIRED, BIRTH_DATE_FUTURE,
     SEX_REQUIRED, EMAIL_INVALID, BLOOD_TYPE_INVALID, BRANCH_REQUIRED, REPRESENTATIVE_REQUIRED, REPRESENTATIVE_DOCUMENT_INVALID,
+    /** A16 (R-02): a patient with a real document can't go back to a temporary code. */
+    DOCUMENT_CHANGE_TO_TEMPORARY,
 }
+
+/**
+ * A16 (R-02): what correcting a patient's document from one of type [from] to one of type [to] can't be: once it has
+ * a real document it never goes back to a temporary code ([DocumentType.SIN_DOCUMENTO]). The new document itself is
+ * checked by [validate] like any other.
+ */
+fun documentChangeErrors(from: DocumentType?, to: DocumentType?): Set<PatientError> =
+    if (from != DocumentType.SIN_DOCUMENTO && to == DocumentType.SIN_DOCUMENTO) setOf(PatientError.DOCUMENT_CHANGE_TO_TEMPORARY) else emptySet()
 
 /**
  * Shared by the app (instant feedback, every problem at once) and the server (the real gate).

@@ -55,25 +55,27 @@ class HistoryPdfService(private val db: Database) {
      * same transaction (R-22). Null, and nothing logged, if there is no such patient.
      */
     fun render(clinicIds: List<Long>, document: String, by: String, now: Long = System.currentTimeMillis()): ByteArray? = transaction(db) {
-        val row = patients.patientRows.selectAll()
-            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
-            .firstOrNull() ?: return@transaction null
+        // A16: by its current or an earlier document; the consultations of every document it had.
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val row = patients.patientRows.selectAll().where { Patients.uid eq key.uid }.single()
         val patient = patients.toPatient(row)
         // The patient's own clinic: with shared patients it may not be the one asking.
         val clinic = Clinics.selectAll().where { Clinics.id eq patient.clinicId }.single()
         val rows = Consultations.selectAll()
-            .where { (Consultations.clinicId eq patient.clinicId) and (Consultations.document eq document) }
+            .where { (Consultations.clinicId eq patient.clinicId) and (Consultations.document inList key.documents) }
             .orderBy(Consultations.attendedAt to SortOrder.ASC, Consultations.id to SortOrder.ASC).toList()
         // Read from the row, not the core DTO: it isn't part of what apps receive (A05).
         val receivedAt = rows.associate { it[Consultations.id] to it[Consultations.receivedAt] }
         val consultations = toConsultations(rows)
         val authors = Users.selectAll().where { Users.email inList consultations.map { it.authorEmail }.distinct() }
             .associateBy { it[Users.email] }
-        logAccess(by, patient.clinicId, document, AccessAction.PRINT, now)
+        logAccess(by, patient.clinicId, patient.document, AccessAction.PRINT, now)
         confidentialPdf("Historia clínica", now, branchZone(row)) {
             title("Historia clínica")
             establishment(clinic, row)
             identification(patient, now)
+            // A16 (R-02, R-40): paper records may carry an earlier number.
+            field("Documentos anteriores", (key.documents - patient.document).joinToString(", ").ifEmpty { null })
             heading("Datos clínicos")
             if (!patient.hasClinical) text("Sin datos registrados.")
             field("Grupo sanguíneo", patient.bloodType)

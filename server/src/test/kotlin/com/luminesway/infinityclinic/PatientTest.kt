@@ -80,11 +80,11 @@ class PatientTest {
         doc.newPatient(norte.id, ana)
         val path = "/clinics/${norte.id}/patients/1700000001"
 
-        val edited = doc.send(HttpMethod.Put, path, ana.copy(middleName = "María", allergies = "Penicilina, látex", document = "otro"))
+        val edited = doc.send(HttpMethod.Put, path, ana.copy(middleName = "María", allergies = "Penicilina, látex"))
         assertEquals(HttpStatusCode.OK, edited.status)
         val now = edited.body<PatientSummary>()
         assertEquals("Torres Ana María", now.fullName)
-        assertEquals("1700000001", now.document) // the path decides, the body can't move it
+        assertEquals("1700000001", now.document) // A16: a correction of the document is DocumentChangeTest's
         assertEquals("Penicilina, látex", doc.patients(norte.id, full = true).body<List<PatientSummary>>().single().allergies)
         // R-12: version 1 is kept whole, with who replaced it (R-11).
         val kept = transaction(db) { PatientVersions.selectAll().single() }

@@ -15,6 +15,8 @@ import com.luminesway.infinityclinic.PatientClinical
 import com.luminesway.infinityclinic.PatientClinicalVersions
 import com.luminesway.infinityclinic.PatientVersions
 import com.luminesway.infinityclinic.Patients
+import com.luminesway.infinityclinic.PatientDocuments
+import com.luminesway.infinityclinic.patients.patientKey
 import com.luminesway.infinityclinic.RestCertificates
 import com.luminesway.infinityclinic.Prescriptions
 import com.luminesway.infinityclinic.audit.AccessAction
@@ -90,6 +92,7 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
             "sucursales.json" to json.encodeToString(clinic.branches),
             "equipo.json" to json.encodeToString(MemberService(db).list(id)),
             "pacientes.json" to json.encodeToString(patientRows),
+            "documentos-pacientes.json" to json.encodeToString(exportedDocuments(id)),
             "versiones-pacientes.json" to json.encodeToString(versions),
             "versiones-clinicas.json" to json.encodeToString(clinicalVersions),
             "consultas.json" to json.encodeToString(consultations),
@@ -150,28 +153,42 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
      */
     fun exportPatient(clinicIds: List<Long>, document: String, by: String, now: Long = System.currentTimeMillis()): ExportedPatientRecord? =
         transaction(db) {
-            val id = Patients.selectAll().where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) }
-                .firstOrNull()?.get(Patients.clinicId) ?: return@transaction null
-            logAccess(by, id, document, AccessAction.EXPORT, now)
+            // A16: by its current or an earlier document; the records of every document it had.
+            val key = patientKey(clinicIds, document, deleted = null) ?: return@transaction null
+            val id = key.clinicId
+            val documents = key.documents
+            logAccess(by, id, key.document, AccessAction.EXPORT, now)
             ExportedPatientRecord(
-                exportedPatients(id, document).single(), exportedVersions(id, document),
-                exportedClinicalVersions(id, document), exportedConsultations(id, document), now,
-                exportedRestCertificates(id, document),
-                exportedPrescriptions(id, document),
-                exportedConsents(id, document),
-                exportedConsentAttachments(id, document),
+                exportedPatients(id, listOf(key.document)).single(), exportedVersions(id, documents),
+                exportedClinicalVersions(id, documents), exportedConsultations(id, documents), now,
+                exportedRestCertificates(id, documents),
+                exportedPrescriptions(id, documents),
+                exportedConsents(id, documents),
+                exportedConsentAttachments(id, documents),
+                documents = exportedDocuments(id, documents),
             )
         }
 
     // The entries of both exports: the whole clinic, or only [document]'s when given. They run in the caller's transaction.
 
-    private fun exportedPatients(clinicId: Long, document: String? = null) = patients.patientRows.selectAll()
-        .where { Patients.clinicId eq clinicId }.apply { document?.let { d -> andWhere { Patients.document eq d } } }
+    private fun exportedPatients(clinicId: Long, documents: List<String>? = null) = patients.patientRows.selectAll()
+        .where { Patients.clinicId eq clinicId }.apply { documents?.let { d -> andWhere { Patients.document inList d } } }
         .orderBy(Patients.createdAt, SortOrder.ASC)
         .map { ExportedPatient(patients.toPatient(it), it[Patients.version], it[Patients.createdAt], it[Patients.deletedAt]) }
 
-    private fun exportedVersions(clinicId: Long, document: String? = null) = PatientVersions.selectAll()
-        .where { PatientVersions.clinicId eq clinicId }.apply { document?.let { d -> andWhere { PatientVersions.document eq d } } }
+    /** A16 (R-02): documentos-pacientes.json, every document each patient has had, with its uid. */
+    private fun exportedDocuments(clinicId: Long, documents: List<String>? = null) = PatientDocuments.selectAll()
+        .where { PatientDocuments.clinicId eq clinicId }.apply { documents?.let { d -> andWhere { PatientDocuments.document inList d } } }
+        .orderBy(PatientDocuments.since to SortOrder.ASC, PatientDocuments.document to SortOrder.ASC)
+        .map {
+            ExportedPatientDocument(
+                it[PatientDocuments.patientUid], it[PatientDocuments.document], it[PatientDocuments.documentType],
+                it[PatientDocuments.since], it[PatientDocuments.by],
+            )
+        }
+
+    private fun exportedVersions(clinicId: Long, documents: List<String>? = null) = PatientVersions.selectAll()
+        .where { PatientVersions.clinicId eq clinicId }.apply { documents?.let { d -> andWhere { PatientVersions.document inList d } } }
         .orderBy(PatientVersions.document to SortOrder.ASC, PatientVersions.version to SortOrder.ASC)
         .map {
             ExportedPatientVersion(
@@ -180,9 +197,9 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
             )
         }
 
-    private fun exportedClinicalVersions(clinicId: Long, document: String? = null) = PatientClinicalVersions.selectAll()
+    private fun exportedClinicalVersions(clinicId: Long, documents: List<String>? = null) = PatientClinicalVersions.selectAll()
         .where { PatientClinicalVersions.clinicId eq clinicId }
-        .apply { document?.let { d -> andWhere { PatientClinicalVersions.document eq d } } }
+        .apply { documents?.let { d -> andWhere { PatientClinicalVersions.document inList d } } }
         .orderBy(PatientClinicalVersions.document to SortOrder.ASC, PatientClinicalVersions.version to SortOrder.ASC)
         .map {
             ExportedClinicalVersion(
@@ -194,33 +211,33 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
             )
         }
 
-    private fun exportedConsultations(clinicId: Long, document: String? = null) = toConsultations(
+    private fun exportedConsultations(clinicId: Long, documents: List<String>? = null) = toConsultations(
         Consultations.selectAll().where { Consultations.clinicId eq clinicId }
-            .apply { document?.let { d -> andWhere { Consultations.document eq d } } }
+            .apply { documents?.let { d -> andWhere { Consultations.document inList d } } }
             .orderBy(Consultations.id, SortOrder.ASC).toList(),
     )
 
-    private fun exportedRestCertificates(clinicId: Long, document: String? = null) = toRestCertificates(
+    private fun exportedRestCertificates(clinicId: Long, documents: List<String>? = null) = toRestCertificates(
         RestCertificates.selectAll().where { RestCertificates.clinicId eq clinicId }
-            .apply { document?.let { d -> andWhere { RestCertificates.document eq d } } }
+            .apply { documents?.let { d -> andWhere { RestCertificates.document inList d } } }
             .orderBy(RestCertificates.id, SortOrder.ASC).toList(),
     )
 
-    private fun exportedPrescriptions(clinicId: Long, document: String? = null) = toPrescriptions(
+    private fun exportedPrescriptions(clinicId: Long, documents: List<String>? = null) = toPrescriptions(
         Prescriptions.selectAll().where { Prescriptions.clinicId eq clinicId }
-            .apply { document?.let { d -> andWhere { Prescriptions.document eq d } } }
+            .apply { documents?.let { d -> andWhere { Prescriptions.document inList d } } }
             .orderBy(Prescriptions.id, SortOrder.ASC).toList(),
     )
 
-    private fun exportedConsents(clinicId: Long, document: String? = null) = toConsents(
+    private fun exportedConsents(clinicId: Long, documents: List<String>? = null) = toConsents(
         Consents.selectAll().where { Consents.clinicId eq clinicId }
-            .apply { document?.let { d -> andWhere { Consents.document eq d } } }
+            .apply { documents?.let { d -> andWhere { Consents.document inList d } } }
             .orderBy(Consents.id, SortOrder.ASC).toList(),
     )
 
-    private fun exportedConsentAttachments(clinicId: Long, document: String? = null) = toConsentAttachments(
+    private fun exportedConsentAttachments(clinicId: Long, documents: List<String>? = null) = toConsentAttachments(
         (ConsentAttachments innerJoin Consents).selectAll().where { Consents.clinicId eq clinicId }
-            .apply { document?.let { d -> andWhere { Consents.document eq d } } }
+            .apply { documents?.let { d -> andWhere { Consents.document inList d } } }
             .orderBy(ConsentAttachments.consentId, SortOrder.ASC).toList(),
     )
 
@@ -253,6 +270,10 @@ class ExportService(private val db: Database, private val anchor: AccessLogAncho
                                       versión vigente, con sus datos clínicos (grupo sanguíneo, alergias,
                                       antecedentes, medicación y si tiene una enfermedad catastrófica o rara,
                                       "catastrophic"), y "version" el número de su identificación.
+            documentos-pacientes.json Cada documento que ha tenido cada paciente (uno corregido sigue aquí), con el
+                                      identificador del paciente (patientUid, el "uid" de pacientes.json), desde
+                                      cuándo (since) y quién lo registró (by). Los registros clínicos conservan el
+                                      documento con que se escribieron.
             versiones-pacientes.json  Versiones anteriores de la identificación de cada paciente ("data"), con quién
                                       las reemplazó (replacedBy) y cuándo (replacedAt).
             versiones-clinicas.json   Versiones anteriores de los datos clínicos de cada paciente (bloodType,
@@ -319,6 +340,7 @@ internal fun eraseClinic(id: Long) {
     PatientClinicalVersions.deleteWhere { PatientClinicalVersions.clinicId eq id }
     PatientClinical.deleteWhere { PatientClinical.clinicId eq id }
     Patients.deleteWhere { Patients.clinicId eq id }
+    PatientDocuments.deleteWhere { PatientDocuments.clinicId eq id } // A16
     Members.deleteWhere { Members.clinicId eq id }
     // ponytail: if a sharing clinic stored a consultation with one of these branches, the foreign key fails here
     // and the whole transaction rolls back (nothing lost, a 500; on restore, the restore fails and the database stays).
