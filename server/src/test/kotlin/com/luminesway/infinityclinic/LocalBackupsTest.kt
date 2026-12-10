@@ -4,6 +4,9 @@ import com.luminesway.infinityclinic.backup.WrongRecoveryPhrase
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.MemberChange
 import com.luminesway.infinityclinic.audit.accessLogOf
+import com.luminesway.infinityclinic.audit.deriveAccessLogKey
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
+import com.luminesway.infinityclinic.audit.setAccessLogKey
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.audit.logAccess
 import com.luminesway.infinityclinic.audit.verifyAccessLog
@@ -30,6 +33,10 @@ class LocalBackupsTest {
     private val key = "33".repeat(32)
     private val root = createTempDirectory("backups-test").toFile().apply { deleteOnExit() }
     private val dir = File(root, "backups")
+
+    /** Opens a desktop database as the desktop does: with its access-log key registered (F6), so its lines are keyed. */
+    private fun connectDatabase(path: String, key: String) =
+        com.luminesway.infinityclinic.connectDatabase(path, key).also { setAccessLogKey(it, deriveAccessLogKey(key)) }
 
     private fun addPatient(path: String, document: String, key: String = this.key) = transaction(connectDatabase(path, key)) {
         val clinic = Clinics.insert { it[ownerEmail] = "a@b.c"; it[name] = "C"; it[createdAt] = 0 }[Clinics.id]
@@ -64,14 +71,18 @@ class LocalBackupsTest {
     @Test
     fun aBackupOpensOnAnotherComputerWithThePhraseOnly() { // A14, R-23, R-22
         val (backup, phrase, target) = foreignBackup()
-        val b = LocalBackups(target, key, File(root, "b/backups"))
+        val anchor = AccessLogAnchor(File(root, "b/anchor"), deriveAccessLogKey(key))
+        val b = LocalBackups(target, key, File(root, "b/backups"), anchor)
         assertFailsWith<WrongRecoveryPhrase> { b.importForeign(backup.path, RecoveryKey.newPhrase(), "a@b.c") }
         assertTrue(b.names().isEmpty()) // nothing written
         b.importForeign(backup.path, phrase, "a@b.c")
         b.applyPendingRestore()
         assertEquals(listOf("0102030405"), documents(target, key))
         val restored = connectDatabase(target, key)
-        assertTrue(verifyAccessLog(restored))
+        val clinic = transaction(restored) { Patients.selectAll().single()[Patients.clinicId] }
+        assertFalse(verifyAccessLog(restored, clinic))                  // F6: the other computer's keyed lines don't recompute here
+        assertTrue(anchor.latest(clinic)!!.intact)                      // F6: checked with its key before the rekey
+        assertTrue(verifyAccessLog(restored, clinic, anchor.latest(clinic))) // F6: and verified from that checkpoint
         val actions = transaction(restored) { AccessLogTable.selectAll().map { it[AccessLogTable.action] to it[AccessLogTable.email] } }
         assertTrue("RESTORE" to "a@b.c" in actions, "$actions") // by who asked (C27)
         assertFalse(actions.any { it.first == "LOG_BROKEN" })
@@ -83,7 +94,8 @@ class LocalBackupsTest {
     @Test
     fun aForeignBackupWithAnAlteredLogIsRestoredAndSaysSo() { // A14, R-22, R-25 (like C17)
         val (backup, phrase, target) = foreignBackup(tamper = true)
-        val b = LocalBackups(target, key, File(root, "b/backups"))
+        val anchor = AccessLogAnchor(File(root, "b/anchor"), deriveAccessLogKey(key))
+        val b = LocalBackups(target, key, File(root, "b/backups"), anchor)
         b.importForeign(backup.path, phrase, "a@b.c")
         val imported = b.names().single()
         b.applyPendingRestore()
@@ -91,6 +103,7 @@ class LocalBackupsTest {
         val broken = rows.single { it[AccessLogTable.action] == "LOG_BROKEN" }
         assertEquals(imported.removePrefix("clinic-").removeSuffix(".db.enc"), broken[AccessLogTable.document])
         assertEquals("a@b.c", broken[AccessLogTable.email])
+        assertFalse(anchor.latest(broken[AccessLogTable.clinicId])!!.intact) // F6: the checkpoint keeps it broken
     }
 
     @Test

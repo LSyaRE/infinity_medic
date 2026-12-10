@@ -11,6 +11,8 @@ import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.ACCESS_LOG_BATCH
 import com.luminesway.infinityclinic.audit.AccessLog
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
+import com.luminesway.infinityclinic.audit.ACCESS_LOG_PAGE
 import com.luminesway.infinityclinic.audit.AccessLogImport
 import com.luminesway.infinityclinic.audit.AccessLogImported
 import com.luminesway.infinityclinic.audit.AccessLogLine
@@ -92,7 +94,8 @@ internal fun reapplyErasures(db: Database, requests: List<ResultRow>) = transact
     }
 }
 
-class PatientService(private val db: Database) {
+/** [anchor]: the access log's checkpoints, so a clinic's log is verified from its latest one (F6, R-22). */
+class PatientService(private val db: Database, private val anchor: AccessLogAnchor? = null) {
 
     /**
      * Live patients of [clinicIds], newest first like the app's table; with [branchId], only that branch's. Logs, in the
@@ -297,8 +300,9 @@ class PatientService(private val db: Database) {
         find(clinicId, document, deleted = false)
     }
 
-    /** [clinicId]'s access log (R-22); who may read it is the route's call. */
-    fun accessLog(clinicId: Long): AccessLog = accessLogOf(db, clinicId)
+    /** A page of [clinicId]'s access log (R-22, F6: see [accessLogOf]); who may read it is the route's call. */
+    fun accessLog(clinicId: Long, before: Long? = null, limit: Int = ACCESS_LOG_PAGE): AccessLog =
+        accessLogOf(db, clinicId, anchor, before, limit)
 
     /** R-22 (A04): see [accessLinesAfter]. */
     fun accessLines(clinicId: Long, after: String?): List<AccessLogLine> = transaction(db) { accessLinesAfter(clinicId, after) }
@@ -474,10 +478,14 @@ private suspend fun ApplicationCall.receivePatient(clinic: Clinic): PatientSumma
  * see (itself, or every sharing clinic of the account).
  */
 fun Route.patientRoutes(service: PatientService) {
-    // R-22: only the administrator reads who opened what.
+    // R-22: only the administrator reads who opened what. F6: in pages, `?before=<id>&limit=<1..500>` (200 by default,
+    // a limit out of range goes to the edge); a value that isn't a number is a 400.
     get("/access-log") {
         val clinic = call.clinic.takeIf { it.isAdmin } ?: return@get call.respond(HttpStatusCode.NotFound)
-        call.respond(service.accessLog(clinic.id))
+        val q = call.request.queryParameters
+        val before = q["before"]?.let { it.toLongOrNull() ?: return@get call.respond(HttpStatusCode.BadRequest) }
+        val limit = q["limit"]?.let { it.toIntOrNull() ?: return@get call.respond(HttpStatusCode.BadRequest) } ?: ACCESS_LOG_PAGE
+        call.respond(service.accessLog(clinic.id, before, limit.coerceIn(1, 500)))
     }
     // R-22 (A04): the desktop sync reads its own log oldest first (reading it logs nothing) and uploads it to the
     // central server; administrator only, like the log itself.

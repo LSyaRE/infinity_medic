@@ -19,6 +19,7 @@ import com.luminesway.infinityclinic.RestCertificates
 import com.luminesway.infinityclinic.Prescriptions
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessEntry
+import com.luminesway.infinityclinic.audit.AccessLogAnchor
 import com.luminesway.infinityclinic.audit.changesData
 import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.audit.accessChainOf
@@ -53,9 +54,10 @@ import java.util.zip.ZipOutputStream
 
 /**
  * R-33 (Reglamento LOPDP art. 46): when the contract ends, the clinic gets **all** its data, and only then are the
- * copies erased. Who may call this (the administrator) is the route's check.
+ * copies erased. Who may call this (the administrator) is the route's check. [anchor]: the access log's checkpoints
+ * (F6, R-22), exported with the clinic and written afresh after a termination.
  */
-class ExportService(private val db: Database) {
+class ExportService(private val db: Database, private val anchor: AccessLogAnchor? = null) {
 
     sealed interface Termination {
         /** [accessLogTail]: the lines after the last export, oldest first, which the ZIP lacks (C37, see [TerminationReceipt]). */
@@ -95,8 +97,11 @@ class ExportService(private val db: Database) {
             "recetas.json" to json.encodeToString(exportedPrescriptions(id)),
             "consentimientos.json" to json.encodeToString(exportedConsents(id)),
             "consentimientos-adjuntos.json" to json.encodeToString(exportedConsentAttachments(id)),
-            "bitacora.json" to json.encodeToString(accessLogOf(db, id)),
+            "bitacora.json" to json.encodeToString(accessLogOf(db, id, anchor)), // every line: no limit (F6)
             "bitacora-cadena.json" to json.encodeToString(accessChainOf(id)), // R-33, R-22 (A03): verifiable on its own
+            // F6: the clinic's signed checkpoints. Its key isn't in the ZIP: with it, whoever holds the ZIP could redo
+            // the chain while the clinic is active; the operator hands it to an expert or to the terminated clinic.
+            "bitacora-anclas.json" to json.encodeToString(anchor?.all(id).orEmpty()),
         )
     }
 
@@ -104,9 +109,13 @@ class ExportService(private val db: Database) {
      * Erases [clinic] and everything in it, physically: the only purge of clinical records there is, asked for by the
      * clinic itself after receiving its data (R-33). Needs [typedName] to be its name and an export at or after its
      * last change. Its access-log chain goes too (C20, R-22 vs R-33: it is in the export), without touching the other
-     * clinics' chains (A03, see [eraseAccessLogOf]); the DELETE line logged last is all that stays of it.
+     * clinics' chains (A03, see [eraseAccessLogOf]); the DELETE line logged last is all that stays of it. Its chain
+     * then starts again at that line, so a fresh checkpoint verified from the start is written (F6).
      */
-    fun terminate(clinic: Clinic, typedName: String, by: String): Termination = transaction(db) {
+    fun terminate(clinic: Clinic, typedName: String, by: String): Termination = terminateInDb(clinic, typedName, by)
+        .also { if (it is Termination.Done) anchor?.write(db, clinic.id, fromStart = true) }
+
+    private fun terminateInDb(clinic: Clinic, typedName: String, by: String): Termination = transaction(db) {
         val id = clinic.id
         if (typedName.trim() != clinic.name) return@transaction Termination.NameMismatch
         val exportedAt = Clinics.selectAll().where { Clinics.id eq id }.single()[Clinics.exportedAt]
@@ -270,7 +279,16 @@ class ExportService(private val db: Database) {
                                       comprobarla sin el sistema: cada línea (entry) lleva prevHash, el hash de la
                                       anterior (vacío en la primera), y hash, el SHA-256 en hexadecimal de prevHash,
                                       at, email, clinicId, document y action (y member y los campos de change, si los
-                                      hay) unidos con el carácter U+0000. version 2 es esta forma de cálculo.
+                                      hay) unidos con el carácter U+0000. En las líneas version 2 el hash es el
+                                      SHA-256 de ese texto y se puede recalcular. En las version 3 es un HMAC-SHA256
+                                      del mismo texto con una clave del servidor propia de esta clínica: sin ella se
+                                      comprueba que cada prevHash sea el hash de la anterior (desde vacío), no el
+                                      contenido; el contenido lo verificó el servidor al exportar ("intact" de
+                                      bitacora.json). La clave de la clínica la puede pedir un perito, o la clínica una
+                                      vez terminada, al operador del servicio.
+            bitacora-anclas.json      Puntos de control de esa cadena guardados fuera de la base de datos: la última
+                                      línea (lastId, hash) en cada momento (at), si la cadena estaba íntegra (intact) y
+                                      su firma (mac, HMAC-SHA256 con la misma clave de la clínica).
         """.trimIndent() + "\n"
     }
 }

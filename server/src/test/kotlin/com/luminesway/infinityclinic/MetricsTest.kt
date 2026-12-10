@@ -2,6 +2,7 @@ package com.luminesway.infinityclinic
 
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.logAccess
+import com.luminesway.infinityclinic.audit.verifyAccessLogs
 import com.luminesway.infinityclinic.auth.Credentials
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
