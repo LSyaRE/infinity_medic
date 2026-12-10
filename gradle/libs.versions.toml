@@ -49,6 +49,8 @@ ktor-serverContentNegotiation = { module = "io.ktor:ktor-server-content-negotiat
 ktor-serverCors = { module = "io.ktor:ktor-server-cors", version.ref = "ktor" }
 ktor-serverStatusPages = { module = "io.ktor:ktor-server-status-pages", version.ref = "ktor" }
 ktor-serverCallLogging = { module = "io.ktor:ktor-server-call-logging", version.ref = "ktor" }
+# Apache-2.0: the client's real IP from X-Forwarded-For, only behind the trusted proxy (F2 T3).
+ktor-serverForwardedHeader = { module = "io.ktor:ktor-server-forwarded-header", version.ref = "ktor" }
 # Apache-2.0: request metrics for /metrics, labelled by route template only (A12, R-23).
 ktor-serverMetricsMicrometer = { module = "io.ktor:ktor-server-metrics-micrometer", version.ref = "ktor" }
 # Apache-2.0: Prometheus text format for /metrics (A12). Same version as the micrometer-core Ktor brings.

@@ -1,0 +1,32 @@
+# The only door to the central server (F2 T3, D3, R-23). Runbook: docs/operacion/despliegue.md.
+#
+# CLINIC_DOMAIN decides who terminates TLS:
+# - a domain (api.clinica.ec) pointing here, ports 80/443 open: Caddy gets the certificate and terminates TLS;
+# - `:80` behind a tunnel or VPN that already terminates TLS: Caddy serves plain HTTP to the tunnel only. Then set
+#   CADDY_TRUSTED_PROXIES to the tunnel's address range (e.g. `private_ranges`), so the client IP it reports is kept.
+{
+	servers {
+		trusted_proxies static {$CADDY_TRUSTED_PROXIES}
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+{$CLINIC_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		-Server
+	}
+	# A12: metrics are read from the internal network only, never through the proxy.
+	handle /metrics* {
+		respond 404
+	}
+	handle {
+		reverse_proxy server:9090 {
+			# One value, the client IP Caddy trusts: the server's login throttle reads it (TRUST_PROXY=true, F1 T4).
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+}
