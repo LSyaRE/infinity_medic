@@ -43,8 +43,8 @@ class AccessLogTest {
         val db = testDatabase()
         application { module(db) }
         val doc = signUp("doc@clinica.com")
-        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
-        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)
         doc.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
         doc.get("/clinics/${clinic.id}/patients") // the list is logged too, as a LIST of no one's record (F1 T5)
 
@@ -77,10 +77,10 @@ class AccessLogTest {
         val db = testDatabase()
         application { module(db) }
         val doc = signUp("doc@clinica.com")
-        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
         doc.post("/clinics/${clinic.id}/patients") {
             contentType(ContentType.Application.Json)
-            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE))
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id))
         }
         repeat(2) { doc.get("/clinics/${clinic.id}/patients/1700000001") }
         assertTrue(verifyAccessLog(db))
@@ -93,11 +93,11 @@ class AccessLogTest {
         val db = testDatabase()
         application { module(db) }
         val doc = signUp("doc@clinica.com")
-        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
         val url = "/clinics/${clinic.id}/patients/1700000001"
         val ana = doc.post("/clinics/${clinic.id}/patients") {
             contentType(ContentType.Application.Json)
-            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE))
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id))
         }.body<PatientSummary>()
         suspend fun updates() = doc.get("/clinics/${clinic.id}/access-log").body<AccessLog>().entries.count { it.action == AccessAction.UPDATE }
 
@@ -270,11 +270,12 @@ class AccessLogTest {
     fun pagesComeNewestFirstWithACursor() = testApplication {
         application { module(testDatabase()) }
         val doc = signUp("doc@clinica.com")
-        val id = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>().id
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
+        val id = clinic.id
         val docs = (1..5).map { "170000000$it" }
         for (d in docs) doc.post("/clinics/$id/patients") {
             contentType(ContentType.Application.Json)
-            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = d, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE))
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = d, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id))
         }
         for (d in docs) doc.get("/clinics/$id/patients/$d")
         val first = doc.get("/clinics/$id/access-log?limit=2").body<AccessLog>()
@@ -389,7 +390,7 @@ class AccessLogTest {
         val db = testDatabase()
         application { module(db, accessLogKey = key) }
         val doc = signUp("doc@clinica.com")
-        val id = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>().id
+        val id = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>().id
         doc.get("/clinics/$id/patients")
         val log = doc.get("/clinics/$id/access-log").body<AccessLog>()
         assertEquals(AccessAction.LIST, log.entries.first().action)

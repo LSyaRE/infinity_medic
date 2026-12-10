@@ -19,14 +19,21 @@ import kotlin.test.assertTrue
 
 class ClinicTest {
     private val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+    private val one = listOf(Branch(name = "Matriz", address = "Av. Amazonas 100"))
     private val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
-    private fun withLogo(bytes: ByteArray) = Clinic(name = "Norte", logo = Base64.encode(bytes)).validate()
+    private fun withLogo(bytes: ByteArray) = Clinic(branches = one, name = "Norte", logo = Base64.encode(bytes)).validate()
 
     @Test
     fun nameIsRequiredCleanedAndCapped() {
-        assertEquals(setOf(NAME_REQUIRED), Clinic(name = "   ").validate())
-        assertEquals(setOf(NAME_TOO_LONG), Clinic(name = "x".repeat(81)).validate())
+        assertEquals(setOf(NAME_REQUIRED), Clinic(branches = one, name = "   ").validate())
+        assertEquals(setOf(NAME_TOO_LONG), Clinic(branches = one, name = "x".repeat(81)).validate())
         assertEquals("Clínica Norte", Clinic(name = "  Clínica   Norte ").cleaned().name)
+    }
+
+    @Test
+    fun aClinicNeedsAtLeastOneBranch() {
+        assertEquals(setOf(BRANCH_REQUIRED), Clinic(name = "Norte").validate())
+        assertEquals(emptySet(), Clinic(name = "Norte", branches = one).validate())
     }
 
     @Test
@@ -34,7 +41,7 @@ class ClinicTest {
         assertEquals(emptySet(), withLogo(png))
         assertEquals(emptySet(), withLogo(jpeg))
         assertEquals(setOf(LOGO_NOT_IMAGE), withLogo("<svg onload=x>".encodeToByteArray()))
-        assertEquals(setOf(LOGO_NOT_IMAGE), Clinic(name = "Norte", logo = "%%no-base64%%").validate())
+        assertEquals(setOf(LOGO_NOT_IMAGE), Clinic(branches = one, name = "Norte", logo = "%%no-base64%%").validate())
         assertEquals(setOf(LOGO_TOO_BIG), withLogo(png + ByteArray(MAX_LOGO_BYTES)))
     }
 
@@ -51,11 +58,11 @@ class ClinicTest {
     @Test
     fun branchNeedsAnAddressAndContactDataIsChecked() {
         assertEquals(setOf(BRANCH_ADDRESS_REQUIRED), Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "  "))).validate())
-        assertEquals(setOf(EMAIL_INVALID), Clinic(name = "Norte", email = "no-es-correo").validate())
-        assertEquals(setOf(CONTACT_TOO_LONG), Clinic(name = "Norte", phone = "1".repeat(81)).validate())
-        assertEquals(setOf(TAX_ID_INVALID), Clinic(name = "Norte", taxId = "179001234500").validate()) // 12 digits
-        assertEquals(setOf(TAX_ID_INVALID), Clinic(name = "Norte", taxId = "179001234500A").validate())
-        assertEquals(emptySet(), Clinic(name = "Norte", taxId = "1790012345001").validate())
+        assertEquals(setOf(EMAIL_INVALID), Clinic(branches = one, name = "Norte", email = "no-es-correo").validate())
+        assertEquals(setOf(CONTACT_TOO_LONG), Clinic(branches = one, name = "Norte", phone = "1".repeat(81)).validate())
+        assertEquals(setOf(TAX_ID_INVALID), Clinic(branches = one, name = "Norte", taxId = "179001234500").validate()) // 12 digits
+        assertEquals(setOf(TAX_ID_INVALID), Clinic(branches = one, name = "Norte", taxId = "179001234500A").validate())
+        assertEquals(emptySet(), Clinic(branches = one, name = "Norte", taxId = "1790012345001").validate())
         assertEquals("1790012345001", com.luminesway.infinityclinic.clinics.taxIdChars("1790-0123-45001-99"))
         assertEquals("+593 (2) 245-6789 ", com.luminesway.infinityclinic.clinics.phoneChars("+593 (2) 245-6789 ext"))
         val cleaned = Clinic(name = "Norte", phone = "  ", branches = listOf(Branch(name = "Centro", address = " Av. 1 ", city = " "))).cleaned()

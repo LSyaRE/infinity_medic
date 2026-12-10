@@ -32,7 +32,7 @@ import com.luminesway.infinityclinic.getPlatform
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DiscardDialog
 import androidx.compose.ui.focus.onFocusChanged
-import com.luminesway.infinityclinic.ui.EmptyState
+import com.luminesway.infinityclinic.ui.RetryEmptyState
 import com.luminesway.infinityclinic.ui.KeyHint
 import com.luminesway.infinityclinic.ui.ShortcutsDialog
 import com.luminesway.infinityclinic.ui.WithTooltip
@@ -69,6 +69,7 @@ import com.luminesway.infinityclinic.clinics.ClinicSwitcher
 import com.luminesway.infinityclinic.clinics.ClinicsList
 import com.luminesway.infinityclinic.clinics.IncidentNotice
 import com.luminesway.infinityclinic.dashboard.DashboardScreen
+import com.luminesway.infinityclinic.dashboard.FirstStep
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.RoleTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -170,6 +171,9 @@ fun MainScreen(
         pendingConsultation = null
     }
     var bookRequests by remember { mutableStateOf(0) }
+    // O3: «Configura tu horario de atención» opens the agenda with its schedule editor.
+    var openSchedules by remember { mutableStateOf(false) }
+    LaunchedEffect(destination) { if (destination != Destination.AGENDA) openSchedules = false }
     val rootFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val createPatient: (String?) -> Unit = { name ->
@@ -666,23 +670,30 @@ fun MainScreen(
                     DashboardScreen(
                         session.token, clinic, session.email, snackbar, onSessionExpired = ::sessionExpired,
                         onOpenAppointment = { goTo(Destination.AGENDA) }, // the agenda opens on today, the day shown
+                        profile = profile,
+                        hasPatient = if (loading || loadFailed) null else patients.any { it.clinicId == clinic.id },
+                        onOpenStep = { step ->
+                            when (step) {
+                                FirstStep.PROFILE -> goTo(Destination.PROFILE)
+                                FirstStep.BRANCHES -> openClinicEditor(clinic)
+                                FirstStep.TEAM -> goTo(Destination.TEAM)
+                                FirstStep.SCHEDULE -> { openSchedules = true; goTo(Destination.AGENDA) }
+                                FirstStep.PATIENT -> createPatient(null)
+                            }
+                        },
                         branchId = branchFilter,
                     )
                 } else if (patient == null && destination == Destination.AGENDA) {
                     AgendaScreen(
                         session.token, clinic, session.email, patients, snackbar, bookRequests,
                         onSessionExpired = ::sessionExpired, onOpenConsultation = ::openConsultation,
-                        branchId = branchFilter,
+                        branchId = branchFilter, openSchedules = openSchedules,
                     )
                 } else if (patient == null && destination == Destination.PATIENTS) {
                     when {
                         loading -> CenteredState { CircularProgressIndicator() }
                         loadFailed -> CenteredState {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                EmptyState(Res.drawable.ic_cloud_off, Res.string.patients_error_title, Res.string.patients_error_body)
-                                Spacer(Modifier.height(20.dp))
-                                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
-                            }
+                            RetryEmptyState(Res.string.patients_error_title, Res.string.patients_error_body, onRetry = { reload++ })
                         }
                         else -> PatientsTable(
                             patients, onPatientClick = { selectedPatient = it },

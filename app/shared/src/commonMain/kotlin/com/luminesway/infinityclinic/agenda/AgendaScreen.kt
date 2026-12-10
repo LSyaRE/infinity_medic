@@ -21,6 +21,7 @@ import com.luminesway.infinityclinic.ui.ChoiceField
 import com.luminesway.infinityclinic.ui.DialogError
 import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.EmptyState
+import com.luminesway.infinityclinic.ui.RetryEmptyState
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.hhmm
@@ -236,6 +237,7 @@ private fun HistoryDialog(a: Appointment, events: List<AppointmentEvent>, onDism
  * @param branchId the branch picked in the header: only its appointments and free slots show, and a new booking starts
  *   in it; null shows every branch. Filtered here: the server's list has no branch parameter.
  * @param onOpenConsultation runs when the signed-in professional starts an appointment.
+ * @param openSchedules opens the schedule editor on arrival («Configura tu horario de atención» of Primeros pasos).
  */
 @Composable
 fun AgendaScreen(
@@ -249,6 +251,7 @@ fun AgendaScreen(
     onOpenConsultation: (Appointment) -> Unit,
     modifier: Modifier = Modifier,
     branchId: Long? = null,
+    openSchedules: Boolean = false,
 ) {
     val api = remember { AgendaApi() }
     var day by remember(clinic.id) { mutableStateOf(clinic.nowIn(null).date) }
@@ -262,6 +265,8 @@ fun AgendaScreen(
     var booking by remember { mutableStateOf<BookingDraft?>(null) }
     var rescheduling by remember { mutableStateOf<Appointment?>(null) }
     var editingSchedules by remember { mutableStateOf(false) }
+    // The editor starts from the loaded schedules, so [openSchedules] waits for them.
+    var schedulesPending by remember { mutableStateOf(openSchedules) }
     val days = if (week) weekOf(day) else listOf(day)
     // Health staff see only their own agenda (R-21): the filter would offer nothing.
     val ownOnly = !clinic.isAdmin && clinic.role == Role.WORKER && clinic.myStaffType.seesClinical
@@ -283,6 +288,7 @@ fun AgendaScreen(
             ApiResult.SessionExpired -> onSessionExpired()
             else -> Unit // the agenda still works; only the filter and free slots are missing
         }
+        if (schedulesPending) { schedulesPending = false; editingSchedules = true }
     }
     LaunchedEffect(clinic.id, day, week, professional, reload, schedules, branchId) {
         failed = false
@@ -336,10 +342,8 @@ fun AgendaScreen(
         }
         val list = appointments
         when {
-            failed -> Column(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(Res.drawable.ic_cloud_off, Res.string.agenda_error_title, Res.string.agenda_error_body)
-                Spacer(Modifier.height(20.dp))
-                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+            failed -> Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) {
+                RetryEmptyState(Res.string.agenda_error_title, Res.string.agenda_error_body, onRetry = { reload++ })
             }
             list == null -> Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             list.isEmpty() && free.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) {

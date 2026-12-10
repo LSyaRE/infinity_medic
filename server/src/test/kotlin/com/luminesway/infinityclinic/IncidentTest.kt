@@ -47,7 +47,7 @@ class IncidentTest {
         val luis = http.signUp("luis@clinica.com")
         val worker = http.signUp("worker@clinica.com")
         val norte = http.newClinic(ana, Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "Av. 1"))))
-        val sur = http.newClinic(luis, Clinic(name = "Sur"))
+        val sur = http.newClinic(luis, Clinic(name = "Sur", branches = listOf(Branch(name = "Matriz", address = "Av. 1"))))
         http.post("/clinics/${norte.id}/members") {
             bearerAuth(ana); contentType(ContentType.Application.Json)
             setBody(Member(email = "worker@clinica.com", role = Role.WORKER, branchId = norte.branches.single().id))

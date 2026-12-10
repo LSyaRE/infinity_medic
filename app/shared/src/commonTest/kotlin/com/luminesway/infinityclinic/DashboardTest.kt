@@ -4,7 +4,16 @@ import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
+import com.luminesway.infinityclinic.agenda.ProfessionalSchedule
+import com.luminesway.infinityclinic.agenda.WorkingHours
+import com.luminesway.infinityclinic.auth.Profession
+import com.luminesway.infinityclinic.auth.Profile
+import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.dashboard.DashboardSection
+import com.luminesway.infinityclinic.dashboard.FirstStep
+import com.luminesway.infinityclinic.dashboard.firstStepsDone
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalTime
 import com.luminesway.infinityclinic.dashboard.barHeights
 import com.luminesway.infinityclinic.dashboard.dashboardSections
 import com.luminesway.infinityclinic.dashboard.formatRate
@@ -45,5 +54,24 @@ class DashboardTest {
     @Test fun receptionHeadSeesMetricsButNotMyDay() {
         val head = clinic.copy(role = Role.BRANCH_HEAD, myBranchId = 1, myStaffType = StaffType.RECEPCION)
         assertEquals(listOf(DashboardSection.METRICS), dashboardSections(head, today))
+    }
+
+    /** O3: each step of «Primeros pasos» ticks itself from data the app already has. */
+    @Test fun firstStepsTickFromRealData() {
+        val admin = clinic // its branch has an address but no ACESS permit date yet
+        assertEquals(emptySet(), firstStepsDone(null, admin, "ana@c.ec", null, null, null))
+        val profile = Profile(email = "ana@c.ec", name = "Ana", cedula = "1710034065", profession = Profession.MEDICINE, acessRegistration = "1234")
+        val schedule = ProfessionalSchedule("ana@c.ec", hours = listOf(WorkingHours(1, DayOfWeek.MONDAY, LocalTime(8, 0), LocalTime(12, 0))))
+        val permitted = admin.copy(branches = admin.branches.map { it.copy(permitExpiresOn = LocalDate(2027, 6, 1)) })
+        assertEquals(
+            FirstStep.entries.toSet(),
+            firstStepsDone(profile, permitted, "ana@c.ec", listOf(Member("luis@c.ec", Role.WORKER, 1)), listOf(schedule), hasPatient = true),
+        )
+        val pending = firstStepsDone(
+            profile.copy(acessRegistration = null), admin, "ana@c.ec",
+            members = listOf(Member("ANA@c.ec", Role.ADMIN, 1)), // the administrator alone isn't a team
+            schedules = listOf(schedule.copy(hours = emptyList())), hasPatient = false,
+        )
+        assertEquals(emptySet(), pending)
     }
 }

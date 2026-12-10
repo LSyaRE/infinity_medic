@@ -288,7 +288,7 @@
     <string name="patient_updated">«%1$s» actualizado.</string>
     <string name="team_load_failed">No se pudo cargar el equipo.</string>
     <string name="team_no_branches_title">Primero agrega una sucursal</string>
-    <string name="team_no_branches_body">El equipo trabaja en sucursales: cada persona pertenece a una. Agrégalas al editar la clínica.</string>
+    <string name="team_no_branches_body">El equipo trabaja en sucursales: cada persona pertenece a una.</string>
     <string name="access_log_title">Bitácora de accesos</string>
     <string name="access_log_intro">Quién abrió o cambió la ficha de cada paciente, quién cambió el equipo, y cuándo. No se puede editar ni borrar.</string>
     <string name="access_log_show">Ver bitácora</string>
@@ -554,7 +554,7 @@
     <string name="backup_restore_failed_title">No se pudo restaurar el respaldo</string>
     <string name="backup_restore_failed_body">Los datos quedaron como estaban antes de restaurar.\n\nDetalle: %1$s</string>
     <string name="consultations_empty_title">Aún no hay consultas</string>
-    <string name="consultations_empty_body">Registra la primera con «Nueva consulta».</string>
+    <string name="consultations_empty_body">Usa «Nueva consulta» para registrar la primera.</string>
     <string name="consultations_error_title">No se pudieron cargar las consultas</string>
     <string name="consultations_error_body">Revisa la conexión con el servidor e inténtalo de nuevo.</string>
     <string name="consultation_new">Nueva consulta</string>
@@ -631,7 +631,7 @@
     <string name="rest_certificate_issued">Certificado emitido.</string>
     <string name="rest_certificate_already_annulled">Alguien ya anuló ese certificado. Se muestra el que lo reemplaza.</string>
     <string name="profile_incomplete_notice">Completa tu perfil profesional para emitir recetas y certificados. Falta: %1$s.</string>
-    <string name="profile_incomplete_action">Ir al perfil</string>
+    <string name="profile_incomplete_action">Completar perfil</string>
     <string name="issuer_gap_name">nombre</string>
     <string name="issuer_gap_cedula">cédula válida</string>
     <string name="issuer_gap_acess">registro ACESS</string>
@@ -863,8 +863,8 @@
     <string name="mfa_enable">Activar</string>
     <string name="mfa_enabled">Verificación en dos pasos activada. Se cerraron tus otras sesiones.</string>
     <string name="mfa_failed">No se pudo conectar con el servidor. Inténtalo de nuevo.</string>
-    <string name="mfa_setup_step_app">1. Añade la cuenta a tu app autenticadora</string>
-    <string name="mfa_setup_app_body">En Google Authenticator, Microsoft Authenticator u otra app, elige añadir una cuenta con clave y escribe esta:</string>
+    <string name="mfa_setup_step_app">1. Agrega la cuenta a tu app autenticadora</string>
+    <string name="mfa_setup_app_body">Escanea este código con Google Authenticator, Microsoft Authenticator u otra app. Si no puedes, elige agregar una cuenta con clave y escribe esta:</string>
     <string name="mfa_setup_open_app">Abrir en la app autenticadora</string>
     <string name="mfa_setup_step_code">2. Escribe el código que muestra la app</string>
     <string name="mfa_codes_title">3. Guarda tus códigos de recuperación</string>
@@ -918,7 +918,7 @@
     <string name="exam_annul_title">¿Anular esta orden?</string>
     <string name="exam_annul_body">La orden sigue en la historia, marcada como anulada, y ya no admite resultado.</string>
     <string name="exam_empty_title">Sin órdenes de exámenes</string>
-    <string name="exam_empty_body">Para pedir exámenes, abre una consulta en Historia clínica y usa «Exámenes».</string>
+    <string name="exam_empty_body">Usa «Nueva orden» para pedir los primeros exámenes.</string>
     <string name="exam_no_consultation">Registra primero una consulta: la orden se emite sobre ella.</string>
     <string name="exam_error_title">No se pudieron cargar los exámenes</string>
     <string name="exam_saved">Orden emitida.</string>
@@ -1070,4 +1070,21 @@
     <string name="auth_mfa_restart">El servidor no aceptó este paso. Vuelve a escribir tu contraseña.</string>
     <string name="consent_revoke_needs_representative">La revocatoria la firma el representante legal del paciente (es menor o incapaz) y su ficha aún no tiene uno. Agrégalo en los datos personales del paciente y vuelve a revocar.</string>
     <string name="consent_add_representative">Agregar representante</string>
+    <string name="team_no_branches_body_head">Aún no tienes una sucursal asignada en esta clínica. Pídesela al administrador.</string>
+    <string name="consultations_empty_body_readonly">Aquí aparecerán las consultas que registren los profesionales que atienden.</string>
+    <string name="exam_empty_body_readonly">Aquí aparecerán las órdenes que emitan los profesionales desde una consulta.</string>
+    <string name="baseline_empty_body_readonly">Solo la clínica que registró a este paciente puede anotar sus antecedentes.</string>
+    <string name="clinic_branch_required">Agrega al menos una sucursal: en ella se atiende a los pacientes y trabaja el equipo.</string>
+    <string name="onboarding_title">Primeros pasos · %1$d de %2$d</string>
+    <string name="onboarding_hide">Ocultar</string>
+    <string name="onboarding_profile">Completa tu perfil profesional</string>
+    <string name="onboarding_branches">Revisa tus sucursales</string>
+    <string name="onboarding_team">Agrega a tu equipo</string>
+    <string name="onboarding_schedule">Configura tu horario de atención</string>
+    <string name="onboarding_patient">Registra tu primer paciente</string>
+    <string name="onboarding_step_done">%1$s: hecho</string>
+    <string name="onboarding_step_pending">%1$s: pendiente</string>
+    <string name="mfa_qr_description">Código QR para tu app de autenticación</string>
+    <string name="mfa_secret_copy">Copiar</string>
+    <string name="mfa_secret_copied">Copiado</string>
 </resources>

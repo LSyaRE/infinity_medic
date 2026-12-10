@@ -92,8 +92,8 @@ class HistoryPdfTest {
     fun aPastVisitWithoutTimePrintsItsDayOnly() = testApplication {
         application { module(testDatabase()) }
         val doc = signUp("doc@clinica.com")
-        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
-        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)
         doc.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
         val url = "/clinics/${clinic.id}/patients/1700000001"
         suspend fun create(c: Consultation) = doc.post("$url/consultations") { contentType(ContentType.Application.Json); setBody(c) }.body<Consultation>()
@@ -120,8 +120,8 @@ class HistoryPdfTest {
     fun aConsultationSyncedOverADayLateSaysWhenItArrived() = testApplication {
         application { module(testDatabase()) }
         val doc = signUp("doc@clinica.com")
-        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
-        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)
         doc.post("/clinics/${clinic.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
         val url = "/clinics/${clinic.id}/patients/1700000001"
         val threeDaysAgo = System.currentTimeMillis() - 3L * 24 * 60 * 60 * 1000

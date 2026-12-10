@@ -240,7 +240,7 @@ class SyncTest {
         val clinics = ClinicApi(server = { here })
         val rClinics = ClinicApi(server = { there })
         fun png(last: Byte) = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, last)
-        val clinic = clinics.save(token, Clinic(name = "Norte", logo = kotlin.io.encoding.Base64.encode(png(1)))).value()
+        val clinic = clinics.save(token, Clinic(name = "Norte", logo = kotlin.io.encoding.Base64.encode(png(1)), branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
         val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
         suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
         var state = sync(SyncState())
@@ -504,10 +504,10 @@ class SyncTest {
         val email = "doc@clinica.com"
         val token = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
         val patients = PatientApi(server = { here })
-        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
         val minor = PatientSummary(
             firstSurname = "Torres", firstName = "Ana", document = "1700000001", sex = Sex.FEMALE,
-            birthDate = Clock.System.todayIn(TimeZone.currentSystemDefault()).minus(10, DateTimeUnit.YEAR),
+            birthDate = Clock.System.todayIn(TimeZone.currentSystemDefault()).minus(10, DateTimeUnit.YEAR), branchId = clinic.branches.single().id,
         )
         assertEquals(ApiResult.Rejected, patients.create(token, clinic.id, minor)) // a new one needs it...
         patients.create(token, clinic.id, minor, syncCopy = true).value() // ...one already on record (pre-R-06) doesn't
@@ -743,7 +743,7 @@ class SyncTest {
         val here = startServer()
         val there = startServer()
         val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
-        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
         val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
         val state = SyncEngine(there, token, remoteToken, SyncState(), localUrl = { here }) { lid, s ->
             assertEquals(clinic.id, lid)
@@ -762,7 +762,7 @@ class SyncTest {
         val here = startServer()
         val there = startServer()
         val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
-        ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
         val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
         val state = SyncEngine(there, token, remoteToken, SyncState(), localUrl = { here }) { _, s ->
             NodeTelemetry("Torres", APP_VERSION, s.lastSync, null, 0, null, null)
@@ -819,9 +819,9 @@ class SyncTest {
         val here = startServer()
         val there = startServer()
         val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
-        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
         val patients = PatientApi(server = { here })
-        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)
         patients.create(token, clinic.id, ana).value()
         val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
         suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
@@ -854,10 +854,10 @@ class SyncTest {
         val here = startServer()
         val there = startServer()
         val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
-        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
         val patients = PatientApi(server = { here })
         val temporary = "76543210987654321"
-        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = temporary, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, documentType = DocumentType.SIN_DOCUMENTO)
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = temporary, birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, documentType = DocumentType.SIN_DOCUMENTO, branchId = clinic.branches.single().id)
         patients.create(token, clinic.id, ana).value()
         ConsultationApi(server = { here }).create(token, clinic.id, temporary, Consultation(reason = "Tos")).value()
         val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
@@ -888,8 +888,8 @@ class SyncTest {
         val here = startServer()
         val there = startServer()
         val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
-        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
-        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)
         PatientApi(server = { here }).create(token, clinic.id, ana).value()
         val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
         suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state

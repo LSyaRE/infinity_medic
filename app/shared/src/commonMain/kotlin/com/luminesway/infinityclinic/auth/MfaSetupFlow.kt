@@ -6,7 +6,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import io.github.alexzhirkevich.qrose.options.QrBrush
+import io.github.alexzhirkevich.qrose.options.solid
+import io.github.alexzhirkevich.qrose.rememberQrCodePainter
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.rememberFileSaver
@@ -25,8 +38,8 @@ import org.jetbrains.compose.resources.stringResource
 internal fun groupedSecret(secret: String): String = secret.chunked(4).joinToString(" ")
 
 /**
- * Enrolling the second factor (F4, R-24), in three steps: the secret for the authenticator app (typed in, or opened
- * with its `otpauth://` link on a phone), the app's first code, then the ten recovery codes, shown once: finishing
+ * Enrolling the second factor (F4, R-24), in three steps: the secret for the authenticator app (scanned from its QR
+ * code, typed in, or opened with its `otpauth://` link on a phone), the app's first code, then the ten recovery codes, shown once: finishing
  * needs a tick that they were saved. Used from the profile and by the clinic gate when a clinic requires it (D4).
  *
  * Enrolling ends the account's other sessions; this one stays. An account that already has it goes straight to [onDone].
@@ -84,9 +97,8 @@ fun MfaSetupFlow(token: String, onDone: () -> Unit, onSessionExpired: () -> Unit
             else -> {
                 Text(stringResource(Res.string.mfa_setup_step_app), style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(Res.string.mfa_setup_app_body), style = MaterialTheme.typography.bodyMedium)
-                SelectionContainer {
-                    Text(groupedSecret(current.secret), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
-                }
+                OtpauthQr(current.otpauthUri)
+                SecretWithCopy(current.secret)
                 val uri = LocalUriHandler.current
                 // Where no app handles otpauth:// (most desktops), the secret above is the way.
                 TextButton(onClick = { runCatching { uri.openUri(current.otpauthUri) } }) { Text(stringResource(Res.string.mfa_setup_open_app)) }
@@ -97,6 +109,53 @@ fun MfaSetupFlow(token: String, onDone: () -> Unit, onSessionExpired: () -> Unit
                 )
                 LoadingButton(stringResource(Res.string.mfa_enable), loading = enabling, onClick = ::enable, enabled = canSubmitMfaCode(code))
             }
+        }
+    }
+}
+
+/**
+ * O5: the `otpauth://` URI as a QR code for the authenticator app to scan, ~200dp, dark modules in `onSurface` on
+ * `surfaceContainerLowest` with a quiet zone around them, so it scans in light and dark themes. The URI carries the
+ * secret: it is drawn, never logged.
+ */
+@Composable
+private fun OtpauthQr(otpauthUri: String) {
+    val colors = MaterialTheme.colorScheme
+    val dark = QrBrush.solid(colors.onSurface)
+    val painter = rememberQrCodePainter(otpauthUri, colors.onSurface) {
+        colors { this.dark = dark; frame = dark; ball = dark }
+    }
+    val description = stringResource(Res.string.mfa_qr_description)
+    Box(
+        Modifier.background(colors.surfaceContainerLowest, MaterialTheme.shapes.medium)
+            .border(1.dp, colors.outlineVariant, MaterialTheme.shapes.medium)
+            .padding(16.dp), // quiet zone: four modules or more at this size
+    ) {
+        Image(painter, contentDescription = description, modifier = Modifier.size(200.dp))
+    }
+}
+
+/** The Base32 secret in groups of four, selectable, with «Copiar»; «Copiado» confirms it (announced politely). */
+@Composable
+private fun SecretWithCopy(secret: String) {
+    @Suppress("DEPRECATION") // LocalClipboard needs a platform ClipEntry; plain text is all this copies
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(secret) { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SelectionContainer(Modifier.weight(1f, fill = false)) {
+            Text(groupedSecret(secret), style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 1.5.sp))
+        }
+        Spacer(Modifier.width(8.dp))
+        TextButton(onClick = { clipboard.setText(AnnotatedString(secret)); copied = true }) {
+            Text(stringResource(Res.string.mfa_secret_copy))
+        }
+        if (copied) {
+            Text(
+                stringResource(Res.string.mfa_secret_copied),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
 }

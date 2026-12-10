@@ -262,8 +262,9 @@ class SyncEngine(
         }
         // Created on the server from another device: comes down. Deleted here ones already left clinicMap and the server.
         for (rc in remote.ownClinics().filter { it.id !in clinicMap.values }) {
-            // With its uid (A08); a Conflict is a clinic deleted here, which isn't brought back either.
-            val lc = local.clinics.save(localToken, rc.copy(id = 0, branches = emptyList())).createdOrNull(false) ?: continue
+            // With its uid (A08); a Conflict is a clinic deleted here, which isn't brought back either. With its branches
+            // (O2: a clinic needs one), which syncBranches then pairs by uid, as an upload does.
+            val lc = local.clinics.save(localToken, rc.copy(id = 0, branches = rc.branches.map { it.copy(id = 0) })).createdOrNull(false) ?: continue
             clinicMap[lc.id] = rc.id
             base[SyncTarget(SyncKind.CLINIC, lc.id).key] = encode(Clinic.serializer(), lc)
             syncClinic(lc, rc) {}

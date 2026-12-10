@@ -69,8 +69,8 @@ class ClinicalUidTest {
         s.doc.postJson(s.consultations, sent)
         assertEquals(HttpStatusCode.Conflict, s.doc.postJson("/clinics/${s.clinic.id}/patients/1700000002/consultations", sent).status)
         val other = signUp("otro@clinica.com")
-        val otherClinic = other.postJson("/clinics", Clinic(name = "Sur")).body<Clinic>()
-        other.postJson("/clinics/${otherClinic.id}/patients", PatientSummary("Torres", "Ana", "1700000001", LocalDate(1990, 1, 1), sex = Sex.FEMALE))
+        val otherClinic = other.postJson("/clinics", Clinic(name = "Sur", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
+        other.postJson("/clinics/${otherClinic.id}/patients", PatientSummary("Torres", "Ana", "1700000001", LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = otherClinic.branches.single().id))
         assertEquals(HttpStatusCode.Conflict, other.postJson("/clinics/${otherClinic.id}/patients/1700000001/consultations", sent).status)
         assertEquals(HttpStatusCode.BadRequest, s.doc.postJson(s.consultations, sent.copy(uid = "x")).status)
     }

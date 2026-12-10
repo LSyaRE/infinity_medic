@@ -16,7 +16,16 @@ import com.luminesway.infinityclinic.agenda.AgendaApi
 import com.luminesway.infinityclinic.agenda.Appointment
 import com.luminesway.infinityclinic.agenda.attendsPatients
 import com.luminesway.infinityclinic.agenda.nowIn
+import com.luminesway.infinityclinic.agenda.ProfessionalSchedule
+import com.luminesway.infinityclinic.auth.Profile
 import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.ClinicApi
+import com.luminesway.infinityclinic.clinics.Member
+import com.luminesway.infinityclinic.consultations.issuerGaps
+import com.luminesway.infinityclinic.consultations.maxRestDays
+import com.luminesway.infinityclinic.consultations.prescribes
+import com.luminesway.infinityclinic.settings.LocalAppSettings
+import com.luminesway.infinityclinic.ui.ProfileIncompleteNotice
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.patients.display
 import com.luminesway.infinityclinic.rememberFileSaver
@@ -27,6 +36,7 @@ import com.luminesway.infinityclinic.resources.*
 import com.luminesway.infinityclinic.ui.AppointmentRow
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.EmptyState
+import com.luminesway.infinityclinic.ui.RetryEmptyState
 import com.luminesway.infinityclinic.ui.StatTile
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
@@ -61,6 +71,11 @@ internal fun dashboardSections(clinic: Clinic, today: LocalDate): List<Dashboard
  * @param onOpenAppointment runs when an appointment of today is pressed; the caller opens the agenda.
  * @param branchId the branch picked in the header: today's list shows only its appointments; null shows all. The
  *   activity report stays clinic-wide (its server route has no branch filter) and the permits stay all (R-50).
+ * @param profile the signed-in account's profile, null until loaded: «Primeros pasos» for the administrator (O3), and
+ *   for other health staff who issue documents, a [ProfileIncompleteNotice] while it lacks what R-42 asks (O4).
+ * @param hasPatient whether the clinic has a patient of its own; null while the list loads.
+ * @param onOpenStep runs when a step of «Primeros pasos» is pressed, or with [FirstStep.PROFILE] on «Completar perfil»;
+ *   the caller opens the place where it is done.
  */
 @Composable
 fun DashboardScreen(
@@ -70,6 +85,9 @@ fun DashboardScreen(
     snackbar: SnackbarHostState,
     onSessionExpired: () -> Unit,
     onOpenAppointment: (Appointment) -> Unit,
+    profile: Profile?,
+    hasPatient: Boolean?,
+    onOpenStep: (FirstStep) -> Unit,
     modifier: Modifier = Modifier,
     branchId: Long? = null,
 ) {
@@ -82,10 +100,52 @@ fun DashboardScreen(
                 EmptyState(Res.drawable.ic_dashboard, Res.string.dashboard_nothing_title, Res.string.dashboard_nothing_body)
             }
         }
+        if (clinic.isAdmin) FirstSteps(token, clinic, me, profile, hasPatient, onSessionExpired, onOpenStep)
+        else if (profile != null && issuesDocuments(clinic, profile)) {
+            profile.issuerGaps().takeIf { it.isNotEmpty() }?.let { ProfileIncompleteNotice(it, onOpenProfile = { onOpenStep(FirstStep.PROFILE) }) }
+        }
         if (DashboardSection.MY_DAY in sections) MyDay(token, clinic, me, today, branchId, onSessionExpired, onOpenAppointment)
         if (DashboardSection.PERMITS in sections) Permits(clinic, today)
         if (DashboardSection.METRICS in sections) Metrics(token, clinic, today, snackbar, onSessionExpired, onRefused = { metricsRefused = true })
     }
+}
+
+/** O4, R-42: whether the signed-in account prescribes or certifies here, so an incomplete profile stops it. */
+internal fun issuesDocuments(clinic: Clinic, profile: Profile): Boolean =
+    clinic.myStaffType.prescribes || maxRestDays(clinic.myStaffType, profile.specialty, null, false) != null
+
+/**
+ * O3: «Primeros pasos» for the administrator, until every step is done or it is hidden on this device. Loads the team
+ * and the schedules (routes the app already calls) and waits for them and the profile, so no step flashes undone.
+ */
+@Composable
+private fun FirstSteps(
+    token: String, clinic: Clinic, me: String, profile: Profile?, hasPatient: Boolean?,
+    onSessionExpired: () -> Unit, onOpenStep: (FirstStep) -> Unit,
+) {
+    val settings = LocalAppSettings.current
+    var hidden by remember(clinic.id) { mutableStateOf(settings.firstStepsHidden(clinic.id)) }
+    if (hidden) return
+    var members by remember(clinic.id) { mutableStateOf<List<Member>?>(null) }
+    var schedules by remember(clinic.id) { mutableStateOf<List<ProfessionalSchedule>?>(null) }
+    LaunchedEffect(clinic.id) {
+        when (val result = ClinicApi().members(token, clinic.id)) {
+            is ApiResult.Ok -> members = result.value
+            ApiResult.SessionExpired -> onSessionExpired()
+            else -> Unit // unknown: the card stays away rather than show a step undone that may be done
+        }
+    }
+    LaunchedEffect(clinic.id) {
+        when (val result = AgendaApi().schedules(token, clinic.id)) {
+            is ApiResult.Ok -> schedules = result.value
+            ApiResult.SessionExpired -> onSessionExpired()
+            else -> Unit
+        }
+    }
+    if (profile == null || members == null || schedules == null || hasPatient == null) return
+    val done = firstStepsDone(profile, clinic, me, members, schedules, hasPatient)
+    if (done.size == FirstStep.entries.size) return
+    FirstStepsCard(done, onOpenStep, onHide = { hidden = true; settings.hideFirstSteps(clinic.id) })
 }
 
 @Composable
@@ -207,10 +267,8 @@ private fun Metrics(token: String, clinic: Clinic, today: LocalDate, snackbar: S
         val r = report
         when {
             !rangeOk -> Unit
-            failed -> Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(Res.drawable.ic_cloud_off, Res.string.dashboard_report_error_title, Res.string.dashboard_report_error_body)
-                Spacer(Modifier.height(20.dp))
-                Button(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+            failed -> Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
+                RetryEmptyState(Res.string.dashboard_report_error_title, Res.string.dashboard_report_error_body, onRetry = { reload++ })
             }
             r == null -> Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             else -> ReportBody(r)

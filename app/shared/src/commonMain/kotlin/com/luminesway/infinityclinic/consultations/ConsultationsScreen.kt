@@ -26,6 +26,10 @@ import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.DiagnosisPicker
 import com.luminesway.infinityclinic.ui.EmptyState
+import com.luminesway.infinityclinic.ui.ProfileIncompleteNotice
+import com.luminesway.infinityclinic.ui.issuerGapsText
+import com.luminesway.infinityclinic.agenda.attendsPatients
+import com.luminesway.infinityclinic.ui.RetryEmptyState
 import com.luminesway.infinityclinic.ui.LabeledValue
 import com.luminesway.infinityclinic.ui.SectionHeader
 import com.luminesway.infinityclinic.ui.MenuAction
@@ -175,14 +179,16 @@ fun ConsultationsScreen(
             }
         }
         when {
-            failed -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(Res.drawable.ic_cloud_off, Res.string.consultations_error_title, Res.string.consultations_error_body)
-                Spacer(Modifier.height(20.dp))
-                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+            failed -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                RetryEmptyState(Res.string.consultations_error_title, Res.string.consultations_error_body, onRetry = { reload++ })
             }
             list == null -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             list.isEmpty() -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                EmptyState(Res.drawable.ic_description, Res.string.consultations_empty_title, Res.string.consultations_empty_body)
+                // The page's «Nueva consulta» is only there for whoever attends patients; for the rest the body says why it's empty.
+                EmptyState(
+                    Res.drawable.ic_description, Res.string.consultations_empty_title,
+                    if (clinic.myStaffType.attendsPatients) Res.string.consultations_empty_body else Res.string.consultations_empty_body_readonly,
+                )
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 versionChains(list).sortedByDescending { it.first().attendedAt ?: it.first().createdAt }.forEach { chain ->
@@ -686,37 +692,4 @@ internal fun Field(
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
     )
-}
-
-/** R-42: what the profile lacks to issue, as «cédula válida, registro ACESS»; empty when nothing is missing. */
-@Composable
-private fun issuerGapsText(gaps: Set<IssuerGap>): String =
-    IssuerGap.entries.filter { it in gaps }.map {
-        stringResource(
-            when (it) {
-                IssuerGap.NAME -> Res.string.issuer_gap_name
-                IssuerGap.CEDULA -> Res.string.issuer_gap_cedula
-                IssuerGap.ACESS_REGISTRATION -> Res.string.issuer_gap_acess
-                IssuerGap.PROFESSION -> Res.string.issuer_gap_profession
-            },
-        )
-    }.joinToString(", ")
-
-/** R-42 (F3): what the signed-in profile lacks to issue ([gaps], never empty here), with a way to fill it in. */
-@Composable
-private fun ProfileIncompleteNotice(gaps: Set<IssuerGap>, onOpenProfile: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(Res.string.profile_incomplete_notice, issuerGapsText(gaps)),
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onOpenProfile) { Text(stringResource(Res.string.profile_incomplete_action)) }
-        }
-    }
 }

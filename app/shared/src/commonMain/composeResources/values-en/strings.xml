@@ -287,7 +287,7 @@
     <string name="patient_updated">“%1$s” updated.</string>
     <string name="team_load_failed">The team couldn’t be loaded.</string>
     <string name="team_no_branches_title">Add a branch first</string>
-    <string name="team_no_branches_body">The team works in branches: each person belongs to one. Add them when editing the clinic.</string>
+    <string name="team_no_branches_body">The team works in branches: each person belongs to one.</string>
     <string name="access_log_title">Access log</string>
     <string name="access_log_intro">Who opened or changed each patient’s record, who changed the team, and when. It can’t be edited or deleted.</string>
     <string name="access_log_show">View log</string>
@@ -553,7 +553,7 @@
     <string name="backup_restore_failed_title">The backup could not be restored</string>
     <string name="backup_restore_failed_body">The data was left as it was before restoring.\n\nDetails: %1$s</string>
     <string name="consultations_empty_title">No consultations yet</string>
-    <string name="consultations_empty_body">Record the first one with “New consultation”.</string>
+    <string name="consultations_empty_body">Use “New consultation” to record the first one.</string>
     <string name="consultations_error_title">Couldn’t load the consultations</string>
     <string name="consultations_error_body">Check the connection to the server and try again.</string>
     <string name="consultation_new">New consultation</string>
@@ -630,7 +630,7 @@
     <string name="rest_certificate_issued">Certificate issued.</string>
     <string name="rest_certificate_already_annulled">Someone already annulled that certificate. Its replacement is shown.</string>
     <string name="profile_incomplete_notice">Complete your professional profile to issue prescriptions and certificates. Missing: %1$s.</string>
-    <string name="profile_incomplete_action">Go to profile</string>
+    <string name="profile_incomplete_action">Complete profile</string>
     <string name="issuer_gap_name">name</string>
     <string name="issuer_gap_cedula">valid cédula</string>
     <string name="issuer_gap_acess">ACESS registration</string>
@@ -863,7 +863,7 @@
     <string name="mfa_enabled">Two-step verification is on. Your other sessions were signed out.</string>
     <string name="mfa_failed">Couldn’t reach the server. Try again.</string>
     <string name="mfa_setup_step_app">1. Add the account to your authenticator app</string>
-    <string name="mfa_setup_app_body">In Google Authenticator, Microsoft Authenticator or another app, choose to add an account with a setup key and type this one:</string>
+    <string name="mfa_setup_app_body">Scan this code with Google Authenticator, Microsoft Authenticator or another app. If you can’t, choose to add an account with a setup key and type this one:</string>
     <string name="mfa_setup_open_app">Open in the authenticator app</string>
     <string name="mfa_setup_step_code">2. Enter the code the app shows</string>
     <string name="mfa_codes_title">3. Save your recovery codes</string>
@@ -917,7 +917,7 @@
     <string name="exam_annul_title">Annul this order?</string>
     <string name="exam_annul_body">The order stays in the record, marked as annulled, and no longer takes a result.</string>
     <string name="exam_empty_title">No test orders</string>
-    <string name="exam_empty_body">To order tests, open a consultation in Clinical history and use Tests.</string>
+    <string name="exam_empty_body">Use “New order” to order the first tests.</string>
     <string name="exam_no_consultation">Record a consultation first: the order is written on it.</string>
     <string name="exam_error_title">Couldn’t load the tests</string>
     <string name="exam_saved">Order issued.</string>
@@ -1069,4 +1069,21 @@
     <string name="auth_mfa_restart">The server didn’t accept this step. Type your password again.</string>
     <string name="consent_revoke_needs_representative">The revocation is signed by the patient’s legal representative (a minor or incapable patient), and their record has none yet. Add one in the patient’s personal data and revoke again.</string>
     <string name="consent_add_representative">Add representative</string>
+    <string name="team_no_branches_body_head">You don’t have a branch in this clinic yet. Ask the administrator for one.</string>
+    <string name="consultations_empty_body_readonly">Consultations recorded by the professionals who see patients will show up here.</string>
+    <string name="exam_empty_body_readonly">Orders issued by professionals from a consultation will show up here.</string>
+    <string name="baseline_empty_body_readonly">Only the clinic that registered this patient can record their history.</string>
+    <string name="clinic_branch_required">Add at least one branch: it is where patients are seen and the team works.</string>
+    <string name="onboarding_title">First steps · %1$d of %2$d</string>
+    <string name="onboarding_hide">Hide</string>
+    <string name="onboarding_profile">Complete your professional profile</string>
+    <string name="onboarding_branches">Review your branches</string>
+    <string name="onboarding_team">Add your team</string>
+    <string name="onboarding_schedule">Set your opening hours</string>
+    <string name="onboarding_patient">Register your first patient</string>
+    <string name="onboarding_step_done">%1$s: done</string>
+    <string name="onboarding_step_pending">%1$s: pending</string>
+    <string name="mfa_qr_description">QR code for your authenticator app</string>
+    <string name="mfa_secret_copy">Copy</string>
+    <string name="mfa_secret_copied">Copied</string>
 </resources>

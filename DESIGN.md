@@ -348,11 +348,28 @@ Every text goes through `stringResource` in both languages; the same action keep
   `logoPainter` (`ui/Logo.kt`: the mark for the window and the header),
   `ChoiceField` (read-only outlined field opening a menu of a few fixed options: branch, province, professional, day),
   `AppointmentRow` (time in a column as wide as the widest «HH:mm–HH:mm» at the current font scale, so patients line up, patient by `displayLabel`, professional · note, status as icon + word in a small chip, ⋮ actions; cancelled and no-show struck through; narrower than 600dp in two lines: time · chip · ⋮, then patient and professional · note; agenda, a patient's «Citas», dashboard),
+  `ProfileIncompleteNotice` (one outlined line: what the professional profile lacks to prescribe and certify (R-42) + «Completar perfil»; Historia clínica and Inicio for non-administrator health staff),
   `StatTile` (one headline figure: `labelLarge` label, `headlineMedium` value, optional one-line hint, outlined card; «—» for no data, never 0; the dashboard's counts). Use these instead of
   rebuilding them; see `CLAUDE.md` for when to extract a new one.
 - **Empty state:** `ui/EmptyState.kt` — icon in a 72dp `primaryContainer` disc, `titleLarge` title, one line of
-  guidance. No dead sentences. Inicio shows the dashboard (F10) until a patient is picked;
+  guidance. No dead sentences: the body leads somewhere. Its optional `action` (an **outlined** button under the body) is
+  only for pages with **no primary action of their own** (errors: `RetryEmptyState` with «Reintentar»; Equipo without
+  branches: «Editar clínica»; Alergias without a baseline: «Registrar»), so the page's filled button stays the only one.
+  When the page already has the action, the body names it instead («Usa «Nueva consulta» para registrar la primera.»).
+  Where the viewer can't act (reception, a clinic that doesn't own the patient), no action and a body that says why. Inicio shows the dashboard (F10) until a patient is picked;
   the Patients screen shows `EmptyPatients` ("Aún no hay pacientes") when the list is empty.
+- **Enrolling the second factor (`auth/MfaSetupFlow.kt`, R-24):** step 1 shows the `otpauth://` URI as a ~200dp QR code
+  (qrose; dark modules `onSurface` on `surfaceContainerLowest`, 16dp quiet zone, hairline border, described as «Código
+  QR para tu app de autenticación»), then the secret in groups of four (letter-spaced) with «Copiar» and an inline,
+  politely announced «Copiado», and «Abrir en la app autenticadora». The URI holds the secret: drawn, never logged.
+- **Primeros pasos (O3, `dashboard/FirstSteps.kt`):** top of Inicio, the clinic **administrator** only, while a step
+  is pending. Outlined card (no shadow): «Primeros pasos · n de 5» (`titleMedium`) + text button «Ocultar» (remembered
+  per clinic on this device), then five rows, each ticked from data the app already has: perfil profesional (R-42) →
+  Mi perfil; sucursales with address and ACESS permit date (R-50) → clinic editor; someone else in the team → Equipo;
+  a schedule with hours → Agenda's schedule editor; a patient → «Nuevo paciente». Row = filled check / empty circle,
+  label, chevron; the whole row a 48dp button with focus ring, read as «label: hecho/pendiente». Waits for all its data,
+  so no step flashes undone; gone once all five are done. Other health staff who issue documents get only a
+  `ProfileIncompleteNotice` line there (O4).
 - **Charts (F10, `dashboard/DailyBars.kt`):** drawn with Compose `Canvas`, no chart library. Colors only from
   `MaterialTheme.colorScheme`, told apart without hue (H15): `primary` completed (dark), `primaryContainer` with an
   `outline` edge pending (light), `error` with a surface hatch only for no-shows; adjacent series and the surface at
@@ -439,7 +456,9 @@ Every text goes through `stringResource` in both languages; the same action keep
   tipología, Unicódigo RUES | vigencia del permiso ACESS (R-50): it opens by itself when one of them has an error, and
   an expiring permit puts its warning in `error` on the folded row; ✕ inside the name field, only on unsaved branches; "Agregar sucursal" is a full-width outlined button with 12dp corners,
   not a pill, and focuses the new name), **Pacientes** (the sharing switch; the whole row toggles it). Two columns from 560dp, stacked below.
-  Supporting lines are always reserved so fields don't jump. Errors appear on the first save attempt (a branch with
+  A new clinic starts with one open, empty branch block, and a clinic can't be saved without a branch (O2,
+  `ClinicError.BRANCH_REQUIRED`, also enforced by the server): its message sits in the Sucursales section, and the last
+  branch has no ✕. Supporting lines are always reserved so fields don't jump. Errors appear on the first save attempt (a branch with
   an error gets a red outline) and the form scrolls to the first one. New/edit clinic is a **page** of Clínicas
   (‹ back + "Nueva clínica"/"Editar clínica" as the title, "Guardar" at the end of that title row), not a modal.
   "Cambios sin guardar" sits beside "Guardar" (under the title below 600dp), which stays disabled until something changes. Ctrl/⌘+S saves, Esc goes back; leaving with

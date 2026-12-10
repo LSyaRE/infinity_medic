@@ -149,10 +149,13 @@ fun TeamScreen(
     if (branches.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(bottom = 96.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(Res.drawable.ic_location, Res.string.team_no_branches_title, Res.string.team_no_branches_body)
+                // Equipo has no page action: the way out is the empty state's own button, for the administrator.
+                EmptyState(
+                    Res.drawable.ic_location, Res.string.team_no_branches_title,
+                    if (clinic.isAdmin) Res.string.team_no_branches_body else Res.string.team_no_branches_body_head,
+                    action = if (clinic.isAdmin) ({ OutlinedButton(onClick = onEditClinic) { Text(stringResource(Res.string.clinic_edit)) } }) else null,
+                )
                 if (clinic.isAdmin) {
-                    Spacer(Modifier.height(20.dp))
-                    Button(onClick = onEditClinic) { Text(stringResource(Res.string.clinic_edit)) }
                     Spacer(Modifier.height(40.dp))
                     AccessLogEntry(onOpen = { logOpen = true }, Modifier.widthIn(max = 560.dp))
                 }

@@ -13,6 +13,7 @@ import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.resources.*
 import com.luminesway.infinityclinic.ui.EmptyState
+import com.luminesway.infinityclinic.ui.RetryEmptyState
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.PaginationBar
 import com.luminesway.infinityclinic.ui.SectionHeader
@@ -83,10 +84,8 @@ fun PatientPrescriptionsScreen(
         }
         Spacer(Modifier.height(16.dp))
         when {
-            failed -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(Res.drawable.ic_cloud_off, Res.string.prescriptions_error_title, Res.string.consultations_error_body)
-                Spacer(Modifier.height(20.dp))
-                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+            failed -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                RetryEmptyState(Res.string.prescriptions_error_title, Res.string.consultations_error_body, onRetry = { reload++ })
             }
             all == null -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             timeline.isEmpty() -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

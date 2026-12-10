@@ -89,10 +89,10 @@ class DocumentChangeTest {
     fun aTakenDocumentIsRefusedAndACedulaNeverGoesBackToATemporaryCode() = testApplication {
         application { module(testDatabase()) }
         val doc = signUp("doc@clinica.com")
-        val clinic = doc.postJson("/clinics", Clinic(name = "Norte")).body<Clinic>()
+        val clinic = doc.postJson("/clinics", Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
         val patients = "/clinics/${clinic.id}/patients"
-        val ana = PatientSummary("Torres", "Ana", temporary, LocalDate(1990, 1, 1), sex = Sex.FEMALE, documentType = DocumentType.SIN_DOCUMENTO)
-        val luis = PatientSummary("Pérez", "Luis", "1700000001", LocalDate(1990, 1, 1), sex = Sex.MALE, documentType = DocumentType.CEDULA)
+        val ana = PatientSummary("Torres", "Ana", temporary, LocalDate(1990, 1, 1), sex = Sex.FEMALE, documentType = DocumentType.SIN_DOCUMENTO, branchId = clinic.branches.single().id)
+        val luis = PatientSummary("Pérez", "Luis", "1700000001", LocalDate(1990, 1, 1), sex = Sex.MALE, documentType = DocumentType.CEDULA, branchId = clinic.branches.single().id)
         doc.postJson(patients, ana)
         doc.postJson(patients, luis)
         // Luis's document, or a code Ana had, is taken for good (R-03).

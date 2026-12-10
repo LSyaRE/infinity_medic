@@ -195,7 +195,7 @@ class ExportTest {
     fun editingTheClinicAfterExportingNeedsAnotherExport() = testApplication {
         application { module(testDatabase()) }
         val admin = signUp("admin@clinica.com")
-        val clinic = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        val clinic = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
         admin.get("/clinics/${clinic.id}/export")
         admin.put("/clinics/${clinic.id}") { contentType(ContentType.Application.Json); setBody(clinic.copy(name = "Sur")) }
         assertEquals(HttpStatusCode.Conflict, admin.terminate(clinic.id, "Sur").status)
@@ -235,7 +235,7 @@ class ExportTest {
         application { module(testDatabase()) }
         val admin = signUp("admin@clinica.com")
         val logo = Base64.encode(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0))
-        val clinic = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", logo = logo)) }.body<Clinic>()
+        val clinic = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", logo = logo, branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
         val files = unzip(admin.get("/clinics/${clinic.id}/export").readRawBytes())
         assertEquals(logo, Json { ignoreUnknownKeys = true }.decodeFromString<ExportedClinic>(files.getValue("clinica.json")).clinic.logo)
         admin.delete("/clinics/${clinic.id}/logo")
@@ -295,11 +295,11 @@ class ExportTest {
         application { module(db) }
         val admin = signUp("admin@clinica.com")
         val other = signUp("otro@clinica.com")
-        val norte = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
-        val sur = other.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Sur")) }.body<Clinic>()
+        val norte = admin.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
+        val sur = other.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Sur", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
         val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
-        admin.post("/clinics/${norte.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
-        other.post("/clinics/${sur.id}/patients") { contentType(ContentType.Application.Json); setBody(ana) }
+        admin.post("/clinics/${norte.id}/patients") { contentType(ContentType.Application.Json); setBody(ana.copy(branchId = norte.branches.single().id)) }
+        other.post("/clinics/${sur.id}/patients") { contentType(ContentType.Application.Json); setBody(ana.copy(branchId = sur.branches.single().id)) }
         admin.get("/clinics/${norte.id}/patients/1700000001")
         other.get("/clinics/${sur.id}/patients/1700000001")
         val surLog = other.get("/clinics/${sur.id}/access-log").body<AccessLog>()

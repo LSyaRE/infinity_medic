@@ -278,6 +278,7 @@ private val ClinicError.message: StringResource
         ClinicError.EMAIL_INVALID -> Res.string.new_patient_email_invalid
         ClinicError.TAX_ID_INVALID -> Res.string.clinic_tax_id_invalid
         ClinicError.BRANCH_DUPLICATE -> Res.string.clinic_branch_duplicate
+        ClinicError.BRANCH_REQUIRED -> Res.string.clinic_branch_required
     }
 
 /** Fields side by side from this width; stacked below it, so phone labels never get cut. */
@@ -377,7 +378,9 @@ fun ClinicForm(
     var taxId by remember { mutableStateOf(initial.taxId.orEmpty()) }
     var phone by remember { mutableStateOf(initial.phone.orEmpty()) }
     var email by remember { mutableStateOf(initial.email.orEmpty()) }
-    var branches by remember { mutableStateOf(initial.branches) }
+    // O2: a new clinic starts with one empty branch block, so the first branch isn't a hidden step.
+    val startBranches = remember { initial.branches.ifEmpty { if (initial.id == 0L) listOf(Branch(name = "", uid = newUid())) else emptyList() } }
+    var branches by remember { mutableStateOf(startBranches) }
     val newBranchFocus = remember { FocusRequester() }
     var focusNewBranch by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
@@ -394,7 +397,7 @@ fun ClinicForm(
     // R-44: new branches must say their province here; saved ones from before it may stay without one.
     val errors = draft.validate(requireProvince = true)
     // Compared cleaned, so a stray space or an emptied optional field doesn't count as a change.
-    val dirty = draft.cleaned() != initial.cleaned()
+    val dirty = draft.cleaned() != initial.copy(branches = startBranches).cleaned()
     val canSave = !saving && !readingImage && (initial.id == 0L || dirty)
     LaunchedEffect(dirty) { onDirtyChange(dirty) }
     // Message for a field, only once the user has tried to save. [max] fills "Máximo %d caracteres".
@@ -404,6 +407,7 @@ fun ClinicForm(
     // One requester per place an error can be, so a failed save scrolls the first one into view.
     val identityView = remember { BringIntoViewRequester() }
     val contactView = remember { BringIntoViewRequester() }
+    val branchesView = remember { BringIntoViewRequester() }
     val branchViews = remember(branches.size) { List(branches.size) { BringIntoViewRequester() } }
     val submit = {
         submitted = true
@@ -418,6 +422,7 @@ fun ClinicForm(
                 errors.any { it == ClinicError.EMAIL_INVALID || it == ClinicError.CONTACT_TOO_LONG || it == ClinicError.TAX_ID_INVALID } ->
                     contactView.bringIntoView()
                 firstBadBranch != null -> branchViews.getOrNull(firstBadBranch)?.bringIntoView()
+                ClinicError.BRANCH_REQUIRED in errors -> branchesView.bringIntoView()
             }
         }
     }
@@ -522,11 +527,20 @@ fun ClinicForm(
                         // The only one of the folded fields that can fail: a RUES code past the length cap.
                         regulatoryError = shown(ClinicError.BRANCH_FIELD_TOO_LONG.takeIf { branch.ruesCode.orEmpty().trim().length > MAX_CONTACT }),
                         onChange = { edited -> branches = branches.mapIndexed { i, b -> if (i == index) edited else b } },
-                        onRemove = if (branch.id == 0L) ({ branches = branches.filterIndexed { i, _ -> i != index } }) else null,
+                        // O2: the last branch stays: a clinic needs one.
+                        onRemove = if (branch.id == 0L && branches.size > 1) ({ branches = branches.filterIndexed { i, _ -> i != index } }) else null,
                         nameModifier = if (index == branches.lastIndex) Modifier.focusRequester(newBranchFocus) else Modifier,
                         modifier = branchViews.getOrNull(index)?.let { Modifier.bringIntoViewRequester(it) } ?: Modifier,
                     )
                     Spacer(Modifier.height(12.dp))
+                }
+                if (submitted && ClinicError.BRANCH_REQUIRED in errors) {
+                    Text(
+                        stringResource(Res.string.clinic_branch_required),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(bottom = 12.dp).bringIntoViewRequester(branchesView),
+                    )
                 }
                 LaunchedEffect(branches.size) {
                     if (focusNewBranch) { focusNewBranch = false; runCatching { newBranchFocus.requestFocus() } }

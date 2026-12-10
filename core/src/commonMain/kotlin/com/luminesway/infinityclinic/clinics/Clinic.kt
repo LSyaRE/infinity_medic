@@ -141,6 +141,8 @@ const val MAX_LOGO_BYTES = 1_000_000
 enum class ClinicError {
     NAME_REQUIRED, NAME_TOO_LONG, LOGO_TOO_BIG, LOGO_NOT_IMAGE, EMAIL_INVALID, CONTACT_TOO_LONG, TAX_ID_INVALID,
     BRANCH_NAME_REQUIRED, BRANCH_NAME_TOO_LONG, BRANCH_DUPLICATE, BRANCH_ADDRESS_REQUIRED, BRANCH_FIELD_TOO_LONG, BRANCH_PROVINCE_REQUIRED,
+    /** No branch at all: patients are seen, and the team works, in branches (R-50), so a clinic starts with one. */
+    BRANCH_REQUIRED,
 }
 
 /** PNG or JPEG by their magic bytes: the only formats every platform's image decoder handles. */
@@ -153,6 +155,7 @@ fun isPngOrJpeg(bytes: ByteArray): Boolean {
 
 /**
  * Shared by the app (instant feedback) and the server (the real gate). [requireProvince]: see [Branch.validate].
+ * At least one branch is required (O2): the server keeps branches forever, so an update can't drop the last one either.
  */
 fun Clinic.validate(requireProvince: Boolean = false): Set<ClinicError> = buildSet {
     val cleaned = cleanName(name)
@@ -168,6 +171,7 @@ fun Clinic.validate(requireProvince: Boolean = false): Set<ClinicError> = buildS
     if (listOfNotNull(phone, email).any { it.trim().length > MAX_CONTACT }) add(ClinicError.CONTACT_TOO_LONG)
     taxId?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.length != TAX_ID_DIGITS || !it.all(Char::isDigit)) add(ClinicError.TAX_ID_INVALID) }
     if (!email.isNullOrBlank() && !EMAIL_REGEX.matches(email.trim())) add(ClinicError.EMAIL_INVALID)
+    if (branches.isEmpty()) add(ClinicError.BRANCH_REQUIRED)
     branches.forEach { addAll(it.validate(requireProvince)) }
     if (branches.map { cleanName(it.name).lowercase() }.let { it.size != it.toSet().size }) add(ClinicError.BRANCH_DUPLICATE)
 }

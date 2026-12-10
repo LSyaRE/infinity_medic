@@ -85,7 +85,7 @@ class ClinicUidTest {
         assertEquals(listOf("Matriz", "Sur"), again.body<Clinic>().branches.map { it.name })
 
         // The uid of another clinic's branch: refused.
-        val other = doc.postJson("/clinics", Clinic(name = "Centro")).body<Clinic>()
+        val other = doc.postJson("/clinics", Clinic(name = "Centro", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
         assertEquals(HttpStatusCode.Conflict, doc.putJson("/clinics/${other.id}", other.copy(branches = listOf(sur))).status)
     }
 }

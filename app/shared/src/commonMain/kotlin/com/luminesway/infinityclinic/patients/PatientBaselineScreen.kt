@@ -49,11 +49,12 @@ fun PatientBaselineScreen(
         Spacer(Modifier.height(16.dp))
         if (!patient.hasBaseline()) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(Res.drawable.ic_warning, Res.string.baseline_empty_title, Res.string.baseline_empty_body)
-                onRecord?.let {
-                    Spacer(Modifier.height(20.dp))
-                    Button(onClick = it) { Text(stringResource(Res.string.baseline_record)) }
-                }
+                // The page has no action of its own here: «Registrar» is the empty state's.
+                EmptyState(
+                    Res.drawable.ic_warning, Res.string.baseline_empty_title,
+                    if (onRecord != null) Res.string.baseline_empty_body else Res.string.baseline_empty_body_readonly,
+                    action = onRecord?.let { record -> { OutlinedButton(onClick = record) { Text(stringResource(Res.string.baseline_record)) } } },
+                )
             }
             return@Column
         }

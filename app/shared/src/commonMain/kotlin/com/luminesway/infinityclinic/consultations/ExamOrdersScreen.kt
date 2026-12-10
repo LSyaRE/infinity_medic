@@ -23,6 +23,7 @@ import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DialogError
 import com.luminesway.infinityclinic.ui.DiscardDialog
 import com.luminesway.infinityclinic.ui.EmptyState
+import com.luminesway.infinityclinic.ui.RetryEmptyState
 import com.luminesway.infinityclinic.ui.LabeledValue
 import com.luminesway.infinityclinic.ui.LoadingButton
 import com.luminesway.infinityclinic.ui.MenuAction
@@ -186,14 +187,12 @@ fun ExamOrdersScreen(
         Spacer(Modifier.height(16.dp))
         val list = orders
         when {
-            failed -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(Res.drawable.ic_cloud_off, Res.string.exam_error_title, Res.string.consultations_error_body)
-                Spacer(Modifier.height(20.dp))
-                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+            failed -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                RetryEmptyState(Res.string.exam_error_title, Res.string.consultations_error_body, onRetry = { reload++ })
             }
             list == null -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             list.none { it.status == ExamOrderStatus.SOLICITADA } -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                EmptyState(Res.drawable.ic_science, Res.string.exam_empty_title, Res.string.exam_empty_body)
+                EmptyState(Res.drawable.ic_science, Res.string.exam_empty_title, if (canOrder) Res.string.exam_empty_body else Res.string.exam_empty_body_readonly)
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val byGroup = list.filter { it.status == ExamOrderStatus.SOLICITADA }.sortedByDescending { it.createdAt }.groupBy { it.group }

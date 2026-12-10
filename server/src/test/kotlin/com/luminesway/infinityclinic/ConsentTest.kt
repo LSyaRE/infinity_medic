@@ -151,14 +151,14 @@ class ConsentTest {
         val db = testDatabase()
         application { module(db) }
         val doc = signUp("doc@clinica.com")
-        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
         doc.post("/clinics/${clinic.id}/patients") {
             contentType(ContentType.Application.Json)
             setBody(
                 PatientSummary(
                     firstSurname = "Torres", firstName = "Leo", document = "1700000002", birthDate = LocalDate(2020, 1, 1), sex = Sex.MALE,
                     representativeName = "Luis Torres", representativeDocument = "AB123456", representativeRelation = "Padre", representativePhone = "0991234567",
-                    representativeDocumentType = com.luminesway.infinityclinic.patients.DocumentType.PASAPORTE, // F3, R-02
+                    representativeDocumentType = com.luminesway.infinityclinic.patients.DocumentType.PASAPORTE, branchId = clinic.branches.single().id, // F3, R-02
                 ),
             )
         }
@@ -188,10 +188,10 @@ class ConsentTest {
     fun aCatastrophicPatientsFormShowsTheDocumentNotTheName() = testApplication {
         application { module(testDatabase()) }
         val doc = signUp("doc@clinica.com")
-        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte")) }.body<Clinic>()
+        val clinic = doc.post("/clinics") { contentType(ContentType.Application.Json); setBody(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))) }.body<Clinic>()
         doc.post("/clinics/${clinic.id}/patients") {
             contentType(ContentType.Application.Json)
-            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, catastrophic = true))
+            setBody(PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, catastrophic = true, branchId = clinic.branches.single().id))
         }
         val patientUrl = "/clinics/${clinic.id}/patients/1700000001"
         val consultation = doc.post("$patientUrl/consultations") { contentType(ContentType.Application.Json); setBody(Consultation(reason = "Dolor")) }.body<Consultation>()

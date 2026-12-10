@@ -67,6 +67,10 @@ class AppSettings(private val store: SettingsStore) {
     fun branchFor(clinicId: Long): Long? = store.get("$BRANCH$clinicId")?.toLongOrNull()
     fun updateBranch(clinicId: Long, branchId: Long?) = store.set("$BRANCH$clinicId", branchId?.toString())
 
+    /** O3: whether «Primeros pasos» was hidden for clinic [clinicId] on this device. */
+    fun firstStepsHidden(clinicId: Long): Boolean = store.get("$FIRST_STEPS_HIDDEN$clinicId") == "true"
+    fun hideFirstSteps(clinicId: Long) = store.set("$FIRST_STEPS_HIDDEN$clinicId", "true")
+
     companion object {
         val LANGUAGES = listOf("es", "en")
         private const val LANGUAGE = "language"
@@ -75,6 +79,7 @@ class AppSettings(private val store: SettingsStore) {
         private const val CUSTOM_DARK = "customDark"
         private const val SERVER_URL = "serverUrl"
         private const val BRANCH = "branch."
+        private const val FIRST_STEPS_HIDDEN = "firstStepsHidden."
     }
 }
 

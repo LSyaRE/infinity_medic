@@ -12,6 +12,7 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.patients.PatientSummary
 import com.luminesway.infinityclinic.resources.*
 import com.luminesway.infinityclinic.ui.EmptyState
+import com.luminesway.infinityclinic.ui.RetryEmptyState
 import com.luminesway.infinityclinic.ui.SectionHeader
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -63,10 +64,7 @@ fun PatientAppointments(
         SectionHeader(stringResource(Res.string.option_appointments_title), onBack)
         val list = appointments
         when {
-            failed -> {
-                EmptyState(Res.drawable.ic_cloud_off, Res.string.agenda_error_title, Res.string.agenda_error_body)
-                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
-            }
+            failed -> RetryEmptyState(Res.string.agenda_error_title, Res.string.agenda_error_body, onRetry = { reload++ })
             list == null -> CircularProgressIndicator()
             list.isEmpty() -> EmptyState(Res.drawable.ic_event, Res.string.patient_appointments_empty_title, Res.string.patient_appointments_empty_body)
             else -> {

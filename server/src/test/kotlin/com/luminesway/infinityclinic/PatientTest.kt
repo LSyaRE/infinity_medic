@@ -6,6 +6,7 @@ import com.luminesway.infinityclinic.auth.AuthResponse
 import com.luminesway.infinityclinic.auth.Credentials
 import com.luminesway.infinityclinic.clinics.Branch
 import com.luminesway.infinityclinic.clinics.Clinic
+import com.luminesway.infinityclinic.clinics.ClinicService
 import com.luminesway.infinityclinic.clinics.Member
 import com.luminesway.infinityclinic.clinics.Role
 import com.luminesway.infinityclinic.clinics.StaffType
@@ -76,7 +77,8 @@ class PatientTest {
         val db = testDatabase()
         application { module(db) }
         val doc = signUp("doc@clinica.com")
-        val norte = doc.newClinic(Clinic(name = "Norte")).body<Clinic>()
+        val norte = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
+        val ana = ana.copy(branchId = norte.branches.single().id)
         doc.newPatient(norte.id, ana)
         val path = "/clinics/${norte.id}/patients/1700000001"
 
@@ -114,8 +116,8 @@ class PatientTest {
         val db = testDatabase()
         application { module(db) }
         val doc = signUp("doc@clinica.com")
-        val norte = doc.newClinic(Clinic(name = "Norte")).body<Clinic>()
-        val none = ana.copy(allergies = null, noKnownAllergies = true)
+        val norte = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
+        val none = ana.copy(allergies = null, noKnownAllergies = true, branchId = norte.branches.single().id)
         assertEquals(HttpStatusCode.Created, doc.newPatient(norte.id, none).status)
         assertTrue(doc.patients(norte.id, full = true).body<List<PatientSummary>>().single().noKnownAllergies)
         assertFalse(doc.patients(norte.id).body<List<PatientSummary>>().single().noKnownAllergies) // the list has no clinical data
@@ -132,11 +134,12 @@ class PatientTest {
         val db = testDatabase()
         application { module(db) }
         val doc = signUp("doc@clinica.com")
-        val norte = doc.newClinic(Clinic(name = "Norte")).body<Clinic>()
+        val norte = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
         val minor = PatientSummary(
             firstSurname = "Torres", firstName = "Luis", document = "1710034065", birthDate = LocalDate(2020, 1, 1), sex = Sex.MALE,
             documentType = DocumentType.CEDULA, representativeName = "Rosa Torres", representativeRelation = "Madre",
             representativePhone = "0991234567", representativeDocumentType = DocumentType.PASAPORTE, representativeDocument = "AB123456",
+            branchId = norte.branches.single().id,
         )
         assertEquals(HttpStatusCode.Created, doc.newPatient(norte.id, minor).status)
         assertEquals(HttpStatusCode.BadRequest, doc.newPatient(norte.id, minor.copy(document = "1700000001", representativeDocumentType = null)).status)
@@ -152,9 +155,9 @@ class PatientTest {
         val db = testDatabase()
         application { module(db) }
         val doc = signUp("doc@clinica.com")
-        val norte = doc.newClinic(Clinic(name = "Norte", sharePatients = true)).body<Clinic>()
+        val norte = doc.newClinic(Clinic(name = "Norte", sharePatients = true, branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
         val sur = doc.newClinic(Clinic(name = "Sur", sharePatients = true, branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
-        assertEquals(HttpStatusCode.Created, doc.newPatient(norte.id, ana).status)
+        assertEquals(HttpStatusCode.Created, doc.newPatient(norte.id, ana.copy(branchId = norte.branches.single().id)).status)
         assertEquals(1, doc.patients(sur.id).body<List<PatientSummary>>().size) // shared
 
         assertEquals(HttpStatusCode.NotFound, signUp("otro@clinica.com").send(HttpMethod.Delete, "/clinics/${norte.id}").status)
@@ -181,8 +184,8 @@ class PatientTest {
         val keep = signUp("otro@clinica.com")
         val norte = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
         doc.newPatient(norte.id, ana.copy(branchId = norte.branches.single().id))
-        doc.send(HttpMethod.Delete, "/clinics/${doc.newClinic(Clinic(name = "Vieja")).body<Clinic>().id}") // deleted ones are kept too
-        val other = keep.newClinic(Clinic(name = "Ajena")).body<Clinic>()
+        doc.send(HttpMethod.Delete, "/clinics/${doc.newClinic(Clinic(name = "Vieja", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>().id}") // deleted ones are kept too
+        val other = keep.newClinic(Clinic(name = "Ajena", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
 
         suspend fun close(password: String) = doc.send(HttpMethod.Post, "/auth/delete-account", PasswordConfirmation(password)).status
         assertEquals(HttpStatusCode.Forbidden, close("equivocada")) // wrong password: nothing changes, still signed in
@@ -221,7 +224,7 @@ class PatientTest {
         val db = testDatabase()
         application { module(db) }
         val doc = signUp("doc@clinica.com")
-        val norte = doc.newClinic(Clinic(name = "Norte")).body<Clinic>()
+        val norte = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
         doc.send(HttpMethod.Post, "/auth/delete-account", PasswordConfirmation("secreto123"))
 
         suspend fun login() = doc.client.post("/auth/login") {
@@ -447,7 +450,7 @@ class PatientTest {
         application { module(db) }
         val admin = signUp("admin@clinica.com")
         val norte = admin.newClinic(Clinic(name = "Norte", sharePatients = true, branches = listOf(Branch(name = "Centro", address = "Av. 1")))).body<Clinic>()
-        val sur = admin.newClinic(Clinic(name = "Sur", sharePatients = true)).body<Clinic>()
+        val sur = admin.newClinic(Clinic(name = "Sur", sharePatients = true, branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
         val centro = norte.branches.single()
         val stored = admin.newPatient(norte.id, ana.copy(branchId = centro.id)).body<PatientSummary>()
         assertEquals(norte.id, stored.clinicId)
@@ -484,11 +487,11 @@ class PatientTest {
         val doc = signUp("doc@clinica.com")
         assertEquals(emptyList(), doc.clinics()) // a new account has none: the app asks to create one
 
-        assertEquals(HttpStatusCode.BadRequest, doc.newClinic(Clinic(name = "  ")).status)
-        val badLogo = doc.newClinic(Clinic(name = "Sur", logo = Base64.encode("<svg/>".encodeToByteArray())))
+        assertEquals(HttpStatusCode.BadRequest, doc.newClinic(Clinic(name = "  ", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).status)
+        val badLogo = doc.newClinic(Clinic(name = "Sur", logo = Base64.encode("<svg/>".encodeToByteArray()), branches = listOf(Branch(name = "Matriz", address = "Av. 1"))))
         assertEquals(listOf("LOGO_NOT_IMAGE"), badLogo.body<List<String>>())
 
-        val created = doc.newClinic(Clinic(name = "  Clínica   Norte ", logo = tinyPng))
+        val created = doc.newClinic(Clinic(name = "  Clínica   Norte ", logo = tinyPng, branches = listOf(Branch(name = "Matriz", address = "Av. 1"))))
         assertEquals(HttpStatusCode.Created, created.status)
         val norte = created.body<Clinic>()
         assertEquals("Clínica Norte", norte.name)
@@ -513,21 +516,22 @@ class PatientTest {
     fun patientsAreValidatedAndStayInTheirClinicUnlessBothShare() = testApplication {
         application { module(testDatabase()) }
         val doc = signUp("doc@clinica.com")
-        val norte = doc.newClinic(Clinic(name = "Norte")).body<Clinic>()
-        val sur = doc.newClinic(Clinic(name = "Sur")).body<Clinic>()
+        val norte = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
+        val sur = doc.newClinic(Clinic(name = "Sur", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
 
-        val created = doc.newPatient(norte.id, ana)
+        val atNorte = ana.copy(branchId = norte.branches.single().id)
+        val created = doc.newPatient(norte.id, atNorte)
         assertEquals(HttpStatusCode.Created, created.status)
         val stored = created.body<PatientSummary>()
         assertEquals("Torres Ana", stored.fullName) // cleaned by the server
         assertNull(stored.phone) // blank becomes null
 
-        assertEquals(HttpStatusCode.Conflict, doc.newPatient(norte.id, ana).status)
-        assertEquals(HttpStatusCode.Created, doc.newPatient(sur.id, ana).status) // same document, other clinic
-        val invalid = doc.newPatient(norte.id, ana.copy(document = "2", sex = null, bloodType = "Z+"))
+        assertEquals(HttpStatusCode.Conflict, doc.newPatient(norte.id, atNorte).status)
+        assertEquals(HttpStatusCode.Created, doc.newPatient(sur.id, ana.copy(branchId = sur.branches.single().id)).status) // same document, other clinic
+        val invalid = doc.newPatient(norte.id, atNorte.copy(document = "2", sex = null, bloodType = "Z+"))
         assertEquals(setOf("SEX_REQUIRED", "BLOOD_TYPE_INVALID"), invalid.body<List<String>>().toSet())
 
-        doc.newPatient(norte.id, ana.copy(firstSurname = "Paz", firstName = "Luis", document = "1700000002"))
+        doc.newPatient(norte.id, atNorte.copy(firstSurname = "Paz", firstName = "Luis", document = "1700000002"))
         suspend fun documents(clinic: Long) = doc.patients(clinic).body<List<PatientSummary>>().map { it.document }
         assertEquals(listOf("1700000002", "1700000001"), documents(norte.id)) // newest first
         assertEquals(listOf("1700000001"), documents(sur.id))
@@ -546,31 +550,32 @@ class PatientTest {
     fun theDocumentIsOneRecordNumberAcrossSharingClinicsAndACedulaIsChecked() = testApplication {
         application { module(testDatabase()) }
         val doc = signUp("doc@clinica.com")
-        val norte = doc.newClinic(Clinic(name = "Norte", sharePatients = true)).body<Clinic>()
-        val sur = doc.newClinic(Clinic(name = "Sur", sharePatients = true)).body<Clinic>()
-        val valle = doc.newClinic(Clinic(name = "Valle")).body<Clinic>()
+        val norte = doc.newClinic(Clinic(name = "Norte", sharePatients = true, branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
+        val sur = doc.newClinic(Clinic(name = "Sur", sharePatients = true, branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
+        val valle = doc.newClinic(Clinic(name = "Valle", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
         val cedula = ana.copy(documentType = DocumentType.CEDULA)
+        fun Clinic.branch() = branches.single().id
 
         // R-02: a cédula must pass its check digit; a passport has none.
-        val bad = doc.newPatient(norte.id, cedula.copy(document = "1700000002"))
+        val bad = doc.newPatient(norte.id, cedula.copy(document = "1700000002", branchId = norte.branch()))
         assertEquals(listOf("DOCUMENT_INVALID"), bad.body<List<String>>())
-        val passport = doc.newPatient(norte.id, ana.copy(document = "AB123", documentType = DocumentType.PASAPORTE))
+        val passport = doc.newPatient(norte.id, ana.copy(document = "AB123", documentType = DocumentType.PASAPORTE, branchId = norte.branch()))
         assertEquals(DocumentType.PASAPORTE, passport.body<PatientSummary>().documentType)
 
         // R-03: the same document can't be registered again in a clinic that shares with Norte, only in one that doesn't.
-        assertEquals(DocumentType.CEDULA, doc.newPatient(norte.id, cedula).body<PatientSummary>().documentType)
-        val again = doc.newPatient(sur.id, cedula)
+        assertEquals(DocumentType.CEDULA, doc.newPatient(norte.id, cedula.copy(branchId = norte.branch())).body<PatientSummary>().documentType)
+        val again = doc.newPatient(sur.id, cedula.copy(branchId = sur.branch()))
         assertEquals(HttpStatusCode.Conflict, again.status)
         assertEquals(listOf("DOCUMENT_TAKEN"), again.body<List<String>>())
-        assertEquals(HttpStatusCode.Created, doc.newPatient(valle.id, cedula).status)
+        assertEquals(HttpStatusCode.Created, doc.newPatient(valle.id, cedula.copy(branchId = valle.branch())).status)
     }
 
     @Test
     fun aMinorIsRegisteredOnlyWithALegalRepresentative() = testApplication {
         application { module(testDatabase()) }
         val doc = signUp("doc@clinica.com")
-        val norte = doc.newClinic(Clinic(name = "Norte")).body<Clinic>()
-        val minor = ana.copy(birthDate = today().minus(10, DateTimeUnit.YEAR))
+        val norte = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
+        val minor = ana.copy(birthDate = today().minus(10, DateTimeUnit.YEAR), branchId = norte.branches.single().id)
 
         // R-06: a minor without representative is rejected; with one, it is stored and sent back.
         val bad = doc.newPatient(norte.id, minor)
@@ -589,7 +594,7 @@ class PatientTest {
         // C24: an update can't take the representative away, nor make an adult incapable without one.
         val path = "/clinics/${norte.id}/patients/${stored.document}"
         assertEquals(listOf("REPRESENTATIVE_REQUIRED"), doc.send(HttpMethod.Put, path, stored.copy(representativePhone = null)).body<List<String>>())
-        val adult = doc.newPatient(norte.id, ana.copy(document = "1700000002")).body<PatientSummary>()
+        val adult = doc.newPatient(norte.id, ana.copy(document = "1700000002", branchId = norte.branches.single().id)).body<PatientSummary>()
         val incapable = doc.send(HttpMethod.Put, "/clinics/${norte.id}/patients/${adult.document}", adult.copy(legallyIncapable = true))
         assertEquals(HttpStatusCode.BadRequest, incapable.status)
 
@@ -606,7 +611,8 @@ class PatientTest {
 
     @Test
     fun branchesShareTheClinicsPatientsAndEachPatientRecordsItsBranch() = testApplication {
-        application { module(testDatabase()) }
+        val db = testDatabase()
+        application { module(db) }
         val doc = signUp("doc@clinica.com")
         // Branches can come with the new clinic...
         val dup = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Centro", address = "A"), Branch(name = " centro ", address = "B"))))
@@ -614,11 +620,11 @@ class PatientTest {
         val norte = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "  Centro ", address = "Av. 6 de Diciembre"), Branch(name = "Valle", address = "Av. Ilaló", city = "Quito")))).body<Clinic>()
         assertEquals(listOf("Centro", "Valle"), norte.branches.map { it.name })
         assertEquals("Quito", norte.branches[1].city)
-        val contact = doc.newClinic(Clinic(name = "Sur", taxId = " 1790012345001 ", phone = "02 222 3333", email = "sur@clinica.com")).body<Clinic>()
+        val contact = doc.newClinic(Clinic(name = "Sur", taxId = " 1790012345001 ", phone = "02 222 3333", email = "sur@clinica.com", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
         assertEquals(contact, doc.clinics().single { it.id == contact.id })
         assertEquals("1790012345001", contact.taxId)
         assertEquals(listOf("BRANCH_ADDRESS_REQUIRED"), doc.newClinic(Clinic(name = "X", branches = listOf(Branch(name = "Y")))).body<List<String>>())
-        doc.newClinic(Clinic(name = "X", taxId = "179001234500")).let { // a RUC is 13 digits
+        doc.newClinic(Clinic(name = "X", taxId = "179001234500", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).let { // a RUC is 13 digits
             assertEquals(HttpStatusCode.BadRequest, it.status)
             assertEquals(listOf("TAX_ID_INVALID"), it.body<List<String>>())
         }
@@ -646,8 +652,8 @@ class PatientTest {
         val list = doc.patients(norte.id).body<List<PatientSummary>>()
         assertEquals(listOf("Centro", "Valle"), list.map { it.branchName })
 
-        // A clinic without branches ignores a branch id: there is nothing to record.
-        val sur = contact
+        // A clinic without branches (stored before every clinic needed one) ignores a branch id: there is nothing to record.
+        val sur = (ClinicService(db).create("doc@clinica.com", Clinic(name = "Vieja")) as ClinicService.Created.New).clinic
         assertNull(doc.newPatient(sur.id, ana.copy(branchId = valle.id)).body<PatientSummary>().branchId)
     }
 
@@ -658,8 +664,9 @@ class PatientTest {
         testApplication {
             application { module(db) }
             val doc = signUp("doc@clinica.com")
-            clinicId = doc.newClinic(Clinic(name = "Norte")).body<Clinic>().id
-            doc.newPatient(clinicId, ana)
+            val norte = doc.newClinic(Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).body<Clinic>()
+            clinicId = norte.id
+            doc.newPatient(clinicId, ana.copy(branchId = norte.branches.single().id))
         }
         testApplication {
             application { module(db) }
