@@ -1020,7 +1020,7 @@ internal sealed interface DeskShortcut {
     data class GoTo(val index: Int) : DeskShortcut
 }
 
-/** The digit keys 1–9, for clinics (all nine) and destinations (the first six). */
+/** The digit keys 1–9, for clinics (all nine) and destinations (the first seven). */
 private val DigitKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
@@ -1061,7 +1061,7 @@ internal fun deskShortcut(
         command && key == Key.K -> DeskShortcut.Search
         app && key == Key.N -> if (shift) DeskShortcut.PageAction else DeskShortcut.NewPatient
         app && digit >= 0 -> DeskShortcut.SwitchClinic(digit)
-        !web && alt && digit in 0..5 && !(childFocused && altTypes) -> DeskShortcut.GoTo(digit)
+        !web && alt && digit in 0..6 && !(childFocused && altTypes) -> DeskShortcut.GoTo(digit)
         command || alt || childFocused -> null
         char == '?'.code -> DeskShortcut.Shortcuts
         char == '/'.code -> DeskShortcut.Search

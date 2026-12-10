@@ -41,7 +41,8 @@ class HardenLogicTest {
         assertEquals(DeskShortcut.NewPatient, deskShortcut(Key.N, 'n'.code, command = true, childFocused = true))
         assertEquals(DeskShortcut.SwitchClinic(1), deskShortcut(Key.Two, '2'.code, command = true, childFocused = false))
         assertEquals(DeskShortcut.GoTo(2), deskShortcut(Key.Three, '3'.code, command = false, childFocused = false, alt = true))
-        assertNull(deskShortcut(Key.Seven, '7'.code, command = false, childFocused = false, alt = true)) // six destinations
+        assertEquals(DeskShortcut.GoTo(6), deskShortcut(Key.Seven, '7'.code, command = false, childFocused = false, alt = true)) // seven destinations
+        assertNull(deskShortcut(Key.Eight, '8'.code, command = false, childFocused = false, alt = true))
         // Printable keys in a field are still typed: «n», «2», and ⌥2 on Apple keyboards («™»).
         assertNull(deskShortcut(Key.N, 'n'.code, command = false, childFocused = true))
         assertNull(deskShortcut(Key.Two, '2'.code, command = false, childFocused = true))
