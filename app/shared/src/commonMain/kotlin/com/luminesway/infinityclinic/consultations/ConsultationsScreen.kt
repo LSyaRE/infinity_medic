@@ -712,6 +712,7 @@ internal fun Field(
     error: StringResource? = null,
     multiline: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
+    modifier: Modifier = Modifier,
 ) {
     OutlinedTextField(
         value = value,
@@ -722,6 +723,6 @@ internal fun Field(
         isError = error != null,
         supportingText = error?.let { { Text(stringResource(it)) } },
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(bottom = 8.dp),
     )
 }

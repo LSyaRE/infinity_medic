@@ -376,6 +376,7 @@ Every text goes through `stringResource` in both languages; the same action keep
   `MfaCodeField` (second-factor code: number keyboard and sent on the sixth digit, or any keyboard when recovery codes are accepted; sign-in, enrolling, sync),
   `OverflowMenu` (⋮ with a row's secondary and destructive actions; draws nothing without actions; a divider between
   `MenuAction.group`s, e.g. the patient's: documents · data · destructive, D4),
+  `SuggestionList` (`ui/SuggestionList.kt`: the clickable matches under a search field, or one «no results» line; nothing for a blank query; diagnosis picker, the prescription's «Genérico» field),
   `WindowSize` (`ui/WindowSize.kt`: the Compact/Medium/Expanded/Large window classes the shell lays out by),
   `SystemBackHandler` (`ui/SystemBack.kt`: answers Android/iOS back while enabled; off on desktop and web),
   `WithTooltip` / `KeyHint` / `ShortcutsDialog` / `onSubmitShortcut` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard; Ctrl/⌘+Enter on a form dialog),

@@ -1,9 +1,7 @@
 package com.luminesway.infinityclinic.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -54,29 +52,14 @@ fun DiagnosisPicker(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (query.isNotBlank() && matches.isEmpty()) {
+        SuggestionList(matches, query, stringResource(Res.string.diagnosis_no_results, query.trim()), onSelect) { diagnosis ->
             Text(
-                stringResource(Res.string.diagnosis_no_results, query.trim()),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                diagnosis.code,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.primary,
+                modifier = Modifier.width(56.dp),
             )
-        }
-        matches.forEach { diagnosis ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickableRow(onClick = { onSelect(diagnosis) })
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                Text(
-                    diagnosis.code,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.primary,
-                    modifier = Modifier.width(56.dp),
-                )
-                Text(diagnosis.title, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
-            }
+            Text(diagnosis.title, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
         }
     }
 }

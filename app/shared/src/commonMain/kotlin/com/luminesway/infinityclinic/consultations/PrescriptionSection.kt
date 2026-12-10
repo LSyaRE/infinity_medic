@@ -7,6 +7,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
@@ -28,6 +31,10 @@ import com.luminesway.infinityclinic.ui.OverflowMenu
 import com.luminesway.infinityclinic.ui.ReviewStep
 import com.luminesway.infinityclinic.ui.StepDialog
 import com.luminesway.infinityclinic.ui.StepFlow
+import com.luminesway.infinityclinic.ui.SuggestionList
+import com.luminesway.infinityclinic.medications.Medication
+import com.luminesway.infinityclinic.medications.MedicationApi
+import com.luminesway.infinityclinic.medications.matches
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
@@ -83,6 +90,12 @@ internal fun PrescriptionSection(
     var saveError by remember { mutableStateOf<String?>(null) }
     // H16: a new prescription keeps a local draft per consultation; a reissue doesn't.
     val newDraftKey = draftKey("prescription", myEmail, clinicId, document, currentId)
+    // The clinic's catalog, loaded once when a form opens; offline or without access the field stays free text.
+    var catalog by remember { mutableStateOf<List<Medication>>(emptyList()) }
+    val formOpen = draft != null
+    LaunchedEffect(formOpen, clinicId) {
+        if (formOpen) (MedicationApi().list(token, clinicId) as? ApiResult.Ok)?.let { catalog = it.value }
+    }
     val shown = prescriptions.filter { it.status == PrescriptionStatus.EMITIDA && it.consultationId in consultationIds }
     LaunchedEffect(newRequests) { if (newRequests > 0 && canPrescribe && canIssue) draft = PrescriptionDraft(currentId) }
 
@@ -135,7 +148,7 @@ internal fun PrescriptionSection(
 
     draft?.let { initial ->
         PrescriptionDialog(
-            initial, documentType, hasDiagnosis, allergies, noKnownAllergies, saving, saveError,
+            initial, documentType, hasDiagnosis, allergies, noKnownAllergies, saving, saveError, catalog,
             draftKey = newDraftKey.takeIf { initial.replaces == null },
             onDismiss = { draft = null; saveError = null }, onSave = { send(it, Res.string.prescription_issued) },
         )
@@ -193,6 +206,19 @@ internal data class ItemDraft(
     val route: String = "", val quantity: String = "", val dose: String = "", val frequency: String = "", val days: String = "",
     val amount: String = "", val antimicrobial: Boolean = false,
 )
+
+/**
+ * Fills the item with the catalog entry [m]. R-43/R-12: the prescription keeps its own copy, so later edits to the
+ * entry change nothing here. R-65: dose, frequency, days and amount are the patient's and stay as typed.
+ */
+internal fun ItemDraft.withMedication(m: Medication) = copy(
+    generic = m.genericName, brand = m.brandName.orEmpty(), concentration = m.concentration, form = m.form,
+    route = m.route, quantity = m.unit, antimicrobial = m.antimicrobial,
+)
+
+/** Up to [max] catalog entries matching [query] (none for a blank one), for the «Genérico» field's list. */
+internal fun medicationSuggestions(catalog: List<Medication>, query: String, max: Int = 8): List<Medication> =
+    if (query.isBlank()) emptyList() else catalog.filter { it.matches(query) }.take(max)
 
 /**
  * A new prescription, or the reissue of [replaces] in consultation [consultationId]. [warningSigns] and
@@ -270,6 +296,7 @@ private fun PrescriptionDialog(
     noKnownAllergies: Boolean,
     saving: Boolean,
     error: String?,
+    catalog: List<Medication>,
     draftKey: String?,
     onDismiss: () -> Unit,
     onSave: (Prescription) -> Unit,
@@ -340,7 +367,7 @@ private fun PrescriptionDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
                         d.items.forEachIndexed { index, item ->
                             ItemBlock(
-                                index, item, wide, removable = d.items.size > 1,
+                                index, item, wide, catalog, removable = d.items.size > 1,
                                 amountInvalid = showItemErrors && item.amount.trim().toIntOrNull() !in 1..999,
                                 onChange = { setItem(index, it) },
                                 onRemove = { d = d.copy(items = d.items.filterIndexed { i, _ -> i != index }) },
@@ -405,6 +432,7 @@ private fun ItemBlock(
     index: Int,
     item: ItemDraft,
     wide: Boolean,
+    catalog: List<Medication>,
     removable: Boolean,
     amountInvalid: Boolean,
     onChange: (ItemDraft) -> Unit,
@@ -431,7 +459,27 @@ private fun ItemBlock(
                 }
             }
             Column(Modifier.padding(end = 8.dp)) {
-                Field(item.generic, { onChange(item.copy(generic = it)) }, Res.string.prescription_generic)
+                // LOS art. 7 g: the generic name leads, and the catalog is searched by it (or the brand).
+                val doseFocus = remember { FocusRequester() }
+                var focused by remember { mutableStateOf(false) }
+                var picked by remember { mutableStateOf<String?>(null) }
+                val matches = medicationSuggestions(catalog, item.generic)
+                // hasFocus on the wrapper: pressing a suggestion moves focus to it, and the list must stay.
+                Column(Modifier.onFocusChanged { focused = it.hasFocus }) {
+                    Field(item.generic, { onChange(item.copy(generic = it)) }, Res.string.prescription_generic)
+                    if (focused && matches.isNotEmpty() && item.generic != picked) {
+                        SuggestionList(matches, item.generic, "", onSelect = { m ->
+                            picked = m.genericName
+                            onChange(item.withMedication(m))
+                            doseFocus.requestFocus()
+                        }) { m ->
+                            Text(
+                                listOfNotNull(m.genericName, m.brandName?.let { "($it)" }, m.concentration, m.form).joinToString(" "),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
                 Field(item.brand, { onChange(item.copy(brand = it)) }, Res.string.prescription_brand)
                 Fields(
                     { Field(item.concentration, { onChange(item.copy(concentration = it)) }, Res.string.prescription_concentration) },
@@ -439,7 +487,7 @@ private fun ItemBlock(
                 )
                 Field(item.route, { onChange(item.copy(route = it)) }, Res.string.prescription_route)
                 Fields(
-                    { Field(item.dose, { onChange(item.copy(dose = it)) }, Res.string.prescription_dose) },
+                    { Field(item.dose, { onChange(item.copy(dose = it)) }, Res.string.prescription_dose, modifier = Modifier.focusRequester(doseFocus)) },
                     { Field(item.frequency, { onChange(item.copy(frequency = it)) }, Res.string.prescription_frequency) },
                     { Field(item.days, { onChange(item.copy(days = it)) }, Res.string.prescription_days, keyboardType = KeyboardType.Number) },
                 )
