@@ -303,10 +303,12 @@ fun MainScreen(
     }
     // H2: a patient picked in search or just registered opens on their overview, from any destination: pages that
     // can't show a patient (Configuración, Equipo, Clínicas, Mi perfil) hand over to Pacientes.
+    // P1: picking the open patient again (list pane, search) only returns to the overview: the loaded record stays,
+    // never the list row, which lacks the allergies (R-43) and would read «Alergias no registradas».
     fun openPatient(p: PatientSummary) = guarded {
         if (destination !in PatientDestinations) navigate(Destination.PATIENTS)
         clinicDraft = null
-        selectedPatient = p
+        selectedPatient = selectedPatient.reselect(p)
         openSection = null
     }
     // R-22: opening a record goes through the server, which logs the READ. The list row lacks clinical data and a
@@ -563,8 +565,10 @@ fun MainScreen(
             val current = selectedPatient
             if (patientOpen && current != null) {
                 // The band is the patient's title row: «Pacientes ›» replaces the page title.
+                // R-43: the row opened first lacks the allergies, so the strip waits for the record (never a false
+                // «Alergias no registradas»).
                 PatientBand(
-                    current, nameShown = nameShownFor == current.document, showClinical = staff.seesClinical,
+                    current, nameShown = nameShownFor == current.document, showClinical = staff.seesClinical && recordLoaded,
                     onOpenList = { goTo(Destination.PATIENTS) },
                 ) {
                     if (wide) pageAction?.let { PageActionButton(it, Modifier.padding(start = 8.dp)) }
@@ -696,7 +700,7 @@ fun MainScreen(
                         RetryEmptyState(Res.string.patients_error_title, Res.string.patients_error_body, onRetry = { reload++ })
                     }
                     else -> PatientsTable(
-                        patients, onPatientClick = { selectedPatient = it },
+                        patients, onPatientClick = ::openPatient,
                         canDelete = { it.clinicId == clinic.id }, onDelete = { patientToDelete = it },
                         pagination = patientsPage,
                     )
@@ -731,6 +735,8 @@ fun MainScreen(
                 )
             } else if (section == PatientSection.PERSONAL) {
                 PatientPersonalScreen(patient, nameShown = nameShownFor == patient.document, onBack = { openSection = null })
+            } else if (section == PatientSection.ALLERGIES && !recordLoaded) {
+                CenteredState { CircularProgressIndicator() } // R-43: the row has no allergies to show yet
             } else if (section == PatientSection.ALLERGIES) {
                 PatientBaselineScreen(
                     patient, onBack = { openSection = null }, onShowHistory = { showVersions(patient) },
@@ -805,7 +811,7 @@ fun MainScreen(
                 Spacer(Modifier.height(if (wide) 40.dp else 24.dp))
                 // A3: from Large, an open patient in Pacientes sits beside the list instead of replacing it.
                 if (listDetail) Row(Modifier.fillMaxSize()) {
-                    PatientsListPane(patientsPage, selectedPatient, onPatientClick = { selectedPatient = it }, Modifier.width(ListPaneWidth))
+                    PatientsListPane(patientsPage, selectedPatient, onPatientClick = ::openPatient, Modifier.width(ListPaneWidth))
                     VerticalDivider(Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     Column(Modifier.weight(1f).fillMaxHeight()) { page() }
                 } else page()
@@ -968,6 +974,13 @@ private val DigitKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, 
  *
  * @param char the key's character ([KeyEvent.utf16CodePoint]), so "?" and "/" follow the keyboard's layout.
  */
+/**
+ * P1: who to show when [picked] is opened while this patient is open. The same record (clinic and document) keeps
+ * what is shown, the loaded record with its allergies (R-43), instead of the list row or search hit, which lack them.
+ */
+internal fun PatientSummary?.reselect(picked: PatientSummary): PatientSummary =
+    if (this != null && clinicId == picked.clinicId && document == picked.document) this else picked
+
 internal fun deskShortcut(
     key: Key,
     char: Int,
@@ -1032,13 +1045,19 @@ private fun SharedTransitionScope.ClinicTopBar(
 ) {
     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         ContentColumn(maxWidth = contentMax) {
-            Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+            BoxWithConstraints {
+            // P5: below 840dp of header the pill keeps only its icon (the word in its tooltip and for screen readers),
+            // so the clinic name isn't the one to give way.
+            val pillWord = wide && maxWidth >= 840.dp
+            // P6: grows with large text instead of clipping it.
+            Row(Modifier.heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The active clinic replaces the product brand: it is where the user works, and the control to change it.
                 // Its own 8dp padding is pulled into the gutter so the logo stays on the content axis.
-                // The name and the search share the row; the name gives way first and never pushes the search out.
+                // The name and the search share the row, the name with the larger share (P5); past it the name gives
+                // way and never pushes the search out.
                 ClinicSwitcher(
                     clinic, clinics, onClinicSelected, onNewClinic, onManageClinics,
-                    Modifier.weight(1f, fill = false).offset(x = (-8).dp),
+                    Modifier.weight(2f, fill = false).offset(x = (-8).dp),
                     branch = branch, branchLabel = branchLabel, onSelectBranch = onBranchSelected,
                     logoMaxWidth = if (wide) 112.dp else 96.dp,
                     compact = !wide,
@@ -1054,9 +1073,10 @@ private fun SharedTransitionScope.ClinicTopBar(
                     SearchIconTrigger(searchOpen, onSearchClick)
                 }
                 // H6: one control for the connection and the sync (outdated app, no server, sync state).
-                SyncStatusPill(wide, onOpenServerSettings)
+                SyncStatusPill(pillWord, onOpenServerSettings)
                 Spacer(Modifier.width(4.dp))
                 AccountAction(profile, clinic.role, onOpenProfile, onShowShortcuts, onLogout)
+            }
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

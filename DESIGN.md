@@ -215,13 +215,14 @@ Per screen: `titleLarge` brand in the top bar → `headlineMedium` page title �
   Medium and up the rail. The header and the page lay out by the width left beside the rail: below 600dp of it, FAB,
   icon-only search, compact clinic switcher. Components that measure their own container keep their own thresholds:
   two-column forms and the patients table at 560dp, `AppointmentRow` in two lines below 600dp, the step dialog's
-  buttons in two rows below 480dp, the patient overview grid at 440/720dp.
+  buttons stacked below 480dp, the patient overview grid at 440/720dp.
 - **Insets (A5):** the shell's content takes `safeDrawing` (system bars, cutouts) and the keyboard (`imePadding`
   past the bottom bar), so the focused field of an inline form (clinic editor, Mi perfil, Configuración) stays above
   the keyboard; `StepDialog` pads for it too where the dialog doesn't resize (iOS). Desktop and web have no insets.
 - **The Fixed Primary Action Rule.** Each screen has **at most one filled button**, its main action, always in the
   same place: **≥600dp** at the end of the page-title row (inside a patient, of the `PatientBand`); **<600dp** an extended FAB in
-  the thumb zone. Same verb for the same action everywhere. Secondary actions are outlined or text buttons;
+  the thumb zone. Every page that can show the FAB ends its scroll with 96dp of room (FAB 56 + margins), so the last
+  row scrolls clear of it. Same verb for the same action everywhere. Secondary actions are outlined or text buttons;
   row-level ones go behind ⋮.
 
 ## Elevation & Depth
@@ -312,7 +313,7 @@ Every text goes through `stringResource` in both languages; the same action keep
 
 ### Connection and sync
 - **One status pill** in the header, left of the avatar (`sync/SyncStatus.kt`, H6), for the connection and the sync:
-  always an icon and a word (below 600dp the icon alone, the word in its tooltip and for screen readers), never color
+  always an icon and a word (below 840dp of header the icon alone, so the clinic name keeps its room; the word in its tooltip and for screen readers), never color
   alone, a 48dp target, announced politely when it changes. Most urgent first: «Actualiza la app» (update icon) and
   «Sin conexión» (cloud-off; «Sin servidor local» with a warning on the desktop) on `errorContainer`; then, on the
   desktop with sync: «Conectar sincronización» (key, `primary`: the sync session lives in memory, so after a restart
@@ -330,7 +331,8 @@ Every text goes through `stringResource` in both languages; the same action keep
 - **Do** keep one filled button per screen, in the fixed place, with the same verb for the same action.
 - **Do** put "Cancelar" left and the main action right in dialogs.
 - **Do** separate destructive actions, color them `error` and confirm them (or offer "Deshacer").
-- **Do** keep touch targets ≥ 48dp and text/UI contrast at WCAG AA (4.5:1 text, 3:1 UI); verify at 200% text.
+- **Do** keep touch targets ≥ 48dp and text/UI contrast at WCAG AA (4.5:1 text, 3:1 UI); verify at 200% text: rows and bars grow with it (`heightIn(min = …)`, never a fixed height around text), nav
+  labels stay on one line with an ellipsis, numbers (documents) never break mid-number.
 - **Do** show a summary and the "no se podrá editar" warning before saving or signing a clinical record (R-12).
 
 ### Don't:
@@ -352,11 +354,11 @@ Every text goes through `stringResource` in both languages; the same action keep
   `DateField` (dd/mm/yyyy typed as digits, slashes added on their own, or picked from the calendar button; only real days in `min`..`max` reach the caller, a wrong one says why in the supporting line; a half-typed day stays as typed, says «Fecha incompleta» once left (or once a save was tried) and reports itself invalid through `onValidityChange`, so the form blocks saving instead of storing the previous day; `required` dates also block when emptied, an emptied optional one comes back on leaving; every date the user enters),
   `SettingRow` (label and one-line hint on the left, its button at the end; label in `error` when destructive),
   `CheckboxRow` (checkbox and its label as one toggle target; every yes/no option of a form),
-  `StepDialog` + `StepFlow` (long form in steps: one height on every step (the window's, up to 720dp) so the buttons never jump, only the fields scroll; a stepper of numbered circles joined by short lines that always fits (six in 320dp; current filled primary, ✓ / ⚠ in the error color once left; 48dp targets with «Paso n: título, estado» and a tooltip) that jumps to any step before the first invalid one, "Paso n de m · …" and hint («Opcional · …» on optional steps); Cancelar left, Volver / Siguiente / save right, in two rows below 480dp; a step's errors show when leaving it; while saving everything but the save spinner is disabled and Esc waits; `error` shows a failed save above the buttons; new patient, consultation, prescription, consent),
+  `StepDialog` + `StepFlow` (long form in steps: one height on every step (the window's, up to 720dp) so the buttons never jump, only the fields scroll; a stepper of numbered circles joined by short lines that always fits (six in 320dp; current filled primary, ✓ / ⚠ in the error color once left; 48dp targets with «Paso n: título, estado» and a tooltip) that jumps to any step before the first invalid one, "Paso n de m · …" and hint («Opcional · …» on optional steps); Cancelar left, Volver / Siguiente / save right; below 480dp stacked: the filled button full width on top, then Cancelar at the start and Volver as a text button at the end; exactly one filled button, the step's way forward (Siguiente / Revisar, the save on the last step); where the height is short for the text size (landscape phone, 200% text) the title, stepper and hint scroll with the fields, the `header` (allergies, R-43) and buttons stay; a hairline marks where fields scroll under the fixed parts; a step's errors show when leaving it; while saving everything but the save spinner is disabled and Esc waits; `error` shows a failed save above the buttons; new patient, consultation, prescription, consent),
   `ReviewStep` (last step before storing a clinical record, R-12: an icon note, one complete string per kind of record (`review_note_*`, or for a correction what happens to the original), that it can't be edited once saved and which verb corrects it, then the non-blank values as `LabeledValue`s; its button names the consequence, the one before it reads «Revisar»),
   `LabeledValue` (muted `labelMedium` label above its `bodyMedium` value; every read-only field, drops out when blank),
   `SectionHeader` (back arrow, `headlineSmall` title named like its overview tile, secondary controls at the end; every screen that replaces the patient overview),
-  `PatientBand` (the open patient's title row: «Pacientes ›» breadcrumb to the list, initials avatar, name in `headlineSmall` (document instead under R-08), "Doc. · edad · sucursal", the page action / ⋮ / ✕ at the end, `AllergyStrip` below for the health chain only; pinned above the overview and every patient section),
+  `PatientBand` (the open patient's title row: «Pacientes ›» breadcrumb to the list, initials avatar, name in `headlineSmall` (document instead under R-08), "Doc. · edad · sucursal", the page action / ⋮ / ✕ at the end, `AllergyStrip` below for the health chain only, drawn only once the record is loaded (the list row has no allergies, so never a false «Alergias no registradas»); picking the open patient again keeps the record and returns to the overview; pinned above the overview and every patient section),
   `AllergyStrip` (three states, never color alone: allergies in `errorContainer` with a warning icon and the word «Alergias:»; «Sin alergias conocidas» on neutral `surfaceContainerHigh` with a check icon, when someone asked (H17: the «Sin alergias conocidas» checkbox of the Salud step, which clears the allergies; typing allergies unchecks it); neither → muted "Alergias no registradas"; band, new-prescription dialog, consultation form, always in sight),
   `MfaCodeField` (second-factor code: number keyboard and sent on the sixth digit, or any keyboard when recovery codes are accepted; sign-in, enrolling, sync),
   `OverflowMenu` (⋮ with a row's secondary and destructive actions; draws nothing without actions; a divider between
@@ -461,8 +463,8 @@ Every text goes through `stringResource` in both languages; the same action keep
   never shows more than ~4 fields at once: 1 Identificación (full name*, ID document*, date of birth* with picker
   and live age, biological sex* as chips), 2 Contacto (phone, email, address), 3 Contacto de emergencia (name,
   relationship, phone), 4 Salud (blood type chips, tap again to clear; allergies, chronic conditions, current
-  medication). Only step 1 is required: "Guardar paciente" is on every step, enabled once step 1 is valid, beside an
-  outlined "Siguiente"; steps 2–4 say «Opcional · …» and are reached with "Siguiente" or the stepper. A step's
+  medication). Only step 1 is required: the filled button is "Siguiente" (on step 4 "Guardar paciente"); once step 1 is valid a
+  text "Guardar paciente" beside it saves early; steps 2–4 say «Opcional · …» and are reached with "Siguiente" or the stepper. A step's
   errors appear when the user tries to leave it, then update live; space for the message is always reserved so fields don't jump.
   Vitals (weight, height, pressure) are not asked here: they belong to each consultation. Clicking outside doesn't close it (no lost typing); Esc
   and "Cancelar" do. On save the patient goes first in the list and their overview opens.

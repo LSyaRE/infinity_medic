@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.clinics.Clinic
@@ -130,8 +131,11 @@ fun BookingDialog(
                         if (p != null) { draft = draft.copy(document = p.document); query = "" }
                         else onAddPatient?.invoke(trimmed) { created -> draft = draft.copy(document = created.document); query = "" }
                     }
+                    // P5: a short one-line label; what to type goes in the placeholder, so the label never wraps and clips.
                     OutlinedTextField(
-                        query, { query = it; highlighted = 0 }, label = { Text(stringResource(Res.string.booking_find_patient)) },
+                        query, { query = it; highlighted = 0 },
+                        label = { Text(stringResource(Res.string.booking_find_patient), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text(stringResource(Res.string.booking_find_patient_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().optionKeys(count, current, onHighlight = { highlighted = it }, onPick = ::pick),
                     )

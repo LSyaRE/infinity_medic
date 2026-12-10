@@ -108,7 +108,7 @@ fun AddPatientOption(
         Text(
             stringResource(Res.string.search_add_named, name),
             style = MaterialTheme.typography.bodyLarge, color = if (on) colors.onSecondaryContainer else colors.onSurface,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), // P5: two lines, so the typed name shows
         )
         trailing()
     }

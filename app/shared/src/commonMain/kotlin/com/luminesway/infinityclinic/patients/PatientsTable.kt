@@ -8,6 +8,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.ui.MenuAction
@@ -26,6 +28,10 @@ import com.luminesway.infinityclinic.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 private val DocumentColumn = 140.dp
+
+/** P6: the document column grows with the text size, so a number never breaks mid-number; header and rows agree. */
+@Composable
+private fun documentColumn() = DocumentColumn * LocalDensity.current.fontScale.coerceAtLeast(1f)
 private val AgeColumn = 64.dp
 private val MenuColumn = 48.dp
 
@@ -63,7 +69,7 @@ fun PatientsTable(
             Column {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     HeaderCell(stringResource(Res.string.table_name), Modifier.weight(1f))
-                    if (wide) HeaderCell(stringResource(Res.string.table_document), Modifier.width(DocumentColumn))
+                    if (wide) HeaderCell(stringResource(Res.string.table_document), Modifier.width(documentColumn()))
                     HeaderCell(stringResource(Res.string.table_age), Modifier.width(AgeColumn), TextAlign.End)
                     Spacer(Modifier.width(MenuColumn))
                 }
@@ -97,7 +103,8 @@ private fun TableRow(patient: PatientSummary, wide: Boolean, onClick: () -> Unit
                 patient.document,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
-                modifier = Modifier.width(DocumentColumn),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(documentColumn()),
             )
         }
         Text(

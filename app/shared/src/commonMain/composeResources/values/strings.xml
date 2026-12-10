@@ -812,7 +812,8 @@
     <string name="booking_reschedule_title">Reprogramar cita</string>
     <string name="booking_patient">Paciente: %1$s</string>
     <string name="booking_change">Cambiar</string>
-    <string name="booking_find_patient">Buscar paciente por nombre o documento</string>
+    <string name="booking_find_patient">Buscar paciente</string>
+    <string name="booking_find_patient_hint">Nombre o documento</string>
     <string name="booking_day">Día</string>
     <string name="booking_no_slots">No hay horarios libres ese día. Prueba otro día.</string>
     <string name="booking_note">Nota para recepción (sin datos clínicos)</string>

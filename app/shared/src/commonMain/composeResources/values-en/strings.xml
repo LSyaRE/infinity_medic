@@ -811,7 +811,8 @@
     <string name="booking_reschedule_title">Reschedule appointment</string>
     <string name="booking_patient">Patient: %1$s</string>
     <string name="booking_change">Change</string>
-    <string name="booking_find_patient">Find patient by name or ID</string>
+    <string name="booking_find_patient">Find patient</string>
+    <string name="booking_find_patient_hint">Name or ID</string>
     <string name="booking_day">Day</string>
     <string name="booking_no_slots">No free slots that day. Try another day.</string>
     <string name="booking_note">Note for reception (no clinical data)</string>

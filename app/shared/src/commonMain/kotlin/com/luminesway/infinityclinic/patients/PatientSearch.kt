@@ -93,10 +93,10 @@ private fun SharedTransitionScope.morph(scope: AnimatedVisibilityScope, shape: a
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SharedTransitionScope.SearchTrigger(open: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    // Fixed-size slot so the header doesn't reflow while the control is away.
-    Box(modifier.height(40.dp)) {
+    // A 40dp slot so the header doesn't reflow while the control is away; P6: taller, not clipped, with large text.
+    Box(modifier.heightIn(min = 40.dp)) {
         AnimatedVisibility(!open, enter = fadeIn(), exit = fadeOut()) {
-            SearchTriggerField(onClick, morph(this, MaterialTheme.shapes.medium).fillMaxSize())
+            SearchTriggerField(onClick, morph(this, MaterialTheme.shapes.medium).fillMaxWidth().heightIn(min = 40.dp))
         }
     }
 }
@@ -239,7 +239,7 @@ private fun PalettePanel(
             .optionKeys(options.size, current, onHighlight = { selected = it }, onPick = { choose(options[it]) }),
     ) {
         Column {
-            Row(Modifier.height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(Res.drawable.ic_search), null, tint = colors.primary)
                 Spacer(Modifier.width(12.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {

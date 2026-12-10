@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -85,12 +86,15 @@ class StepFlow<S>(first: S) {
  * short form is a plain dialog. [flow] holds the current step; [invalid] says which steps have errors right now.
  *
  * The dialog keeps one height on every step (the window's, up to 720dp), so the buttons never jump: only the fields
- * scroll, and the buttons stay at the bottom, in two rows on narrow windows. The circles jump to any step before
+ * scroll, and the buttons stay at the bottom. Where the height is short for the text size (a landscape phone, 200%
+ * text), the title, stepper and step hint scroll with the fields too, so the fields stay reachable; [header] and the
+ * buttons stay put. Below 480dp of width the buttons stack: the filled one full width on top, then Cancelar at the
+ * start and Volver (and the early save) as text buttons at the end. The circles jump to any step before
  * the first invalid one (a correction, valid from the start, can go anywhere). Volver is hidden on the first step; on the
  * last one Siguiente becomes a [LoadingButton] with [saveLabel], which saves only when every step is valid and
  * otherwise opens the first one with errors. With [review] the last step is a [ReviewStep] and the button before it
- * reads «Revisar». A click outside doesn't close it, so typed data isn't lost; Esc and Cancelar call [onCancel].
- * Ctrl/⌘+Enter presses the filled button (the save one when shown and enabled, else Siguiente / Revisar).
+ * reads «Revisar». There is exactly one filled button, the step's way forward. A click outside doesn't close it, so
+ * typed data isn't lost; Esc and Cancelar call [onCancel]. Ctrl/⌘+Enter presses the filled button.
  * While [saving], every other button and the stepper are disabled and Esc does nothing, so the form can't change or
  * close under a save in flight. A failed save shows as [error] (a [DialogError]) right above the buttons.
  *
@@ -101,8 +105,8 @@ class StepFlow<S>(first: S) {
  *   ([DiscardDialog]).
  * @param onSave runs when the save button is pressed and no step is [invalid].
  * @param error why the last save failed (`save_failed_offline`, `save_rejected` or a specific refusal); null for none.
- * @param saveFromFirstStep the save button shows on every step, enabled once the first step is valid; the other
- *   steps are optional (new patient).
+ * @param saveFromFirstStep before the last step, a text save button shows beside Siguiente once the first step is
+ *   valid; the other steps are optional (new patient).
  * @param header what must stay in sight on every step, above the fields and outside their scroll (the patient's
  *   allergies); empty by default.
  * @param content the current step's fields, stacked in a scrolling column.
@@ -129,13 +133,11 @@ fun <S : DialogStep> StepDialog(
     val isLast = index == steps.lastIndex
     val reachable = flow.reachable(steps, invalid)
     val save = { if (flow.finish(steps, invalid)) onSave() }
-    val showSave = isLast || saveFromFirstStep
-    val saveEnabled = isLast || steps.first() !in invalid
-    // A7: Ctrl/⌘+Enter presses the filled button: the save one when it shows, else Siguiente / Revisar.
+    // P3: the early save is a secondary button, shown only once it can save.
+    val earlySave = saveFromFirstStep && !isLast && steps.first() !in invalid
+    // A7: Ctrl/⌘+Enter presses the filled button: Siguiente / Revisar, or the save on the last step.
     val primary = {
-        if (!saving) {
-            if (showSave) { if (saveEnabled) save() } else flow.next(steps, invalid)
-        }
+        if (!saving) { if (isLast) save() else flow.next(steps, invalid) }
     }
     Dialog(
         onDismissRequest = { if (!saving) onCancel() },
@@ -147,22 +149,34 @@ fun <S : DialogStep> StepDialog(
             // A5: above the keyboard where the dialog doesn't resize for it (iOS), so the focused field scrolls into view.
             modifier = modifier.onSubmitShortcut(primary).imePadding().padding(16.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 720.dp).fillMaxHeight(),
         ) {
-            // Only the fields scroll: the title, the steps, [header] and the buttons stay in sight.
-            Column(Modifier.padding(24.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.height(12.dp))
-                Stepper(steps, index, if (saving) -1 else reachable, flow, invalid)
-                Spacer(Modifier.height(12.dp))
-                Text(stringResource(Res.string.wizard_step, index + 1, steps.size, stringResource(step.title)), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(step.hint).let { if (step.optional) stringResource(Res.string.step_optional, it) else it },
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(16.dp))
-                header()
+            // Only the fields scroll: the title, the steps, [header] and the buttons stay in sight, unless the height
+            // is short for the text size (P6), when the title, steps and hint scroll with the fields.
+            BoxWithConstraints(Modifier.padding(24.dp)) {
+            val short = maxHeight / LocalDensity.current.fontScale < ShortDialogHeight
+            Column {
+                val intro = @Composable {
+                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(12.dp))
+                    Stepper(steps, index, if (saving) -1 else reachable, flow, invalid)
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(Res.string.wizard_step, index + 1, steps.size, stringResource(step.title)), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(step.hint).let { if (step.optional) stringResource(Res.string.step_optional, it) else it },
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
+                if (!short) intro()
+                header() // R-43: the allergies stay in sight even when the rest scrolls
                 val scroll = remember(step) { ScrollState(0) }
-                Column(Modifier.weight(1f).verticalScroll(scroll).padding(top = 8.dp)) { content() }
+                // P5: a hairline where fields scroll under the fixed parts, so a cut field reads as scrolled, not broken.
+                if (scroll.canScrollBackward) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(Modifier.weight(1f).verticalScroll(scroll).padding(top = 8.dp)) {
+                    if (short) intro()
+                    content()
+                }
+                if (scroll.canScrollForward) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(Modifier.height(16.dp))
                 if (error != null) {
                     DialogError(error)
@@ -170,10 +184,9 @@ fun <S : DialogStep> StepDialog(
                 }
                 StepButtons(
                     showBack = index > 0,
-                    showNext = !isLast,
+                    isLast = isLast,
                     nextLabel = stringResource(if (review && index == steps.lastIndex - 1) Res.string.review_action else Res.string.action_next),
-                    showSave = showSave,
-                    saveEnabled = saveEnabled,
+                    earlySave = earlySave,
                     saveLabel = saveLabel,
                     saving = saving,
                     onCancel = onCancel,
@@ -181,6 +194,7 @@ fun <S : DialogStep> StepDialog(
                     onNext = { flow.next(steps, invalid) },
                     onSave = save,
                 )
+            }
             }
         }
     }
@@ -250,17 +264,22 @@ private fun <S : DialogStep> Stepper(steps: List<S>, index: Int, reachable: Int,
     }
 }
 
+/** Below this height (in 100%-text dp) the title, stepper and hint of a [StepDialog] scroll with the fields (P6). */
+private val ShortDialogHeight = 480.dp
+
 /**
- * Cancelar left; Volver, Siguiente and the save button right. Below 480dp, Cancelar and Volver go on a row above.
- * While [saving] only the save button's spinner moves: the rest are disabled.
+ * One filled button, the step's way forward: Siguiente / Revisar, or the save on the last step ([isLast]). From 480dp:
+ * Cancelar left; Volver, the [earlySave] and the filled one right. Narrower (P4): the filled one full width on top,
+ * then Cancelar at the start and Volver and the early save as text buttons at the end. While [saving] only the save
+ * button's spinner moves: the rest are disabled.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StepButtons(
     showBack: Boolean,
-    showNext: Boolean,
+    isLast: Boolean,
     nextLabel: String,
-    showSave: Boolean,
-    saveEnabled: Boolean,
+    earlySave: Boolean,
     saveLabel: String,
     saving: Boolean,
     onCancel: () -> Unit,
@@ -270,30 +289,32 @@ private fun StepButtons(
 ) {
     val idle = !saving
     val cancel = @Composable { TextButton(onClick = onCancel, enabled = idle) { Text(stringResource(Res.string.action_cancel)) } }
-    val back = @Composable { if (showBack) OutlinedButton(onClick = onBack, enabled = idle) { Text(stringResource(Res.string.action_back)) } }
-    // One filled button: Siguiente is outlined when the save button sits beside it.
-    val main = @Composable {
-        if (showNext) {
-            if (showSave) OutlinedButton(onClick = onNext, enabled = idle) { Text(nextLabel) } else Button(onClick = onNext, enabled = idle) { Text(nextLabel) }
-        }
-        if (showSave) LoadingButton(saveLabel, loading = saving, onClick = onSave, enabled = saveEnabled)
+    val early = @Composable {
+        if (earlySave) LoadingButton(saveLabel, loading = saving, onClick = onSave, colors = ButtonDefaults.textButtonColors())
+    }
+    val main = @Composable { m: Modifier ->
+        if (isLast) LoadingButton(saveLabel, loading = saving, onClick = onSave, modifier = m)
+        else Button(onClick = onNext, enabled = idle, modifier = m) { Text(nextLabel) }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth >= 480.dp) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 cancel()
                 Spacer(Modifier.weight(1f))
-                back()
-                main()
+                if (showBack) OutlinedButton(onClick = onBack, enabled = idle) { Text(stringResource(Res.string.action_back)) }
+                early()
+                main(Modifier)
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                main(Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     cancel()
-                    Spacer(Modifier.weight(1f))
-                    back()
+                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                        if (showBack) TextButton(onClick = onBack, enabled = idle) { Text(stringResource(Res.string.action_back)) }
+                        early()
+                    }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { main() }
             }
         }
     }

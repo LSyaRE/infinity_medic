@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.luminesway.infinityclinic.clinics.Clinic
@@ -91,7 +92,7 @@ fun AppNavigationBar(
                 selected = destination == current,
                 onClick = { onDestinationClick(destination) },
                 icon = { Icon(painterResource(destination.icon), contentDescription = null) },
-                label = { Text(stringResource(destination.label)) },
+                label = { NavLabel(stringResource(destination.label)) },
                 modifier = Modifier.focusRing(MaterialTheme.shapes.large),
             )
         }
@@ -99,7 +100,7 @@ fun AppNavigationBar(
             selected = current !in BarDestinations,
             onClick = { moreOpen = true },
             icon = { Icon(painterResource(Res.drawable.ic_menu), contentDescription = null) },
-            label = { Text(stringResource(Res.string.nav_more)) },
+            label = { NavLabel(stringResource(Res.string.nav_more)) },
             modifier = Modifier.focusRing(MaterialTheme.shapes.large),
         )
     }
@@ -145,7 +146,7 @@ fun AppNavigationRail(current: Destination, destinations: List<Destination>, onD
                 selected = destination == current,
                 onClick = { onDestinationClick(destination) },
                 icon = { Icon(painterResource(destination.icon), contentDescription = null) },
-                label = { Text(stringResource(destination.label)) },
+                label = { NavLabel(stringResource(destination.label)) },
                 modifier = Modifier.padding(vertical = 4.dp).focusRing(MaterialTheme.shapes.large),
             )
         }
@@ -163,3 +164,7 @@ private fun AppNavigationBarPreview() {
         AppNavigationBar(Destination.AGENDA, Destination.entries - Destination.PROFILE, {})
     }
 }
+
+/** P6: a bar or rail label on one line, ellipsized under large text rather than broken mid-word; read whole aloud. */
+@Composable
+private fun NavLabel(text: String) = Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)

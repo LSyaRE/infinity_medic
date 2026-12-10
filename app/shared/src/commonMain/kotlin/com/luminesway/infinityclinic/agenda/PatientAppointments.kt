@@ -2,6 +2,8 @@ package com.luminesway.infinityclinic.agenda
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,7 +62,8 @@ fun PatientAppointments(
             else -> failed = true
         }
     }
-    Column(modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // P2: bottom room so the last appointment scrolls above the compact FAB («Agendar cita»), as on every other page.
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader(stringResource(Res.string.option_appointments_title), onBack)
         val list = appointments
         when {
