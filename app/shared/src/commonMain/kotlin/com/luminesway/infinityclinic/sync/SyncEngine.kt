@@ -30,6 +30,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 
@@ -514,13 +515,27 @@ class SyncEngine(
             conflicts += SyncConflict(target, title, result.merged, result.conflicts)
             return
         }
-        if (!result.merged.sameAs(theirs, fields)) write(target, result.merged, remote)
-        if (!result.merged.sameAs(mine, fields)) write(target, result.merged, local)
+        // A10 (R-11): a patient changed on one side only goes over as that edit, with its author and time, if the
+        // syncing account made it; a merge of both sides, or someone else's edit, goes in the syncer's name, now.
+        val declare = target.kind == SyncKind.PATIENT
+        if (!result.merged.sameAs(theirs, fields)) {
+            write(target, result.merged, remote, editedBy(mine).takeIf { declare && result.merged.sameAs(mine, fields) })
+        }
+        if (!result.merged.sameAs(mine, fields)) {
+            write(target, result.merged, local, editedBy(theirs).takeIf { declare && result.merged.sameAs(theirs, fields) })
+        }
         base[target.key] = result.merged
     }
 
-    /** Stores [merged]'s fields in [side]'s copy of the record. */
-    private suspend fun write(target: SyncTarget, merged: JsonObject, side: Side) {
+    /** A10: who last edited [o] and when, if it was the syncing account; nobody else's edit is declared. */
+    private fun editedBy(o: JsonObject): Pair<String, Long>? {
+        val by = o["updatedBy"]?.jsonPrimitive?.contentOrNull
+        val at = o["updatedAt"]?.jsonPrimitive?.longOrNull
+        return if (by == email && at != null) by to at else null
+    }
+
+    /** Stores [merged]'s fields in [side]'s copy of the record; for a patient, as the [edited] edit if given (A10). */
+    private suspend fun write(target: SyncTarget, merged: JsonObject, side: Side, edited: Pair<String, Long>? = null) {
         val fields = fieldsOf(target.kind)
         val clinicId = if (!side.remote || target.kind == SyncKind.PROFILE) target.clinicId else clinicMap[target.clinicId] ?: return
         when (target.kind) {
@@ -542,7 +557,11 @@ class SyncEngine(
             SyncKind.PATIENT -> {
                 val patient = side.patientsOf(clinicId).firstOrNull { it.uid == target.uid } ?: return
                 // A16: by the document this side has now; a corrected one goes in the body. Taken there (409): left as is.
-                val result = side.patients.update(side.token, clinicId, patient.withFields(PatientSummary.serializer(), merged, fields), patient.document)
+                val changed = patient.withFields(PatientSummary.serializer(), merged, fields)
+                var result = side.patients.update(side.token, clinicId, changed, patient.document, edited)
+                // A declared time the server refuses (clock skew, newer history) must not stop the whole sync; the
+                // edit then goes in the syncer's name, now.
+                if (result is ApiResult.Rejected && edited != null) result = side.patients.update(side.token, clinicId, changed, patient.document)
                 if (result != ApiResult.Conflict) result.ok(side.remote)
             }
         }

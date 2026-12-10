@@ -309,6 +309,10 @@ class SyncTest {
         val rPatients = PatientApi(server = { there }).list(ownerRemote, rNorte.id, full = true).value().associateBy { it.document }
         assertEquals(rNorte.branches.single { it.name == "Matriz" }.id, rPatients.getValue("1700000002").branchId)
         assertEquals("0991234567", rPatients.getValue("1700000001").phone)
+        // A10 (R-11): the member's own edit keeps its author and time on the server, marked as synced.
+        val edited = patients.list(worker, norte.id).value().single { it.document == "1700000001" }.updatedAt
+        val kept = PatientApi(server = { there }).versions(ownerRemote, rNorte.id, "1700000001").value().first { !it.clinical }
+        assertEquals(Triple("recepcion@clinica.com", edited, true), Triple(kept.replacedBy, kept.replacedAt, kept.viaSync))
         assertEquals("Penicilina", rPatients.getValue("1700000001").allergies) // not lost on the server
         assertEquals("Penicilina", patients.list(owner, norte.id, full = true).value().single { it.document == "1700000001" }.allergies) // nor here
         assertEquals(1, rClinics.list(ownerRemote).value().size) // the worker created no clinic
@@ -612,6 +616,41 @@ class SyncTest {
         assertEquals("Norte Centro" to listOf("Principal"), remote.name to remote.branches.map { it.name })
         val local = clinics.list(token).value().single()
         assertEquals("Norte Centro" to listOf("Principal"), local.name to local.branches.map { it.name })
+    }
+
+    /**
+     * A10 (R-11, R-12): an edit made on one side only reaches the other with who made it and when, marked as synced;
+     * a merge of both sides is the syncer's, now.
+     */
+    @Test
+    fun aDesktopEditKeepsItsAuthorAndTimeButAMergeIsTheSyncersNow() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte")).value()
+        val patients = PatientApi(server = { here })
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE)
+        patients.create(token, clinic.id, ana).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        var state = sync(SyncState())
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+        val rPatients = PatientApi(server = { there })
+
+        val edited = patients.update(token, clinic.id, ana.copy(phone = "0991234567")).value().updatedAt
+        Thread.sleep(50)
+        state = sync(state)
+        val kept = rPatients.versions(remoteToken, rClinic.id, "1700000001").value().single()
+        assertEquals(Triple("doc@clinica.com", edited, true), Triple(kept.replacedBy, kept.replacedAt, kept.viaSync))
+        assertTrue(patients.versions(token, clinic.id, "1700000001").value().none { it.viaSync }) // nothing came back here
+
+        // Both sides changed: the merge written on each is no one edit, so it isn't declared.
+        patients.update(token, clinic.id, ana.copy(phone = "0990000000")).value()
+        val rAna = rPatients.get(remoteToken, rClinic.id, "1700000001").value()
+        rPatients.update(remoteToken, rClinic.id, rAna.copy(email = "ana@correo.com")).value()
+        sync(state)
+        assertFalse(rPatients.versions(remoteToken, rClinic.id, "1700000001").value().first().viaSync)
+        assertFalse(patients.versions(token, clinic.id, "1700000001").value().first().viaSync)
     }
 
     /**
