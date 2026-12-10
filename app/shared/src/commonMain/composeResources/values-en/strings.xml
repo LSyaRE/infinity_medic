@@ -766,4 +766,12 @@
     <string name="consent_error_representative">The patient needs a legal representative on their record (minor or incapable) before signing.</string>
     <string name="patient_document_change_title">Correct the document</string>
     <string name="patient_document_change_body">The previous document stays in the history and the access log. Paper records with the old number still find this patient.</string>
+    <string name="personal_name">Name</string>
+    <string name="personal_document">Document</string>
+    <string name="personal_document_type">Document type</string>
+    <string name="personal_birth_date">Date of birth</string>
+    <string name="personal_sex">Biological sex</string>
+    <string name="personal_branch">Branch</string>
+    <string name="personal_contact_erased">Erased at the patient's request</string>
+    <string name="personal_group_empty">Nothing recorded.</string>
 </resources>

@@ -23,6 +23,8 @@ import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DateField
 import com.luminesway.infinityclinic.ui.DiagnosisPicker
 import com.luminesway.infinityclinic.ui.EmptyState
+import com.luminesway.infinityclinic.ui.LabeledValue
+import com.luminesway.infinityclinic.ui.SectionHeader
 import com.luminesway.infinityclinic.ui.MenuAction
 import com.luminesway.infinityclinic.ui.OverflowMenu
 import com.luminesway.infinityclinic.ui.StepDialog
@@ -115,11 +117,7 @@ fun ConsultationsScreen(
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(painterResource(Res.drawable.ic_chevron_left), stringResource(Res.string.action_back))
-            }
-            Text(stringResource(Res.string.consultations_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+        SectionHeader(stringResource(Res.string.consultations_title), onBack) {
             Button(onClick = { draft = ConsultationDraft() }) { Text(stringResource(Res.string.consultation_new)) }
         }
         Spacer(Modifier.height(16.dp))
@@ -268,17 +266,17 @@ private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() 
                 replacedAt?.let {
                     Text(stringResource(Res.string.consultation_replaced, displayTime(it)), style = typography.labelMedium, color = colors.error)
                 }
-                Detail(Res.string.consultation_history, c.history)
-                Detail(Res.string.consultation_current_illness, c.currentIllness)
-                Detail(Res.string.consultation_vitals, vitalsText(c.vitals))
-                Detail(Res.string.consultation_exam, c.exam)
+                LabeledValue(Res.string.consultation_history, c.history)
+                LabeledValue(Res.string.consultation_current_illness, c.currentIllness)
+                LabeledValue(Res.string.consultation_vitals, vitalsText(c.vitals))
+                LabeledValue(Res.string.consultation_exam, c.exam)
                 c.diagnoses.forEach { d ->
                     Text(
                         stringResource(Res.string.consultation_diagnosis_line, d.code, d.description, stringResource(d.kind.label)),
                         style = typography.bodyMedium,
                     )
                 }
-                Detail(Res.string.consultation_plan, c.plan)
+                LabeledValue(Res.string.consultation_plan, c.plan)
             }
             OverflowMenu(
                 listOfNotNull(
@@ -288,13 +286,6 @@ private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() 
             )
         }
     }
-}
-
-@Composable
-private fun Detail(label: StringResource, value: String?) {
-    if (value.isNullOrBlank()) return
-    Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(value, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

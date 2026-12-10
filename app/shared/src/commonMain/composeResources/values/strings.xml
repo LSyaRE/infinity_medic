@@ -767,4 +767,12 @@
     <string name="consent_error_representative">El paciente necesita un representante legal en su ficha (menor o incapaz) antes de firmar.</string>
     <string name="patient_document_change_title">Corregir el documento</string>
     <string name="patient_document_change_body">El documento anterior queda en el historial y en la bitácora. Las historias en papel con el número anterior siguen encontrando a este paciente.</string>
+    <string name="personal_name">Nombre</string>
+    <string name="personal_document">Documento</string>
+    <string name="personal_document_type">Tipo de documento</string>
+    <string name="personal_birth_date">Fecha de nacimiento</string>
+    <string name="personal_sex">Sexo biológico</string>
+    <string name="personal_branch">Sucursal</string>
+    <string name="personal_contact_erased">Borrado a petición del paciente</string>
+    <string name="personal_group_empty">Sin datos registrados.</string>
 </resources>

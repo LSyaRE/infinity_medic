@@ -71,7 +71,7 @@ private val ContentMaxWidth = 960.dp
 private val WideLayout = 600.dp
 private val RailLayout = 1200.dp
 // Sections with a screen of their own; the rest are still «coming soon» (APPOINTMENTS waits for F8).
-private val OpenableSections = setOf(PatientSection.HISTORY)
+private val OpenableSections = setOf(PatientSection.HISTORY, PatientSection.PERSONAL)
 private val ClinicKeys =listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
 /**
@@ -532,6 +532,11 @@ fun MainScreen(
                         // R-42 (F3): until the profile loads, assume it's incomplete; the server checks anyway.
                         issuerGaps = profile?.issuerGaps() ?: IssuerGap.entries.toSet(),
                         onOpenProfile = { goTo(Destination.PROFILE) },
+                    )
+                } else if (openSection == PatientSection.PERSONAL) {
+                    PatientPersonalScreen(
+                        patient, nameShown = nameShownFor == patient.document, onBack = { openSection = null },
+                        onEdit = if (recordLoaded && patient.clinicId == clinic.id) ({ editPatient(patient) }) else null,
                     )
                 } else {
                     PatientOverview(
