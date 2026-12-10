@@ -50,12 +50,12 @@ class SyncController(
         fun read(name: String) = storage.read(name)?.let { runCatching { json.decodeFromString<SyncState>(it) }.getOrNull() } ?: SyncState()
         val account = read(fileName)
         val ids = read(idsFile)
-        return account.copy(clinics = account.clinics + ids.clinics, branches = account.branches + ids.branches)
+        return account.copy(clinics = account.clinics + ids.clinics, branches = account.branches + ids.branches, mapEpochs = ids.mapEpochs)
     }
 
     private fun save() {
-        storage.write(idsFile, json.encodeToString(SyncState(clinics = state.clinics, branches = state.branches)))
-        storage.write(fileName, json.encodeToString(state.copy(clinics = emptyMap(), branches = emptyMap())))
+        storage.write(idsFile, json.encodeToString(SyncState(clinics = state.clinics, branches = state.branches, mapEpochs = state.mapEpochs)))
+        storage.write(fileName, json.encodeToString(state.copy(clinics = emptyMap(), branches = emptyMap(), mapEpochs = emptyMap())))
     }
 
     /** Signs in to the server; false (with [error] set) if it failed. */

@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.auth.AuthApi
 import com.luminesway.infinityclinic.auth.AuthResult
 import com.luminesway.infinityclinic.auth.Profile
@@ -32,17 +33,25 @@ import kotlinx.datetime.todayIn
 import kotlin.time.Clock
 import java.io.File
 import java.net.ServerSocket
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.*
 
 /** This computer's server and a remote one, both real, and the sync between them. */
 class SyncTest {
-    private fun startServer(minClientVersion: String = MIN_CLIENT_VERSION): String {
+    private val dbKey = "11".repeat(32)
+
+    /** [path]: the database file, for tests that change it behind the server's back (a restore). */
+    private fun startServer(
+        path: String = File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path,
+        minClientVersion: String = MIN_CLIENT_VERSION,
+    ): String {
         val port = ServerSocket(0).use { it.localPort }
         // Encrypted like the desktop's (R-23), so sync is tested on the real setup.
-        val db = File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path
-        assertTrue(startLocalServer(db, port, "11".repeat(32), minClientVersion))
+        assertTrue(startLocalServer(path, port, dbKey, minClientVersion))
         return "http://127.0.0.1:$port"
     }
+
+    private fun tempDb() = File.createTempFile("sync-test", ".db").apply { deleteOnExit() }.path
 
     @Test
     fun anOutdatedDesktopStopsBeforeWritingAnything() = runBlocking {
@@ -54,6 +63,59 @@ class SyncTest {
         // Nothing reached the central: not even the account (register was refused too).
         assertEquals(AuthResult.ClientOutdated, AuthApi(server = { there }).login(email, "secreto123"))
         assertTrue(clientOutdated)
+    }
+
+    /**
+     * A09 (R-12, R-33): after a backup is restored here (stood for by a deletion plus a new epoch), what the merge base
+     * remembers and is missing here isn't deleted on the server: the sync starts over without a base, and it comes down.
+     */
+    @Test
+    fun afterARestoreHereNothingIsDeletedOnTheServer() = runBlocking {
+        val herePath = tempDb()
+        val here = startServer(herePath)
+        val there = startServer()
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val patients = PatientApi(server = { here })
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)
+        patients.create(token, clinic.id, ana).value()
+        patients.create(token, clinic.id, ana.copy(firstSurname = "Pérez", firstName = "Luis", document = "1700000002")).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        var state = sync(SyncState())
+
+        patients.delete(token, clinic.id, "1700000002").value() // missing after the restore
+        renewEpoch(connectDatabase(herePath, dbKey))
+        state = sync(state)
+
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+        assertEquals(setOf("1700000001", "1700000002"), PatientApi(server = { there }).list(remoteToken, rClinic.id).value().map { it.document }.toSet())
+        assertEquals(state, sync(state).copy(lastSync = state.lastSync)) // the new epochs are remembered: no second reset
+    }
+
+    /** A09 (R-12): after the server is restored, what it lost but the merge base remembers as uploaded goes up again. */
+    @Test
+    fun afterARestoreOfTheServerWhatItLostGoesUpAgain() = runBlocking {
+        val here = startServer()
+        val therePath = tempDb()
+        val there = startServer(therePath)
+        val token = (AuthApi(server = { here }).register("doc@clinica.com", "secreto123") as AuthResult.Success).session.token
+        val clinic = ClinicApi(server = { here }).save(token, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1")))).value()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = clinic.branches.single().id)
+        PatientApi(server = { here }).create(token, clinic.id, ana).value()
+        val remoteToken = connectRemote(there, "doc@clinica.com", "secreto123")
+        suspend fun sync(state: SyncState) = SyncEngine(there, token, remoteToken, state, localUrl = { here }).apply { run() }.state
+        val state = sync(SyncState())
+
+        val thereDb = connectDatabase(therePath, dbKey)
+        transaction(thereDb) { // a backup from before Ana
+            for (t in listOf(Patients, PatientVersions, PatientClinical, PatientClinicalVersions)) exec("DELETE FROM ${t.tableName}")
+        }
+        renewEpoch(thereDb)
+        sync(state)
+
+        val rClinic = ClinicApi(server = { there }).list(remoteToken).value().single()
+        assertEquals(listOf("1700000001"), PatientApi(server = { there }).list(remoteToken, rClinic.id).value().map { it.document })
     }
 
     private fun <T> ApiResult<T>.value(): T = (this as ApiResult.Ok).value
@@ -196,6 +258,51 @@ class SyncTest {
         assertEquals("Penicilina", rPatients.getValue("1700000001").allergies) // not lost on the server
         assertEquals("Penicilina", patients.list(owner, norte.id).value().single { it.document == "1700000001" }.allergies) // nor here
         assertEquals(1, rClinics.list(ownerRemote).value().size) // the worker created no clinic
+    }
+
+    /**
+     * R-30, R-22 (C36): a member moved to another branch doesn't delete its old branch's patients on the server; a
+     * patient really deleted here still is.
+     */
+    @Test
+    fun aMemberMovedToAnotherBranchDoesntDeleteItsOldBranchOnTheServer() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val files = mutableMapOf<String, String>()
+        val storage = object : SyncStorage {
+            override fun read(name: String) = files[name]
+            override fun write(name: String, text: String) { files[name] = text }
+        }
+        suspend fun account(email: String) = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
+        val clinics = ClinicApi(server = { here })
+        val patients = PatientApi(server = { here })
+        val owner = account("doc@clinica.com")
+        val worker = account("recepcion@clinica.com")
+        val norte = clinics.save(owner, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1"), Branch(name = "Sur", address = "Av. 2")))).value()
+        val matriz = norte.branches.single { it.name == "Matriz" }.id
+        clinics.addMember(owner, norte.id, Member("recepcion@clinica.com", Role.WORKER, matriz, staffType = StaffType.RECEPCION)).value()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = matriz)
+        patients.create(owner, norte.id, ana).value()
+        patients.create(owner, norte.id, ana.copy(firstSurname = "Pérez", firstName = "Luis", document = "1700000002")).value()
+        suspend fun sync(email: String, token: String) = SyncController(storage, there, email, token, localUrl = { here }).apply {
+            assertTrue(connect("secreto123"))
+            sync()
+            assertNull(error)
+        }
+        sync("doc@clinica.com", owner)
+        sync("recepcion@clinica.com", worker) // the worker's base now holds Ana and Luis
+
+        patients.delete(owner, norte.id, "1700000002").value() // a real deletion here
+        val sur = norte.branches.single { it.name == "Sur" }.id
+        clinics.updateMember(owner, norte.id, Member("recepcion@clinica.com", Role.WORKER, sur, staffType = StaffType.RECEPCION)).value()
+        sync("recepcion@clinica.com", worker)
+
+        val ownerRemote = connectRemote(there, "doc@clinica.com", "secreto123")
+        val rNorte = ClinicApi(server = { there }).list(ownerRemote).value().single()
+        val alive = PatientApi(server = { there }).list(ownerRemote, rNorte.id).value().map { it.document }
+        assertEquals(listOf("1700000001"), alive) // Ana left the worker's branch, not the clinic; Luis was deleted
+        val deletes = ClinicApi(server = { there }).accessLog(ownerRemote, rNorte.id).value().entries.filter { it.action == AccessAction.DELETE }
+        assertEquals(listOf("1700000002"), deletes.map { it.document })
     }
 
     /**

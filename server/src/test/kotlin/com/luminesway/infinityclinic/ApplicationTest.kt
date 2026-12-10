@@ -4,6 +4,8 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
+import kotlinx.serialization.json.Json
+import java.util.UUID
 import kotlin.test.*
 
 class ApplicationTest {
@@ -23,7 +25,10 @@ class ApplicationTest {
         application {
             module(testDatabase())
         }
-        assertEquals("""{"service":"$SERVICE_NAME","version":"$APP_VERSION"}""", client.get("/health").bodyAsText())
+        val health = Json.decodeFromString<HealthResponse>(client.get("/health").bodyAsText())
+        assertEquals(SERVICE_NAME, health.service)
+        assertEquals(APP_VERSION, health.version)
+        UUID.fromString(health.epoch) // A09: the database's epoch, for syncs to notice a restore
     }
 
     @Test

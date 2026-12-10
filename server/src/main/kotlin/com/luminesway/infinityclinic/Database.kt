@@ -27,6 +27,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.util.HexFormat
 import java.util.Properties
+import java.util.UUID
 
 object Users : Table("users") {
     val email = varchar("email", 320)
@@ -399,6 +400,28 @@ object AccessLogTable : Table("access_log") {
     override val primaryKey = PrimaryKey(id)
 }
 
+/** Settings of this database itself, one row per [key]. A09: holds [databaseEpoch]. */
+object ServerMeta : Table("server_meta") {
+    val key = varchar("key", 40)
+    val value = text("value")
+    override val primaryKey = PrimaryKey(key)
+}
+
+private const val EPOCH = "epoch"
+
+/**
+ * A09: a uid that changes whenever this database goes back in time (a backup restored). A sync that remembers
+ * another epoch for it must forget its merge base and id maps, or it would take what the restore removed as
+ * deleted here and delete it on the other side (R-12, R-33). [connectDatabase] gives every database one.
+ */
+fun databaseEpoch(db: Database): String =
+    transaction(db) { ServerMeta.selectAll().where { ServerMeta.key eq EPOCH }.single()[ServerMeta.value] }
+
+/** Gives [db] a new [databaseEpoch]. Call it on a restored copy before it replaces the database (A09). */
+fun renewEpoch(db: Database) {
+    transaction(db) { ServerMeta.update({ ServerMeta.key eq EPOCH }) { it[value] = UUID.randomUUID().toString() } }
+}
+
 /**
  * Opens (or creates) the SQLite file and its tables. Path comes from CLINIC_DB, default ./clinic.db.
  * ponytail: tables are created if missing, no migrations. Add a migration tool before changing a column.
@@ -431,7 +454,10 @@ fun connectDatabase(path: String = System.getenv("CLINIC_DB") ?: "clinic.db", ke
         SchemaUtils.create(Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents, IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses)
         SchemaUtils.create(RestCertificates, Prescriptions)
         SchemaUtils.create(Consents, ConsentAttachments)
-        SchemaUtils.create(ErasureRequests, ClinicExports)
+        SchemaUtils.create(ErasureRequests, ClinicExports, ServerMeta)
+        if (ServerMeta.selectAll().where { ServerMeta.key eq EPOCH }.empty()) {
+            ServerMeta.insert { it[ServerMeta.key] = EPOCH; it[ServerMeta.value] = UUID.randomUUID().toString() }
+        }
         val hadDocumentType = "document_type" in columnsOf("patients")
         // Patients from before branches keep an unknown (null) branch.
         addMissing(

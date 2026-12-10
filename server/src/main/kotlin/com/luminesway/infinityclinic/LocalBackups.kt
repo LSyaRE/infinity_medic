@@ -87,6 +87,9 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
      * written before it was recorded). If the current log doesn't verify, the restore goes on, but the copy is named
      * `before-restore-*-broken-log.db.enc`, dropped after [BEFORE_RESTORE_DAYS] like the others (R-32), and the log says so with an
      * [com.luminesway.infinityclinic.audit.AccessAction.LOG_BROKEN] line (see [carryOverAccessLog]).
+     *
+     * A09 (R-12): the restored copy gets a new [databaseEpoch] (see [renewEpoch]), so a sync forgets what its merge base
+     * remembers instead of taking what the restore removed as deleted here and deleting it on the central server.
      */
     fun applyPendingRestore() {
         try {
@@ -119,6 +122,7 @@ class LocalBackups(private val dbPath: String, private val key: String, private 
             reapplyErasures(restoredDb, erasures)
             transaction(restoredDb) { terminatedSince(log).forEach(::eraseClinic) }
             carryOverAccessLog(restoredDb, log, by, brokenCopy = current.name.removePrefix(BEFORE_RESTORE).removeSuffix(SUFFIX).takeUnless { intact })
+            renewEpoch(restoredDb)
             open(restored.path).use { it.patients() }
             Files.move(restored.toPath(), db.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } finally {

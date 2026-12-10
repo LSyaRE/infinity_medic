@@ -11,7 +11,12 @@ const val SERVICE_NAME = "infinity-clinic"
 
 /** Body of `GET /health`. [version] is the server's [APP_VERSION]; empty from servers older than A06. */
 @Serializable
-data class HealthResponse(val service: String, val version: String = "")
+data class HealthResponse(
+    val service: String,
+    val version: String = "",
+    /** A09: the database's epoch, renewed by a restore; a sync that sees it change forgets its merge base. Empty from older servers. */
+    val epoch: String = "",
+)
 
 /**
  * The JSON both sides use on the wire: unknown keys are skipped, so adding a field never breaks an older peer

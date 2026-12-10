@@ -46,6 +46,16 @@ suspend fun isServerUp(baseUrl: String = currentServerUrl, client: HttpClient = 
         false
     }
 
+/** A09: the epoch of the database behind [baseUrl] (empty from a server older than epochs); null if it doesn't answer. */
+internal suspend fun serverEpoch(baseUrl: String, client: HttpClient = defaultHttpClient): String? =
+    try {
+        val response = client.get("$baseUrl/health")
+        if (response.status == HttpStatusCode.OK) response.body<HealthResponse>().epoch else null
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        null
+    }
+
 private const val CHECK_INTERVAL_MS = 10_000L
 
 /** Last known server state, for the header's offline badge. null = not checked yet. One watcher per app. */

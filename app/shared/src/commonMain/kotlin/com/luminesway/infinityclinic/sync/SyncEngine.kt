@@ -3,6 +3,7 @@ package com.luminesway.infinityclinic.sync
 import com.luminesway.infinityclinic.ApiResult
 import com.luminesway.infinityclinic.clientOutdated
 import com.luminesway.infinityclinic.currentServerUrl
+import com.luminesway.infinityclinic.serverEpoch
 import com.luminesway.infinityclinic.auth.AuthApi
 import com.luminesway.infinityclinic.auth.AuthResult
 import com.luminesway.infinityclinic.auth.Profile
@@ -62,6 +63,10 @@ data class SyncState(
     val conflicts: List<SyncConflict> = emptyList(),
     val lastSync: Long? = null,
     val pending: List<String> = emptyList(),
+    /** A09: each database's epoch ("local", "remote") when [base] and [conflicts] last matched it. Kept per account. */
+    val epochs: Map<String, String> = emptyMap(),
+    /** A09: likewise for [clinics] and [branches], kept with them in the server's file, so one reset serves every account. */
+    val mapEpochs: Map<String, String> = emptyMap(),
 )
 
 /** Why a sync stopped. Everything uploaded before it is kept, so the next one picks up from there. */
@@ -148,11 +153,11 @@ suspend fun connectRemote(remoteUrl: String, email: String, password: String): S
  * ponytail: one pass over everything per run; send only what changed since [SyncState.lastSync] past a few thousand patients.
  */
 class SyncEngine(
-    remoteUrl: String,
+    private val remoteUrl: String,
     private val localToken: String,
     private val remoteToken: String,
     initial: SyncState,
-    localUrl: () -> String = { currentServerUrl },
+    private val localUrl: () -> String = { currentServerUrl },
 ) {
     init { requireAllowedServer(remoteUrl) }
 
@@ -166,9 +171,11 @@ class SyncEngine(
     private val conflicts = initial.conflicts.toMutableList()
     private var lastSync = initial.lastSync
     private var pending = initial.pending
+    private var epochs = initial.epochs
+    private var mapEpochs = initial.mapEpochs
 
     /** Everything done so far, also after a failure: saving it keeps what was uploaded. */
-    val state: SyncState get() = SyncState(clinicMap, branchMap, base, conflicts.toList(), lastSync, pending)
+    val state: SyncState get() = SyncState(clinicMap, branchMap, base, conflicts.toList(), lastSync, pending, epochs, mapEpochs)
 
     private class Side(url: () -> String, val token: String, val remote: Boolean) {
         val auth = AuthApi(server = url)
@@ -182,6 +189,7 @@ class SyncEngine(
 
     /** [progress] gets (done, total) records as the upload goes. */
     suspend fun run(progress: (Int, Int) -> Unit = { _, _ -> }) {
+        checkEpochs()
         val profile = local.profile()
         email = profile.email
         syncRecord(SyncTarget(SyncKind.PROFILE), profile.displayName, encode(Profile.serializer(), profile), encode(Profile.serializer(), remote.profile()))
@@ -222,6 +230,30 @@ class SyncEngine(
         }.map { it.name }
         lastSync = Clock.System.now().toEpochMilliseconds()
         progress(total, total)
+    }
+
+    /**
+     * A09 (R-12, R-33): a restore on either side, told by a new database epoch (see [SyncState.epochs]): what the merge base
+     * remembers may no longer be there, and must not read as deleted (here, deleted on the other side; there, not
+     * uploaded again). So the base and open conflicts are forgotten, and the id maps too (a restored database reuses
+     * ids): clinics and branches pair up again by name, records merge without a base (an empty value is filled, two
+     * different ones become a conflict). An empty epoch (an older server) is no change.
+     */
+    private suspend fun checkEpochs() {
+        val now = mapOf("local" to localUrl(), "remote" to remoteUrl)
+            .mapValues { (_, url) -> serverEpoch(url) ?: throw SyncFailure(SyncError.NETWORK) }
+            .filterValues { it.isNotEmpty() }
+        fun changed(known: Map<String, String>) = now.any { (side, epoch) -> known[side].let { it != null && it != epoch } }
+        if (changed(epochs)) {
+            base.clear()
+            conflicts.clear()
+        }
+        if (changed(mapEpochs)) {
+            clinicMap.clear()
+            branchMap.clear()
+        }
+        epochs += now
+        mapEpochs += now
     }
 
     /** Applies the user's picks to a conflict, on both sides, and closes it. */
@@ -311,10 +343,13 @@ class SyncEngine(
     /**
      * Returns how many patients it went through. With [onlyBranch] (a local branch id) only that branch's patients go
      * up and come down. Clinical fields a member doesn't see (R-21) arrive empty on both sides, so they merge as
-     * unchanged, and each server keeps the stored ones on update.
+     * unchanged, and each server keeps the stored ones on update. A patient that leaves [onlyBranch] while still alive
+     * here (its member moved to another branch) is only forgotten from the base, never deleted on the server (C36,
+     * R-30, R-22): a later return to that branch merges without a base, asking instead of trusting an old one.
      */
     private suspend fun syncPatients(lid: Long, rid: Long, onlyBranch: Long? = null, progress: (Int) -> Unit): Int {
-        val mine = local.patientsOf(lid).filter { onlyBranch == null || it.branchId == onlyBranch }.toMutableList()
+        val all = local.patientsOf(lid)
+        val mine = all.filter { onlyBranch == null || it.branchId == onlyBranch }.toMutableList()
         val theirs = remote.patientsOf(rid).associateBy { it.document }
         val uploaded = mine.size
         mine.forEachIndexed { i, p ->
@@ -366,7 +401,8 @@ class SyncEngine(
         for (k in base.keys.filter { it.startsWith(prefix) }) {
             val document = k.removePrefix(prefix)
             if (mine.none { it.document == document }) {
-                if (document in theirs) remote.patients.delete(remoteToken, rid, document).ok(true)
+                // Still alive here but out of this member's branch (it was moved, R-21): forgotten, not deleted there (C36, R-30).
+                if (all.none { it.document == document } && document in theirs) remote.patients.delete(remoteToken, rid, document).ok(true)
                 base -= k
             }
         }
