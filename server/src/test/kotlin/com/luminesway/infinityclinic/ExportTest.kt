@@ -10,6 +10,7 @@ import com.luminesway.infinityclinic.clinics.Clinic
 import com.luminesway.infinityclinic.clinics.ExportedClinic
 import com.luminesway.infinityclinic.clinics.ExportedClinicalVersion
 import com.luminesway.infinityclinic.clinics.ExportedPatient
+import com.luminesway.infinityclinic.clinics.ExportedPatientDocument
 import com.luminesway.infinityclinic.clinics.ExportedPatientRecord
 import com.luminesway.infinityclinic.clinics.ExportedPatientVersion
 import com.luminesway.infinityclinic.clinics.ExportService
@@ -104,7 +105,7 @@ class ExportTest {
         assertTrue(Regex("""infinity-clinic-export-\d{4}-\d{2}-\d{2}\.zip""").containsMatchIn(disposition), disposition)
         val files = unzip(response.body<ByteArray>())
         assertEquals(
-            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "bitacora.json"),
+            setOf("LEEME.txt", "clinica.json", "sucursales.json", "equipo.json", "pacientes.json", "documentos-pacientes.json", "versiones-pacientes.json", "versiones-clinicas.json", "consultas.json", "certificados-reposo.json", "recetas.json", "consentimientos.json", "consentimientos-adjuntos.json", "bitacora.json"),
             files.keys,
         )
         val json = Json { ignoreUnknownKeys = true }
@@ -118,6 +119,9 @@ class ExportTest {
         assertEquals("0991234567", patients[0].patient.phone)
         assertEquals("Penicilina, látex", patients[0].patient.allergies) // R-14: joined from patient_clinical
         assertEquals(listOf(null, true), patients.map { p -> p.deletedAt?.let { it > 0 } })
+        // A16 (R-02): every document each patient had, tied to its uid.
+        val documents = json.decodeFromString<List<ExportedPatientDocument>>(files.getValue("documentos-pacientes.json"))
+        assertEquals(patients.map { it.patient.uid to it.patient.document }, documents.map { it.patientUid to it.document })
         val version = json.decodeFromString<List<ExportedPatientVersion>>(files.getValue("versiones-pacientes.json")).single()
         assertEquals("admin@clinica.com", version.replacedBy)
         assertNull(json.decodeFromJsonElement<PatientSummary>(version.data).phone) // the version before the edit
@@ -153,7 +157,7 @@ class ExportTest {
         assertEquals(emptyList(), admin.get("/clinics").body<List<Clinic>>())
         // Erased for real: no row of it is left, and the access log is still whole.
         transaction(db) {
-            for (table in listOf("clinics", "branches", "members", "patients", "patient_versions", "patient_clinical", "patient_clinical_versions", "consultations", "consultation_diagnoses", "consents", "consent_attachments")) {
+            for (table in listOf("clinics", "branches", "members", "patients", "patient_documents", "patient_versions", "patient_clinical", "patient_clinical_versions", "consultations", "consultation_diagnoses", "consents", "consent_attachments")) {
                 var count = -1
                 exec("SELECT count(*) FROM $table") { rs -> rs.next(); count = rs.getInt(1) }
                 assertEquals(0, count, table)

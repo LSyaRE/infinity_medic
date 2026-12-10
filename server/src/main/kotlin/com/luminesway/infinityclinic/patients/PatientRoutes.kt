@@ -6,6 +6,8 @@ import com.luminesway.infinityclinic.PatientClinical
 import com.luminesway.infinityclinic.PatientClinicalVersions
 import com.luminesway.infinityclinic.PatientVersions
 import com.luminesway.infinityclinic.Patients
+import com.luminesway.infinityclinic.newUid
+import com.luminesway.infinityclinic.requireValidUids
 import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.audit.AccessLog
 import com.luminesway.infinityclinic.audit.accessLogOf
@@ -46,14 +48,19 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
  * nothing if there is no such patient. Call it inside a transaction.
  */
 internal fun clearContact(clinicId: Long, document: String, at: Long) {
-    Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) {
+    // A16: [document] may be an earlier one; the versions of every document the patient had are cleared.
+    val key = patientKey(listOf(clinicId), document, deleted = null) ?: return
+    Patients.update({ Patients.uid eq key.uid }) {
         for (column in listOf(phone, email, address, emergencyName, emergencyRelation, emergencyPhone)) it[column] = null
         it[contactErasedAt] = at
     }
-    val versions = { (PatientVersions.clinicId eq clinicId) and (PatientVersions.document eq document) }
+    val versions = { (PatientVersions.clinicId eq key.clinicId) and (PatientVersions.document inList key.documents) }
     for (row in PatientVersions.selectAll().where(versions).toList()) {
         val data = JsonObject(Json.parseToJsonElement(row[PatientVersions.data]).jsonObject - CONTACT_FIELDS.toSet())
-        PatientVersions.update({ versions() and (PatientVersions.version eq row[PatientVersions.version]) }) {
+        PatientVersions.update({
+            (PatientVersions.clinicId eq key.clinicId) and (PatientVersions.document eq row[PatientVersions.document]) and
+                (PatientVersions.version eq row[PatientVersions.version])
+        }) {
             it[PatientVersions.data] = data.toString()
         }
     }
@@ -110,7 +117,7 @@ class PatientService(private val db: Database) {
      */
     fun get(clinicIds: List<Long>, document: String, by: String): PatientSummary? = transaction(db) {
         val patient = live(clinicIds, document) ?: return@transaction null
-        logAccess(by, patient.clinicId, document, AccessAction.READ)
+        logAccess(by, patient.clinicId, patient.document, AccessAction.READ)
         patient
     }
 
@@ -121,26 +128,27 @@ class PatientService(private val db: Database) {
      */
     fun revealName(clinicIds: List<Long>, document: String, by: String): PatientSummary? = transaction(db) {
         val patient = live(clinicIds, document) ?: return@transaction null
-        logAccess(by, patient.clinicId, document, AccessAction.REVEAL_NAME)
+        logAccess(by, patient.clinicId, patient.document, AccessAction.REVEAL_NAME)
         patient
     }
 
     /**
      * R-12: the replaced versions of a live patient among [clinicIds], identification and clinical (R-14) together,
      * newest first; who may see the clinical ones is the route's call (R-21). Logged as a READ by [by] (R-22).
-     * Null, and nothing logged, if there is no such patient.
+     * Null, and nothing logged, if there is no such patient. A16: those of every document it has had.
      */
     fun versions(clinicIds: List<Long>, document: String, by: String): List<PatientVersion>? = transaction(db) {
+        val key = patientKey(clinicIds, document) ?: return@transaction null
         val patient = live(clinicIds, document) ?: return@transaction null
         val identification = PatientVersions.selectAll()
-            .where { (PatientVersions.clinicId eq patient.clinicId) and (PatientVersions.document eq document) }
+            .where { (PatientVersions.clinicId eq patient.clinicId) and (PatientVersions.document inList key.documents) }
             .mapNotNull { r ->
                 // ponytail: a row not even storedVersion can read is left out rather than failing the whole history.
                 val data = runCatching { storedVersion(r[PatientVersions.data]) }.getOrNull() ?: return@mapNotNull null
                 PatientVersion(r[PatientVersions.version], data, r[PatientVersions.replacedBy], r[PatientVersions.replacedAt])
             }
         val clinical = PatientClinicalVersions.selectAll()
-            .where { (PatientClinicalVersions.clinicId eq patient.clinicId) and (PatientClinicalVersions.document eq document) }
+            .where { (PatientClinicalVersions.clinicId eq patient.clinicId) and (PatientClinicalVersions.document inList key.documents) }
             .map { r ->
                 val data = patient.copy(
                     bloodType = r[PatientClinicalVersions.bloodType], allergies = r[PatientClinicalVersions.allergies],
@@ -149,7 +157,7 @@ class PatientService(private val db: Database) {
                 )
                 PatientVersion(r[PatientClinicalVersions.version], data, r[PatientClinicalVersions.replacedBy], r[PatientClinicalVersions.replacedAt], clinical = true)
             }
-        logAccess(by, patient.clinicId, document, AccessAction.READ)
+        logAccess(by, patient.clinicId, patient.document, AccessAction.READ)
         (identification + clinical).sortedWith(compareByDescending<PatientVersion> { it.replacedAt }.thenByDescending { it.version })
     }
 
@@ -157,24 +165,40 @@ class PatientService(private val db: Database) {
      * R-06: whether the live patient of [clinicId] is stored without the legal representative it needs today (a record
      * from before R-06); null if there is no such patient. Not logged (R-22): nothing of the record is shown.
      */
+    /** A16: the live patient of [clinicId] with current or earlier [document], as stored; not logged (the route then is). */
+    fun current(clinicId: Long, document: String): PatientSummary? = transaction(db) { find(clinicId, document, deleted = false) }
+
     fun lacksRepresentative(clinicId: Long, document: String): Boolean? = transaction(db) {
         find(clinicId, document, deleted = false)?.missingRepresentative(today())
     }
 
-    private fun live(clinicIds: List<Long>, document: String): PatientSummary? = patientRows.selectAll()
-        .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
-        .firstOrNull()?.let(::toPatient)
+    /** A16: by its current or an earlier document. */
+    private fun live(clinicIds: List<Long>, document: String): PatientSummary? =
+        patientKey(clinicIds, document)?.let { patientRows.selectAll().where { Patients.uid eq it.uid }.single().let(::toPatient) }
+
+    /** A16 (R-03): the patient with [uid] among [clinicIds], live; null if none. For a create sent again. */
+    fun byUid(clinicIds: List<Long>, uid: String): PatientSummary? = transaction(db) {
+        patientRows.selectAll().where { (Patients.uid eq uid) and (Patients.clinicId inList clinicIds) and Patients.deletedAt.isNull() }
+            .singleOrNull()?.let(::toPatient)
+    }
+
+    /** A16 (R-03): whether [document] was ever a patient's among [clinicIds]: a document stays reserved for good. */
+    fun documentTaken(clinicIds: List<Long>, document: String): Boolean = transaction(db) { isDocumentTaken(clinicIds, document) }
 
     /**
-     * Stores an already validated, cleaned patient in [clinicId]. Returns false if the document is taken there or in
-     * any clinic of [sharedWith] (the clinics that share patients with it): R-03, one record number per patient.
+     * Stores an already validated, cleaned patient in [clinicId]. Returns its uid, or null if the document is taken
+     * there or in any clinic of [sharedWith] (the clinics that share patients with it): R-03, one record number per
+     * patient. A16: a document any patient ever had stays taken ([PatientDocuments]), and so does [PatientSummary.uid].
      */
-    fun create(clinicId: Long, p: PatientSummary, by: String, sharedWith: List<Long> = listOf(clinicId)): Boolean = transaction(db) {
-        if (!Patients.selectAll().where { (Patients.clinicId inList sharedWith) and (Patients.document eq p.document) }.empty()) {
-            return@transaction false
+    fun create(clinicId: Long, p: PatientSummary, by: String, sharedWith: List<Long> = listOf(clinicId)): String? = transaction(db) {
+        val uid = p.uid ?: newUid()
+        if (isDocumentTaken(sharedWith, p.document) || !Patients.selectAll().where { Patients.uid eq uid }.empty()) {
+            return@transaction null
         }
+        val now = System.currentTimeMillis()
         // INSERT OR IGNORE on the primary key: a duplicate document can't slip in between a check and the insert.
         val created = Patients.insertIgnore {
+            it[Patients.uid] = uid
             it[Patients.clinicId] = clinicId
             it[document] = p.document
             it[documentType] = p.documentType?.name
@@ -189,9 +213,10 @@ class PatientService(private val db: Database) {
             it[emergencyPhone] = p.emergencyPhone
             it.setRepresentative(p)
             it[branchId] = p.branchId
-            it[createdAt] = System.currentTimeMillis()
+            it[createdAt] = now
         }.insertedCount == 1
         if (created) {
+            reserveDocument(clinicId, p.document, p.documentType, uid, by, now)
             // Always a row, even empty: a later change then has a replaced version to keep (R-12), see setClinical.
             PatientClinical.insert {
                 it[PatientClinical.clinicId] = clinicId
@@ -200,38 +225,51 @@ class PatientService(private val db: Database) {
             }
             logAccess(by, clinicId, p.document, AccessAction.CREATE) // R-22
         }
-        created
+        uid.takeIf { created }
     }
 
     /**
      * Replaces the details of a live patient of [clinicId] with [p] (already validated and cleaned), keeping the
-     * version it replaces in [PatientVersions] (R-12). Document, branch and creation date never change. If no
+     * version it replaces in [PatientVersions] (R-12). Branch and creation date never change. If no
      * identification field changes (say only [PatientSummary.catastrophic] did) nothing is kept there: it would be
      * an identical copy, an entry without changes in the history.
      * The clinical fields are stored apart (R-14, see [setClinical]); with [keepClinical] (R-21: staff who don't see
      * it) they stay as they were. Returns the patient as stored, or null if there is no such live patient.
      * The UPDATE line (R-22) is logged only when a version was stored: a save that changes nothing changed no record.
+     *
+     * A16 (R-02, R-12): [document] may be the current or an earlier one. A different [PatientSummary.document] in [p]
+     * corrects it: the new one is reserved in [PatientDocuments] (check [documentTaken] first), the replaced version
+     * keeps the old one, the live rows ([Patients], [PatientClinical]) move to the new one, and the log gets an UPDATE
+     * with the new one plus a DOCUMENT_CHANGED with the old (R-22). Clinical records keep the document they were
+     * written with and are still found through the patient's documents.
      */
     fun update(clinicId: Long, document: String, p: PatientSummary, by: String, keepClinical: Boolean = false): PatientSummary? = transaction(db) {
         val current = find(clinicId, document, deleted = false) ?: return@transaction null
-        val where = { (Patients.clinicId eq clinicId) and (Patients.document eq document) }
+        val old = current.document
+        val where = { (Patients.clinicId eq clinicId) and (Patients.document eq old) }
         val version = Patients.selectAll().where(where).single()[Patients.version]
         // What the Patients row will hold, compared without the clinical fields (R-14: those are versioned in setClinical).
         val next = p.copy(
-            document = current.document, branchId = current.branchId, branchName = current.branchName,
+            branchId = current.branchId, branchName = current.branchName, uid = current.uid,
             clinicId = current.clinicId, contactErasedAt = current.contactErasedAt, catastrophic = current.catastrophic,
         )
         val personalChanged = next.withoutClinical() != current.withoutClinical()
+        val now = System.currentTimeMillis()
         if (personalChanged) {
             PatientVersions.insert {
                 it[PatientVersions.clinicId] = clinicId
-                it[PatientVersions.document] = document
+                it[PatientVersions.document] = old
                 it[PatientVersions.version] = version
                 it[data] = Json.encodeToString(current.withoutClinical()) // R-14: clinical history is kept apart, below
                 it[replacedBy] = by
-                it[replacedAt] = System.currentTimeMillis()
+                it[replacedAt] = now
+            }
+            if (p.document != old) {
+                reserveDocument(clinicId, p.document, p.documentType, current.uid!!, by, now)
+                PatientClinical.update({ (PatientClinical.clinicId eq clinicId) and (PatientClinical.document eq old) }) { it[PatientClinical.document] = p.document }
             }
             Patients.update(where) {
+                it[Patients.document] = p.document
                 it.setNames(p)
                 it[Patients.documentType] = p.documentType?.name
                 it[birthDate] = p.birthDate.toString()
@@ -246,16 +284,18 @@ class PatientService(private val db: Database) {
                 it[Patients.version] = version + 1
             }
         }
+        val document = next.document
         val clinicalChanged = !keepClinical && setClinical(clinicId, document, p, by)
         if (personalChanged || clinicalChanged) logAccess(by, clinicId, document, AccessAction.UPDATE) // R-22
+        if (document != old) logAccess(by, clinicId, old, AccessAction.DOCUMENT_CHANGED)
         find(clinicId, document, deleted = false)
     }
 
     /** Soft delete of a patient of [clinicId]. Returns it as it was, or null if there is no such (live) patient. */
     fun delete(clinicId: Long, document: String, by: String): PatientSummary? = transaction(db) {
         val patient = find(clinicId, document, deleted = false) ?: return@transaction null
-        Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) { it[deletedAt] = System.currentTimeMillis() }
-        logAccess(by, clinicId, document, AccessAction.DELETE) // R-22
+        Patients.update({ Patients.uid eq patient.uid!! }) { it[deletedAt] = System.currentTimeMillis() }
+        logAccess(by, clinicId, patient.document, AccessAction.DELETE) // R-22
         patient
     }
 
@@ -268,7 +308,7 @@ class PatientService(private val db: Database) {
      * logged as ERASE_CONTACT (R-22), in the same transaction. Not undoable. Null if there is no such live patient.
      */
     fun eraseContact(clinicId: Long, document: String, by: String): PatientSummary? = transaction(db) {
-        live(listOf(clinicId), document) ?: return@transaction null
+        val document = (live(listOf(clinicId), document) ?: return@transaction null).document
         val now = System.currentTimeMillis()
         clearContact(clinicId, document, now)
         ErasureRequests.insert {
@@ -283,9 +323,9 @@ class PatientService(private val db: Database) {
 
     /** Undoes [delete]. Null if there is no such deleted patient. */
     fun restore(clinicId: Long, document: String, by: String): PatientSummary? = transaction(db) {
-        find(clinicId, document, deleted = true) ?: return@transaction null
-        Patients.update({ (Patients.clinicId eq clinicId) and (Patients.document eq document) }) { it[deletedAt] = null }
-        logAccess(by, clinicId, document, AccessAction.RESTORE) // R-22
+        val patient = find(clinicId, document, deleted = true) ?: return@transaction null
+        Patients.update({ Patients.uid eq patient.uid!! }) { it[deletedAt] = null }
+        logAccess(by, clinicId, patient.document, AccessAction.RESTORE) // R-22
         find(clinicId, document, deleted = false)
     }
 
@@ -344,13 +384,9 @@ class PatientService(private val db: Database) {
         this[PatientClinical.catastrophic] = p.catastrophic
     }
 
+    /** A16: by its current or an earlier document. */
     private fun find(clinicId: Long, document: String, deleted: Boolean): PatientSummary? =
-        patientRows.selectAll()
-            .where {
-                (Patients.clinicId eq clinicId) and (Patients.document eq document) and
-                    (if (deleted) Patients.deletedAt.isNotNull() else Patients.deletedAt.isNull())
-            }
-            .singleOrNull()?.let(::toPatient)
+        patientKey(listOf(clinicId), document, deleted)?.let { patientRows.selectAll().where { Patients.uid eq it.uid }.single().let(::toPatient) }
 
     private fun UpdateBuilder<*>.setNames(p: PatientSummary) {
         this[Patients.firstSurname] = p.firstSurname
@@ -399,6 +435,7 @@ class PatientService(private val db: Database) {
         branchName = r.getOrNull(Branches.name),
         clinicId = r[Patients.clinicId],
         contactErasedAt = r[Patients.contactErasedAt],
+        uid = r[Patients.uid],
     )
 }
 
@@ -504,19 +541,28 @@ fun Route.patientRoutes(service: PatientService, scope: (ApplicationCall) -> Pai
             // copies too. ponytail: the server can't prove the patient exists elsewhere; the CREATE line keeps who sent
             // it, and the app asks for the representative on the first edit.
             val syncCopy = call.request.headers[SYNC_COPY_HEADER] == "1"
+            requireValidUids(received.uid)
             val errors = received.validate(existingDocuments = emptySet(), today = today(), branchIds = branchIds, representativeRequired = !syncCopy)
-            when {
-                errors.isNotEmpty() -> call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
-                !service.create(clinic.id, patient, call.owner, sharedWith = visible) ->
-                    call.respond(HttpStatusCode.Conflict, listOf(PatientError.DOCUMENT_TAKEN.name))
-                else -> call.respond(HttpStatusCode.Created, clinic.shown(patient.copy(clinicId = clinic.id)))
-            }
+            if (errors.isNotEmpty()) return@post call.respond(HttpStatusCode.BadRequest, errors.map { it.name })
+            // A08, A16: the same patient sent again (a retry, a double click) answers the stored one.
+            received.uid?.let { service.byUid(visible, it) }?.let { return@post call.respond(clinic.shown(it)) }
+            val uid = service.create(clinic.id, patient, call.owner, sharedWith = visible)
+                ?: return@post call.respond(HttpStatusCode.Conflict, listOf(PatientError.DOCUMENT_TAKEN.name))
+            call.respond(HttpStatusCode.Created, clinic.shown(patient.copy(clinicId = clinic.id, uid = uid)))
         }
         // Any role may edit (it works with patients): the replaced version is kept (R-12) with who replaced it (R-11).
         put("/{document}") {
-            val (clinic, _) = scope(call) ?: return@put call.respond(HttpStatusCode.NotFound)
+            val (clinic, visible) = scope(call) ?: return@put call.respond(HttpStatusCode.NotFound)
             val document = call.parameters["document"].orEmpty()
-            val sent = (call.receivePatient(clinic) ?: return@put).copy(document = document)
+            val received = call.receivePatient(clinic) ?: return@put
+            // A16 (R-02): a different document in the body corrects it; one any patient ever had is taken (R-03).
+            val current = service.current(clinic.id, document) ?: return@put call.respond(HttpStatusCode.NotFound)
+            val sent = received.copy(document = received.document.ifBlank { current.document })
+            if (sent.document != current.document) {
+                val wrong = documentChangeErrors(current.documentType, sent.documentType)
+                if (wrong.isNotEmpty()) return@put call.respond(HttpStatusCode.BadRequest, wrong.map { it.name })
+                if (service.documentTaken(visible, sent.document)) return@put call.respond(HttpStatusCode.Conflict, listOf(PatientError.DOCUMENT_TAKEN.name))
+            }
             // R-06 (C24): an update can't leave a minor or incapable patient without a representative, unless the stored
             // record already lacked one (from before R-06): that one stays saveable, so sync and other changes (say the
             // catastrophic mark) keep working, until someone fills it in from the app's form, which asks for it.

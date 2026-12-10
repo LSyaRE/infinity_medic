@@ -23,15 +23,15 @@ internal sealed interface UidMatch {
 
 /**
  * A08: [uid] looked up in a clinical record table by its columns. [UidMatch.Same] only when the stored row is
- * [by]'s record of the same patient ([clinicId], [document]). Runs in the caller's transaction.
+ * [by]'s record of the same patient ([clinicId], one of its [documents], A16). Runs in the caller's transaction.
  */
 internal fun uidMatch(
     uid: String?, uidColumn: Column<String>, idColumn: Column<Long>,
     clinicColumn: Column<Long>, documentColumn: Column<String>, authorColumn: Column<String>,
-    clinicId: Long, document: String, by: String,
+    clinicId: Long, documents: List<String>, by: String,
 ): UidMatch {
     val row = uid?.let { uidColumn.table.selectAll().where { uidColumn eq it }.singleOrNull() } ?: return UidMatch.None
-    val same = row[clinicColumn] == clinicId && row[documentColumn] == document && row[authorColumn] == by
+    val same = row[clinicColumn] == clinicId && row[documentColumn] in documents && row[authorColumn] == by
     return if (same) UidMatch.Same(row[idColumn]) else UidMatch.Taken
 }
 

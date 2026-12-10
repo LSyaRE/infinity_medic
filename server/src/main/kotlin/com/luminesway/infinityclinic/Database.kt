@@ -116,7 +116,10 @@ object Members : Table("members") {
  */
 object Patients : Table("patients") {
     val clinicId = long("clinic_id").references(Clinics.id)
+    /** R-02: the current document; A16: an attribute that can be corrected, every one it had is in [PatientDocuments]. */
     val document = varchar("document", 32)
+    /** A16 (R-03): the patient's identity, the same on every server; made like [Clinics.uid] (A08), never changes. */
+    val uid = varchar("uid", UID_LENGTH).clientDefault { newUid() }.uniqueIndex()
     // R-01: names as on the cédula. 200, not MAX_NAME_PART: first_name holds whole names from before the split.
     val firstSurname = varchar("first_surname", 200)
     val secondSurname = varchar("second_surname", 200).nullable()
@@ -146,6 +149,22 @@ object Patients : Table("patients") {
     val version = integer("version").default(1)
     /** R-32: the latest [ErasureRequests] row's time, so lists carry it without a join. */
     val contactErasedAt = long("contact_erased_at").nullable()
+    override val primaryKey = PrimaryKey(clinicId, document)
+}
+
+/**
+ * R-02, R-03, R-12 (A16): every document a patient has had in its clinic, current or earlier, to its [Patients.uid].
+ * A document stays reserved here for good, so the clinical rows keep the one they were written with and still find
+ * their patient, and a paper record with an old number too. Insert-only; erased with the clinic (R-33).
+ */
+object PatientDocuments : Table("patient_documents") {
+    val clinicId = long("clinic_id")
+    val document = varchar("document", 32)
+    val documentType = varchar("document_type", 16).nullable()
+    val patientUid = varchar("patient_uid", UID_LENGTH).index()
+    /** When it became the patient's document, and who gave it (R-11). */
+    val since = long("since")
+    val by = varchar("by", 320)
     override val primaryKey = PrimaryKey(clinicId, document)
 }
 
@@ -429,7 +448,7 @@ object ServerMeta : Table("server_meta") {
  * a new table or column is a `V<n>__*.sql` in `db/migration/sqlite/` and in `db/migration/postgres/`.
  */
 internal val ALL_TABLES: Array<Table> = arrayOf(
-    Users, Clinics, Branches, Patients, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
+    Users, Clinics, Branches, Patients, PatientDocuments, Members, PatientVersions, PatientClinical, PatientClinicalVersions, Incidents,
     IncidentAcks, AccessLogTable, Consultations, ConsultationDiagnoses, RestCertificates, Prescriptions, Consents,
     ConsentAttachments, ErasureRequests, ClinicExports, ServerMeta, Sessions,
 )

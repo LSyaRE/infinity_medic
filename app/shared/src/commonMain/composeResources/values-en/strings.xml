@@ -308,6 +308,7 @@
     <string name="access_action_log_broken">The log was altered before the restore; copy kept</string>
     <string name="access_action_sync_pull">Synced</string>
     <string name="access_action_list">Viewed the patient list</string>
+    <string name="access_action_document_changed">Corrected the document (it was this one)</string>
     <string name="action_more">More options</string>
     <string name="patient_export">Export patient data</string>
     <string name="patient_delete">Delete patient</string>

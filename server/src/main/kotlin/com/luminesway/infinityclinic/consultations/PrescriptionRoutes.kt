@@ -6,6 +6,8 @@ import com.luminesway.infinityclinic.Consultations
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.Prescriptions
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.patients.documentsOf
+import com.luminesway.infinityclinic.patients.patientKey
 import com.luminesway.infinityclinic.UidMatch
 import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.requireValidUids
@@ -76,16 +78,17 @@ class PrescriptionService(private val db: Database) {
      * With [syncPull] (the desktop sync, [com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER]) it logs [logSyncPull] instead (A02).
      */
     fun list(clinicIds: List<Long>, document: String, by: String, syncPull: Boolean = false): List<Prescription>? = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
         logRead(by, clinicId, document, syncPull)
         toPrescriptions(rowsOf(clinicId, document))
     }
 
     /** R-02/R-43: the stored document type of a live patient among [clinicIds]; null if none, or from before R-02. */
     fun documentType(clinicIds: List<Long>, document: String): DocumentType? = transaction(db) {
-        Patients.selectAll()
-            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
-            .firstOrNull()?.get(Patients.documentType)?.let(DocumentType::valueOf)
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        Patients.selectAll().where { Patients.uid eq key.uid }.single()[Patients.documentType]?.let(DocumentType::valueOf)
     }
 
     /**
@@ -98,8 +101,10 @@ class PrescriptionService(private val db: Database) {
     fun create(
         clinicIds: List<Long>, document: String, p: Prescription, by: String, syncedAt: Long? = null, isClinicAdmin: Boolean = false,
     ): Outcome = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
-        when (val m = uidMatch(p.uid, Prescriptions.uid, Prescriptions.id, Prescriptions.clinicId, Prescriptions.document, Prescriptions.authorEmail, clinicId, document, by)) {
+        val key = patientKey(clinicIds, document) ?: return@transaction Outcome.NoPatient
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
+        when (val m = uidMatch(p.uid, Prescriptions.uid, Prescriptions.id, Prescriptions.clinicId, Prescriptions.document, Prescriptions.authorEmail, clinicId, key.documents, by)) {
             // A08: sent again (a retry, a double click, a second sync): the stored one, with no new log line (R-22).
             is UidMatch.Same -> return@transaction Outcome.Existing(toPrescriptions(rowsOf(clinicId, document)).single { it.id == m.id })
             UidMatch.Taken -> return@transaction Outcome.UidTaken
@@ -115,7 +120,7 @@ class PrescriptionService(private val db: Database) {
         val voiding = p.status == PrescriptionStatus.ANULADA
         val consultationId = if (voiding) original!![Prescriptions.consultationId] else p.consultationId
         Consultations.selectAll()
-            .where { (Consultations.id eq consultationId) and (Consultations.clinicId eq clinicId) and (Consultations.document eq document) }
+            .where { (Consultations.id eq consultationId) and (Consultations.clinicId eq clinicId) and (Consultations.document inList documentsOf(clinicId, document)) }
             .singleOrNull() ?: return@transaction Outcome.NoConsultation
         if (p.controlled && !voiding &&
             ConsultationDiagnoses.selectAll().where { ConsultationDiagnoses.consultationId eq consultationId }.empty()
@@ -151,9 +156,9 @@ class PrescriptionService(private val db: Database) {
      * EMITIDA prescription of a live patient among [clinicIds]. A voided or reissued one prints marked as not valid.
      */
     fun pdf(clinicIds: List<Long>, document: String, id: Long, by: String, now: Long = System.currentTimeMillis()): ByteArray? = transaction(db) {
-        val row = patients.patientRows.selectAll()
-            .where { (Patients.clinicId inList clinicIds) and (Patients.document eq document) and Patients.deletedAt.isNull() }
-            .firstOrNull() ?: return@transaction null
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val document = key.document
+        val row = patients.patientRows.selectAll().where { Patients.uid eq key.uid }.single()
         val patient = patients.toPatient(row)
         val rows = rowsOf(patient.clinicId, document)
         val all = toPrescriptions(rows)
@@ -199,7 +204,7 @@ class PrescriptionService(private val db: Database) {
     }
 
     private fun rowsOf(clinicId: Long, document: String) = Prescriptions.selectAll()
-        .where { (Prescriptions.clinicId eq clinicId) and (Prescriptions.document eq document) }
+        .where { (Prescriptions.clinicId eq clinicId) and (Prescriptions.document inList documentsOf(clinicId, document)) }
         .orderBy(Prescriptions.id).toList()
 }
 

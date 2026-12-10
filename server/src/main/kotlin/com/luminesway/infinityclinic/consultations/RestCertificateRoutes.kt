@@ -6,6 +6,8 @@ import com.luminesway.infinityclinic.Consultations
 import com.luminesway.infinityclinic.Patients
 import com.luminesway.infinityclinic.RestCertificates
 import com.luminesway.infinityclinic.Users
+import com.luminesway.infinityclinic.patients.documentsOf
+import com.luminesway.infinityclinic.patients.patientKey
 import com.luminesway.infinityclinic.UidMatch
 import com.luminesway.infinityclinic.newUid
 import com.luminesway.infinityclinic.requireValidUids
@@ -78,7 +80,9 @@ class RestCertificateService(private val db: Database) {
      * With [syncPull] (the desktop sync, [com.luminesway.infinityclinic.patients.SYNC_PULL_HEADER]) it logs [logSyncPull] instead (A02).
      */
     fun list(clinicIds: List<Long>, document: String, by: String, syncPull: Boolean = false): List<RestCertificate>? = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
         logRead(by, clinicId, document, syncPull)
         certificatesOf(clinicId, document)
     }
@@ -90,8 +94,10 @@ class RestCertificateService(private val db: Database) {
      * ([syncedCreatedAt]), kept with its [RestCertificate.issuer] copy (whose specialty then sets the limit).
      */
     fun create(clinic: Clinic, clinicIds: List<Long>, document: String, c: RestCertificate, by: String, syncedAt: Long? = null): Outcome = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction Outcome.NoPatient
-        when (val m = uidMatch(c.uid, RestCertificates.uid, RestCertificates.id, RestCertificates.clinicId, RestCertificates.document, RestCertificates.authorEmail, clinicId, document, by)) {
+        val key = patientKey(clinicIds, document) ?: return@transaction Outcome.NoPatient
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
+        when (val m = uidMatch(c.uid, RestCertificates.uid, RestCertificates.id, RestCertificates.clinicId, RestCertificates.document, RestCertificates.authorEmail, clinicId, key.documents, by)) {
             // A08: sent again (a retry, a double click, a second sync): the stored one, with no new log line (R-22).
             is UidMatch.Same -> return@transaction Outcome.Existing(certificatesOf(clinicId, document).single { it.id == m.id })
             UidMatch.Taken -> return@transaction Outcome.UidTaken
@@ -99,7 +105,7 @@ class RestCertificateService(private val db: Database) {
         }
         val consultation = toConsultations(
             Consultations.selectAll().where {
-                (Consultations.id eq c.consultationId) and (Consultations.clinicId eq clinicId) and (Consultations.document eq document)
+                (Consultations.id eq c.consultationId) and (Consultations.clinicId eq clinicId) and (Consultations.document inList documentsOf(clinicId, document))
             }.toList(),
         ).singleOrNull() ?: return@transaction Outcome.NoConsultation
         val typology = consultation.branchId?.let { id -> Branches.selectAll().where { Branches.id eq id }.singleOrNull() }
@@ -113,7 +119,7 @@ class RestCertificateService(private val db: Database) {
         if (errors.isNotEmpty()) return@transaction Outcome.Invalid(errors)
         c.replacesId?.let { original ->
             RestCertificates.selectAll()
-                .where { (RestCertificates.id eq original) and (RestCertificates.clinicId eq clinicId) and (RestCertificates.document eq document) }
+                .where { (RestCertificates.id eq original) and (RestCertificates.clinicId eq clinicId) and (RestCertificates.document inList documentsOf(clinicId, document)) }
                 .singleOrNull() ?: return@transaction Outcome.NoOriginal
             if (!RestCertificates.selectAll().where { RestCertificates.replacesId eq original }.empty()) return@transaction Outcome.AlreadyReplaced
         }
@@ -152,7 +158,9 @@ class RestCertificateService(private val db: Database) {
      * a PRINT by [by] (R-22). Null, and nothing logged, if there is no such certificate.
      */
     fun pdf(clinicIds: List<Long>, document: String, id: Long, by: String, now: Long = System.currentTimeMillis()): ByteArray? = transaction(db) {
-        val clinicId = patientClinic(clinicIds, document) ?: return@transaction null
+        val key = patientKey(clinicIds, document) ?: return@transaction null
+        val clinicId = key.clinicId
+        val document = key.document // A16: the current one for new rows and log lines; reads take key.documents
         val cert = certificatesOf(clinicId, document).singleOrNull { it.id == id } ?: return@transaction null
         val patientRow = patients.patientRows.selectAll()
             .where { (Patients.clinicId eq clinicId) and (Patients.document eq document) }.single()
@@ -200,7 +208,7 @@ class RestCertificateService(private val db: Database) {
 
     private fun certificatesOf(clinicId: Long, document: String): List<RestCertificate> {
         val rows = RestCertificates.selectAll()
-            .where { (RestCertificates.clinicId eq clinicId) and (RestCertificates.document eq document) }
+            .where { (RestCertificates.clinicId eq clinicId) and (RestCertificates.document inList documentsOf(clinicId, document)) }
             .orderBy(RestCertificates.id, SortOrder.ASC).toList()
         return toRestCertificates(rows)
     }

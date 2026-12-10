@@ -109,7 +109,7 @@ class SyncTest {
 
         val thereDb = connectDatabase(therePath, dbKey)
         transaction(thereDb) { // a backup from before Ana
-            for (t in listOf(Patients, PatientVersions, PatientClinical, PatientClinicalVersions)) exec("DELETE FROM ${t.tableName}")
+            for (t in listOf(Patients, PatientDocuments, PatientVersions, PatientClinical, PatientClinicalVersions)) exec("DELETE FROM ${t.tableName}")
         }
         renewEpoch(thereDb)
         sync(state)

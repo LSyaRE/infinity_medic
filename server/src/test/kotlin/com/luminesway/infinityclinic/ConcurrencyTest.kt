@@ -13,6 +13,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -26,7 +27,7 @@ class ConcurrencyTest {
         val db = testDatabase()
         val clinic = (ClinicService(db).create("doc@c.ec", Clinic(name = "Norte")) as ClinicService.Created.New).clinic
         val base = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1))
-        assertTrue(PatientService(db).create(clinic.id, base, "doc@c.ec"))
+        assertNotNull(PatientService(db).create(clinic.id, base, "doc@c.ec"))
         val pool = Executors.newFixedThreadPool(2)
         listOf("Ana", "Eva").map { n -> pool.submit<PatientSummary?> { PatientService(db).update(clinic.id, "1700000001", base.copy(firstName = n), "doc@c.ec") } }
             .forEach { it.get() } // R-12: both edits land, neither fails
