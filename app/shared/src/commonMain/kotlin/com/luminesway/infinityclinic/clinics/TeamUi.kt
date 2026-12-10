@@ -182,7 +182,7 @@ fun TeamScreen(
                 list == null && loadFailed -> Column {
                     Text(stringResource(Res.string.team_load_failed), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+                    OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
                 }
                 list == null -> CircularProgressIndicator()
                 else -> Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {

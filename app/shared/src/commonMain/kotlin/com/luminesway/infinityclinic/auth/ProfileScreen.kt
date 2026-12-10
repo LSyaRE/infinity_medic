@@ -59,6 +59,8 @@ fun ProfileAvatar(profile: Profile, size: Dp, modifier: Modifier = Modifier) {
  * and the account (sign-in e-mail, closing it). Same form language as the clinic editor: titled sections, one save
  * for the profile, errors after the first attempt. Security changes have their own confirmation instead of Guardar.
  * [profile] null = still loading (or failed: [onRetry]). [onSaved] gets what the server stored.
+ * Its «Guardar cambios» sits in the page's title row: each increment of [saveRequests] (that button or Ctrl/⌘+S) saves,
+ * and [onDirtyChange] / [onSavingChange] keep that button and «Cambios sin guardar» up to date.
  */
 @Composable
 fun ProfileScreen(
@@ -69,6 +71,7 @@ fun ProfileScreen(
     onRetry: () -> Unit,
     onSaved: (Profile) -> Unit,
     onDirtyChange: (Boolean) -> Unit,
+    onSavingChange: (Boolean) -> Unit,
     saveRequests: Int,
     notify: (String) -> Unit, // shown by the caller: this form is rebuilt from the saved profile
     onDeleteAccount: () -> Unit,
@@ -76,12 +79,12 @@ fun ProfileScreen(
 ) {
     when {
         profile != null -> key(profile) {
-            ProfileForm(session, clinic, profile, onSaved, onDirtyChange, saveRequests, notify, onDeleteAccount, onSessionExpired)
+            ProfileForm(session, clinic, profile, onSaved, onDirtyChange, onSavingChange, saveRequests, notify, onDeleteAccount, onSessionExpired)
         }
         loadFailed -> Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(stringResource(Res.string.profile_load_failed), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onRetry) { Text(stringResource(Res.string.server_retry)) }
+            OutlinedButton(onClick = onRetry) { Text(stringResource(Res.string.server_retry)) }
         }
         else -> Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     }
@@ -95,6 +98,7 @@ private fun ProfileForm(
     initial: Profile,
     onSaved: (Profile) -> Unit,
     onDirtyChange: (Boolean) -> Unit,
+    onSavingChange: (Boolean) -> Unit,
     saveRequests: Int,
     notify: (String) -> Unit, // shown by the caller: this form is rebuilt from the saved profile
     onDeleteAccount: () -> Unit,
@@ -123,6 +127,7 @@ private fun ProfileForm(
     val errors = draft.validate()
     val dirty = draft.cleaned() != initial.cleaned()
     LaunchedEffect(dirty) { onDirtyChange(dirty) }
+    LaunchedEffect(saving) { onSavingChange(saving) }
     // "Máximo %d caracteres" for a field, only once the user has tried to save.
     @Composable
     fun message(error: ProfileError, max: Int): String? =
@@ -255,25 +260,6 @@ private fun ProfileForm(
                             second = { ClinicField(license, { license = it }, Res.string.profile_license, it, error = tooLong?.takeIf { license.trim().length > MAX_CONTACT }) },
                         )
                     }
-
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
-                        if (dirty) {
-                            Text(
-                                stringResource(Res.string.clinic_unsaved),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(end = 16.dp),
-                            )
-                        }
-                        LoadingButton(
-                            stringResource(Res.string.profile_save),
-                            loading = saving,
-                            onClick = submit,
-                            enabled = dirty && !readingImage,
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
 
                     FormSection(Res.string.profile_section_security) {
                         SettingRow(Res.string.profile_password, Res.string.profile_password_hint) {

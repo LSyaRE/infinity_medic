@@ -90,7 +90,7 @@ internal fun BackupSection(backups: Backups, email: String, modifier: Modifier =
         }
         if (pending) Text(stringResource(Res.string.backup_restore_pending), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            OutlinedButton(
                 onClick = { busy = true; scope.launch { withContext(Dispatchers.Default) { backups.backUp() }; reload() } },
                 enabled = !busy,
             ) { Text(stringResource(Res.string.backup_now)) }

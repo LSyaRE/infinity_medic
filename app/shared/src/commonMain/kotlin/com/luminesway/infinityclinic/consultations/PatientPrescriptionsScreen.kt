@@ -72,13 +72,18 @@ fun PatientPrescriptionsScreen(
     val pagination = rememberPagination(timeline, PageSize)
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        SectionHeader(stringResource(Res.string.prescriptions_title), onBack)
+        SectionHeader(stringResource(Res.string.option_prescriptions_title), onBack)
+        // Read-only here: say where they are written instead of leaving the reader looking for a button.
+        Text(
+            stringResource(Res.string.prescriptions_issued_from_history), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+        )
         Spacer(Modifier.height(16.dp))
         when {
             failed -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(Res.drawable.ic_cloud_off, Res.string.prescriptions_error_title, Res.string.consultations_error_body)
                 Spacer(Modifier.height(20.dp))
-                Button(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
             }
             all == null -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             timeline.isEmpty() -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

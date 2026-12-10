@@ -31,7 +31,8 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * The informed consents (R-15, form 024) taken in one consultation, below its card. Anyone who sees clinical data
+ * The informed consents (R-15, form 024) taken in one consultation, below its card, shown while [expanded] (the card's
+ * documents toggle). «Consentimiento» on the card sends [newRequests]: each increment opens the form. Anyone who sees clinical data
  * sees them, prints them and adds the signed scan once; only [canRecord] professionals record or revoke them.
  * R-12: nothing is edited; a revoked consent stays, marked, and its revocation prints on its own.
  *
@@ -54,6 +55,8 @@ internal fun ConsentSection(
     snackbar: SnackbarHostState,
     onChanged: () -> Unit,
     onSessionExpired: () -> Unit,
+    expanded: Boolean,
+    newRequests: Int,
 ) {
     val api = remember { ConsentApi() }
     val scope = rememberCoroutineScope()
@@ -62,7 +65,7 @@ internal fun ConsentSection(
     var attaching by remember { mutableStateOf<Consent?>(null) }
     var saving by remember { mutableStateOf(false) }
     val shown = consents.filter { it.status != ConsentStatus.REVOCADO && it.consultationId in consultationIds }
-    if (shown.isEmpty() && !canRecord) return
+    LaunchedEffect(newRequests) { if (newRequests > 0 && canRecord) creating = true }
 
     suspend fun notify(text: StringResource) {
         snackbar.currentSnackbarData?.dismiss()
@@ -110,11 +113,7 @@ internal fun ConsentSection(
         }
     }
 
-    Column(Modifier.padding(start = 24.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.consents_title), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (canRecord) TextButton(onClick = { creating = true }) { Text(stringResource(Res.string.consent_new)) }
-        }
+    if (expanded) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { c ->
             val revocation = consents.firstOrNull { it.id == c.replacedById }
             ConsentCard(

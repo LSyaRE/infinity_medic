@@ -36,41 +36,55 @@ enum class PatientSection(val title: StringResource, val description: StringReso
 fun visibleSections(showClinical: Boolean): List<PatientSection> = PatientSection.entries.filter { showClinical || !it.clinical }
 
 /**
- * Selected patient: identity header plus one button per record section.
- * Without [showClinical] (R-21: reception and administration) the clinical sections aren't offered.
- * [onEdit], [onDownloadPdf] (R-40), [onExport] (R-41), [onToggleCatastrophic], [onEraseContact] and [onDelete] go in the ⋮
- * menu; null leaves the option out.
+ * Selected patient, under its [com.luminesway.infinityclinic.ui.PatientBand]: what needs fixing in the record, then one
+ * button per record section. Without [showClinical] (R-21: reception and administration) the clinical sections and the
+ * catastrophic-disease note aren't shown; R-08 still applies to them through the band (document instead of name).
  *
- * R-08: a catastrophic patient is headed by document ([PatientSummary.displayLabel]); the name only shows once
- * [nameShown], after the caller logged [onShowName] (R-22).
- *
- * @param onShowName called from the «Show name» button, offered while a catastrophic patient's name is hidden.
- * @param onToggleCatastrophic marks or unmarks the catastrophic disease; null for staff outside the health chain (R-21).
- * @param onEraseContact the «Data erasure request» option (R-32), called before any confirmation; null for all but the administrator.
- * @param onShowVersions opens the change history (R-12, [PatientVersionsDialog]) from the ⋮ menu.
- * @param onEdit the «Edit» option, which opens [NewPatientDialog] on this patient; null where the patient can't be
- * edited from here (a sharing clinic's).
+ * @param onShowName called from the «Show name» button, offered while a catastrophic patient's name is hidden; the
+ *   caller logs it (R-22) and then passes [nameShown].
  */
 @Composable
 fun PatientOverview(
     patient: PatientSummary,
     onSectionClick: (PatientSection) -> Unit,
-    onClose: () -> Unit,
-    onDelete: (() -> Unit)? = null,
-    onExport: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
     showClinical: Boolean = true,
-    onDownloadPdf: (() -> Unit)? = null,
     nameShown: Boolean = false,
     onShowName: (() -> Unit)? = null,
-    onToggleCatastrophic: (() -> Unit)? = null,
-    onEraseContact: (() -> Unit)? = null,
-    onShowVersions: (() -> Unit)? = null,
-    onEdit: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        PatientHeader(patient, onClose, onDelete, onExport, onDownloadPdf, nameShown, onShowName, onToggleCatastrophic, onEraseContact, onShowVersions, onEdit)
-        Spacer(Modifier.height(24.dp))
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 96.dp)) {
+        if (patient.catastrophic) {
+            // R-21: that the patient has a catastrophic disease is clinical data.
+            if (showClinical) Text(stringResource(Res.string.patient_catastrophic), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            if (!nameShown && onShowName != null) {
+                TextButton(onClick = onShowName, modifier = Modifier.offset(x = (-12).dp)) { Text(stringResource(Res.string.patient_show_name)) }
+            }
+        }
+        // R-01: a name from before surnames were separate, still whole in the first name.
+        if (patient.nameNeedsReview) {
+            Text(stringResource(Res.string.patient_name_needs_review), style = MaterialTheme.typography.bodyMedium, color = colors.error)
+        }
+        // R-02: from before document types, and not a valid cédula, so no type could be assumed.
+        if (patient.documentType == null) {
+            Text(stringResource(Res.string.patient_document_type_missing), style = MaterialTheme.typography.bodyMedium, color = colors.error)
+        }
+        // R-06: a minor or legally incapable patient without (all of) their representative, e.g. from before R-06.
+        if (patient.missingRepresentative(today())) {
+            Text(stringResource(Res.string.patient_representative_missing), style = MaterialTheme.typography.bodyMedium, color = colors.error)
+        }
+        // R-06: who signs for the patient.
+        val representative = listOfNotNull(
+            patient.representativeName, patient.representativeRelation?.let { "($it)" }, patient.representativeDocument, patient.representativePhone,
+        )
+        if (representative.isNotEmpty()) {
+            Text(
+                stringResource(Res.string.patient_representative, representative.joinToString(" · ")),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
         BoxWithConstraints {
             val columns = when {
                 maxWidth >= 720.dp -> 3
@@ -91,88 +105,43 @@ fun PatientOverview(
     }
 }
 
+/**
+ * The ⋮ of the open patient, at the end of its band on the overview. Each option is left out when its callback is null.
+ *
+ * @param onEdit opens [NewPatientDialog] on this patient; null where it can't be edited from here (a sharing clinic's).
+ * @param onDownloadPdf the clinical history as PDF (R-40); null outside the health chain (R-21).
+ * @param onExport the patient's data as a file (R-41); null outside the health chain.
+ * @param onShowVersions opens the change history (R-12, [PatientVersionsDialog]).
+ * @param onToggleCatastrophic marks or unmarks the catastrophic disease (R-08); null outside the health chain (R-21).
+ * @param onEraseContact the «Data erasure request» option (R-32), called before any confirmation; null for all but the administrator.
+ * @param onDelete the logical delete, confirmed by the caller (R-30).
+ */
 @Composable
-private fun PatientHeader(
+fun PatientMenu(
     patient: PatientSummary,
-    onClose: () -> Unit,
-    onDelete: (() -> Unit)?,
-    onExport: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
     onDownloadPdf: (() -> Unit)?,
-    nameShown: Boolean,
-    onShowName: (() -> Unit)?,
+    onExport: (() -> Unit)?,
+    onShowVersions: (() -> Unit)?,
     onToggleCatastrophic: (() -> Unit)?,
     onEraseContact: (() -> Unit)?,
-    onShowVersions: (() -> Unit)?,
-    onEdit: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(56.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
-            Text(patient.initials, style = MaterialTheme.typography.titleMedium, color = colors.onPrimary)
-        }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(if (nameShown) patient.fullName else patient.displayLabel, style = MaterialTheme.typography.headlineSmall)
-            if (patient.catastrophic) {
-                Text(stringResource(Res.string.patient_catastrophic), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                if (!nameShown && onShowName != null) {
-                    TextButton(onClick = onShowName) { Text(stringResource(Res.string.patient_show_name)) }
-                }
-            }
-            // R-01: a name from before surnames were separate, still whole in the first name.
-            if (patient.nameNeedsReview) {
-                Text(stringResource(Res.string.patient_name_needs_review), style = MaterialTheme.typography.bodyMedium, color = colors.error)
-            }
-            // R-02: from before document types, and not a valid cédula, so no type could be assumed.
-            if (patient.documentType == null) {
-                Text(stringResource(Res.string.patient_document_type_missing), style = MaterialTheme.typography.bodyMedium, color = colors.error)
-            }
-            // R-06: a minor or legally incapable patient without (all of) their representative, e.g. from before R-06.
-            if (patient.missingRepresentative(today())) {
-                Text(stringResource(Res.string.patient_representative_missing), style = MaterialTheme.typography.bodyMedium, color = colors.error)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(Res.string.patient_meta, patient.document, patient.age),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
-            patient.branchName?.let {
-                Text(
-                    stringResource(Res.string.patient_branch, it),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            // R-06: who signs for the patient.
-            val representative = listOfNotNull(
-                patient.representativeName, patient.representativeRelation?.let { "($it)" }, patient.representativeDocument, patient.representativePhone,
-            )
-            if (representative.isNotEmpty()) {
-                Text(
-                    stringResource(Res.string.patient_representative, representative.joinToString(" · ")),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
-        OverflowMenu(
-            listOfNotNull(
-                onEdit?.let { MenuAction(Res.string.action_edit, onClick = it) },
-                onDownloadPdf?.let { MenuAction(Res.string.patient_download_pdf, onClick = it) },
-                onExport?.let { MenuAction(Res.string.patient_export, onClick = it) },
-                onShowVersions?.let { MenuAction(Res.string.patient_versions, onClick = it) },
-                onToggleCatastrophic?.let {
-                    MenuAction(if (patient.catastrophic) Res.string.patient_unmark_catastrophic else Res.string.patient_mark_catastrophic, onClick = it)
-                },
-                onEraseContact?.let { MenuAction(Res.string.patient_erase_contact, destructive = true, onClick = it) },
-                onDelete?.let { MenuAction(Res.string.patient_delete, destructive = true, onClick = it) },
-            ),
-        )
-        IconButton(onClick = onClose) {
-            Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.patient_close))
-        }
-    }
+    OverflowMenu(
+        listOfNotNull(
+            onEdit?.let { MenuAction(Res.string.action_edit, onClick = it) },
+            onDownloadPdf?.let { MenuAction(Res.string.patient_download_pdf, onClick = it) },
+            onExport?.let { MenuAction(Res.string.patient_export, onClick = it) },
+            onShowVersions?.let { MenuAction(Res.string.patient_versions, onClick = it) },
+            onToggleCatastrophic?.let {
+                MenuAction(if (patient.catastrophic) Res.string.patient_unmark_catastrophic else Res.string.patient_mark_catastrophic, onClick = it)
+            },
+            onEraseContact?.let { MenuAction(Res.string.patient_erase_contact, destructive = true, onClick = it) },
+            onDelete?.let { MenuAction(Res.string.patient_delete, destructive = true, onClick = it) },
+        ),
+        modifier,
+    )
 }
 
 @Composable

@@ -69,8 +69,7 @@ private val Sex.label: StringResource get() = if (this == Sex.MALE) Res.string.n
  * The representative group only shows when there is one; the others say so when empty.
  *
  * @param patient the record as the server returned it on opening (that read is the logged one, R-22).
- * @param onBack back to the patient overview.
- * @param onEdit opens the patient form; null where the patient can't be edited from here (a sharing clinic's).
+ * @param onBack back to the patient overview. «Editar» is the page's main action, drawn by the caller.
  */
 @Composable
 fun PatientPersonalScreen(
@@ -78,13 +77,10 @@ fun PatientPersonalScreen(
     nameShown: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onEdit: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        SectionHeader(stringResource(Res.string.option_personal_title), onBack) {
-            onEdit?.let { Button(onClick = it) { Text(stringResource(Res.string.action_edit)) } }
-        }
+        SectionHeader(stringResource(PatientSection.PERSONAL.title), onBack)
         Spacer(Modifier.height(16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             personalFacts(patient, nameShown).forEach { (group, facts) ->

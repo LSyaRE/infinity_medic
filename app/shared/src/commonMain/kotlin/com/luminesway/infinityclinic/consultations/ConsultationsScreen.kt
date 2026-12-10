@@ -18,6 +18,7 @@ import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.patients.display
+import com.luminesway.infinityclinic.ui.AllergyStrip
 import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.DateField
@@ -30,26 +31,32 @@ import com.luminesway.infinityclinic.ui.OverflowMenu
 import com.luminesway.infinityclinic.ui.StepDialog
 import com.luminesway.infinityclinic.resources.*
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 
 /**
- * A patient's consultations (R-10), opened from the overview's clinical history. Only for staff who see clinical
- * data (R-21): the caller doesn't show it to anyone else, and the server answers 403 anyway.
- * R-12: nothing is edited or deleted; «Corregir» saves a new version and the replaced ones stay visible below it.
- * R-44: the ⋮ of a consultation with diagnoses issues a rest certificate, if [clinic]'s staff type may; the limit uses
- * [specialty] (the signed-in profile's) and the typology of the branch where it took place. Certificates are listed
- * under their consultation.
- * Each consultation lists its prescriptions ([PrescriptionSection], R-43); [canPrescribe] staff may issue them, and
- * their author ([myEmail]) or the clinic's administrator void or reissue them; a controlled one is refused for a
- * [documentType] of [DocumentType.SIN_DOCUMENTO] (R-02, R-43).
- * And its informed consents ([ConsentSection], R-15), which the same professionals record and revoke;
- * [missingRepresentative] blocks them for a minor or incapable patient without a representative on record (R-06).
+ * «Historia clínica»: a patient's consultations (R-10), newest first, opened from the overview. Only for staff who see
+ * clinical data (R-21): the caller doesn't show it to anyone else, and the server answers 403 anyway.
+ * R-12: nothing is edited or deleted; «Corregir» (the card's ⋮) saves a new version and the replaced ones stay
+ * visible below it.
+ *
+ * Each card has a row of verbs for what the viewer may do from it: «Recetar» ([canPrescribe], R-43), «Certificado»
+ * (a consultation with diagnoses, if [clinic]'s staff type may, R-44: the limit uses [specialty] and the typology of
+ * the branch where it took place), «Consentimiento» (R-15) and «Exámenes» ([onOrderExams], F9). What was issued from
+ * it (prescriptions, certificates, consents) sits collapsed under one summary line, each with its own ⋮; their author
+ * ([myEmail]) or the clinic's administrator void or reissue prescriptions; a controlled one is refused for a
+ * [documentType] of [DocumentType.SIN_DOCUMENTO] (R-02, R-43); [missingRepresentative] blocks consents for a minor or
+ * incapable patient without a representative on record (R-06). The forms show the patient's [allergies] on top.
  * R-42 (F3): while [issuerGaps] isn't empty, nothing is issued (prescriptions, reissues, certificates) and, for staff
  * who could issue, a notice above the list says what the profile lacks, with [onOpenProfile] to fill it in.
+ *
+ * @param newRequested «Nueva consulta», the page's main action, was asked: the form opens, then [onNewHandled] runs.
+ * @param onOrderExams opens a new exam order on that consultation; null for staff who don't order exams.
  */
 @Composable
 fun ConsultationsScreen(
@@ -65,8 +72,12 @@ fun ConsultationsScreen(
     modifier: Modifier = Modifier,
     missingRepresentative: Boolean = false,
     documentType: DocumentType? = null,
+    allergies: String? = null,
     issuerGaps: Set<IssuerGap> = emptySet(),
     onOpenProfile: () -> Unit = {},
+    newRequested: Boolean = false,
+    onNewHandled: () -> Unit = {},
+    onOrderExams: ((consultationId: Long) -> Unit)? = null,
 ) {
     val clinicId = clinic.id
     val canIssue = issuerGaps.isEmpty()
@@ -88,6 +99,12 @@ fun ConsultationsScreen(
     // null = closed; otherwise the form, empty or on the version being corrected.
     var draft by remember { mutableStateOf<ConsultationDraft?>(null) }
     var saving by remember { mutableStateOf(false) }
+    LaunchedEffect(newRequested) {
+        if (newRequested) {
+            draft = ConsultationDraft()
+            onNewHandled()
+        }
+    }
 
     LaunchedEffect(clinicId, document, reload) {
         failed = false
@@ -117,9 +134,7 @@ fun ConsultationsScreen(
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        SectionHeader(stringResource(Res.string.consultations_title), onBack) {
-            Button(onClick = { draft = ConsultationDraft() }) { Text(stringResource(Res.string.consultation_new)) }
-        }
+        SectionHeader(stringResource(Res.string.option_history_title), onBack)
         Spacer(Modifier.height(16.dp))
         if (!canIssue && (canPrescribe || maxRestDays(clinic.myStaffType, specialty, null, false) != null)) {
             ProfileIncompleteNotice(issuerGaps, onOpenProfile, Modifier.padding(bottom = 16.dp))
@@ -129,35 +144,57 @@ fun ConsultationsScreen(
             failed -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(Res.drawable.ic_cloud_off, Res.string.consultations_error_title, Res.string.consultations_error_body)
                 Spacer(Modifier.height(20.dp))
-                Button(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
             }
             list == null -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             list.isEmpty() -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 EmptyState(Res.drawable.ic_description, Res.string.consultations_empty_title, Res.string.consultations_empty_body)
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                versionChains(list).forEach { chain ->
-                    val current = chain.first()
-                    Column {
-                        ConsultationChain(
-                            chain, onCorrect = { draft = current.toDraft() },
-                            onCertificate = if (canIssue && current.diagnoses.isNotEmpty() && limitFor(current) != null) ({ certifying = current to null }) else null,
+                versionChains(list).sortedByDescending { it.first().attendedAt ?: it.first().createdAt }.forEach { chain ->
+                    // By the original's id, so each consultation keeps its own state when one is added above it.
+                    key(chain.last().id) {
+                        val current = chain.first()
+                        val ids = chain.map { it.id }.toSet()
+                        var prescribeRequests by remember { mutableStateOf(0) }
+                        var consentRequests by remember { mutableStateOf(0) }
+                        var documentsOpen by remember { mutableStateOf(false) }
+                        val certs = certificates.filter { it.consultationId in ids }
+                        val verbs = listOfNotNull(
+                            if (canPrescribe) CardVerb(Res.string.consultation_verb_prescribe, Res.drawable.ic_pharmacy, enabled = canIssue) { prescribeRequests++ } else null,
+                            if (canIssue && current.diagnoses.isNotEmpty() && limitFor(current) != null) {
+                                CardVerb(Res.string.consultation_verb_certificate, Res.drawable.ic_description) { certifying = current to null }
+                            } else null,
+                            if (clinic.myStaffType.recordsConsents) CardVerb(Res.string.consultation_verb_consent, Res.drawable.ic_check) { consentRequests++ } else null,
+                            onOrderExams?.let { CardVerb(Res.string.consultation_verb_exams, Res.drawable.ic_science) { it(current.id) } },
                         )
-                        certificates.filter { cert -> chain.any { it.id == cert.consultationId } }.forEach { cert ->
-                            RestCertificateRow(
-                                cert, onPdf = { downloadPdf(cert) },
-                                onReplace = if (canIssue && cert.replacedById == null) ({ certifying = chain.first { it.id == cert.consultationId } to cert }) else null,
+                        Column {
+                            ConsultationChain(chain, onCorrect = { draft = current.toDraft() }, verbs = verbs)
+                            DocumentsToggle(
+                                prescriptions = prescriptions.count { it.status == PrescriptionStatus.EMITIDA && it.consultationId in ids },
+                                certificates = certs.size,
+                                consents = consents.count { it.status != ConsentStatus.REVOCADO && it.consultationId in ids },
+                                open = documentsOpen, onToggle = { documentsOpen = !documentsOpen },
                             )
+                            Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (documentsOpen) certs.forEach { cert ->
+                                    RestCertificateRow(
+                                        cert, onPdf = { downloadPdf(cert) },
+                                        onReplace = if (canIssue && cert.replacedById == null) ({ certifying = chain.first { it.id == cert.consultationId } to cert }) else null,
+                                    )
+                                }
+                                PrescriptionSection(
+                                    token, clinicId, document, documentType, prescriptions, ids, current.id,
+                                    current.diagnoses.isNotEmpty(), canPrescribe, myEmail, clinic.isAdmin, snackbar, onChanged = { reload++ }, onSessionExpired,
+                                    expanded = documentsOpen, newRequests = prescribeRequests, allergies = allergies, canIssue = canIssue,
+                                )
+                                ConsentSection(
+                                    token, clinicId, document, consents, ids, current.id,
+                                    clinic.myStaffType.recordsConsents, missingRepresentative, snackbar, onChanged = { reload++ }, onSessionExpired,
+                                    expanded = documentsOpen, newRequests = consentRequests,
+                                )
+                            }
                         }
-                        PrescriptionSection(
-                            token, clinicId, document, documentType, prescriptions, chain.map { it.id }.toSet(), current.id,
-                            current.diagnoses.isNotEmpty(), canPrescribe, myEmail, clinic.isAdmin, snackbar, onChanged = { reload++ }, onSessionExpired,
-                            canIssue = canIssue,
-                        )
-                        ConsentSection(
-                            token, clinicId, document, consents, chain.map { it.id }.toSet(), current.id,
-                            clinic.myStaffType.recordsConsents, missingRepresentative, snackbar, onChanged = { reload++ }, onSessionExpired,
-                        )
                     }
                 }
             }
@@ -167,6 +204,7 @@ fun ConsultationsScreen(
     draft?.let { initial ->
         ConsultationDialog(
             initial = initial,
+            allergies = allergies,
             saving = saving,
             onDismiss = { draft = null },
             onSave = { consultation ->
@@ -215,12 +253,15 @@ fun ConsultationsScreen(
     }
 }
 
-/** The current version of a consultation and, on demand, the ones it replaced. */
+/** A verb on a consultation card: what can be issued from it, with its icon. */
+private class CardVerb(val label: StringResource, val icon: DrawableResource, val enabled: Boolean = true, val onClick: () -> Unit)
+
+/** The current version of a consultation, with its [verbs], and, on demand, the ones it replaced. */
 @Composable
-private fun ConsultationChain(chain: List<Consultation>, onCorrect: () -> Unit, onCertificate: (() -> Unit)?) {
+private fun ConsultationChain(chain: List<Consultation>, onCorrect: () -> Unit, verbs: List<CardVerb>) {
     var showOlder by remember { mutableStateOf(false) }
     Column {
-        ConsultationCard(chain.first(), replacedAt = null, onCorrect = onCorrect, onCertificate = onCertificate)
+        ConsultationCard(chain.first(), replacedAt = null, onCorrect = onCorrect, verbs = verbs)
         if (chain.size > 1) {
             TextButton(onClick = { showOlder = !showOlder }) {
                 Text(stringResource(if (showOlder) Res.string.consultation_hide_versions else Res.string.consultation_show_versions, chain.size - 1))
@@ -235,9 +276,13 @@ private fun ConsultationChain(chain: List<Consultation>, onCorrect: () -> Unit, 
     }
 }
 
-/** One version. [replacedAt] marks it as replaced (R-12) and mutes it; only the current one can be corrected. */
+/**
+ * One version. [replacedAt] marks it as replaced (R-12) and mutes it; only the current one can be corrected and has
+ * [verbs], a row of text buttons under its content.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() -> Unit)?, onCertificate: (() -> Unit)? = null) {
+private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() -> Unit)?, verbs: List<CardVerb> = emptyList()) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     Surface(
@@ -246,45 +291,73 @@ private fun ConsultationCard(c: Consultation, replacedAt: Long?, onCorrect: (() 
         border = BorderStroke(1.dp, colors.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(16.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(c.reason, style = typography.titleMedium)
-                // R-11: who wrote it and when the patient was seen (its day only if no time was given, C26); a past
-                // visit also says when it was recorded, the time audit goes by.
-                val attended = c.attendedAt ?: c.createdAt
-                val late = localDay(attended) != localDay(c.createdAt)
-                Text(
-                    stringResource(Res.string.consultation_meta, c.authorName ?: c.authorEmail, if (c.attendedDayOnly) localDay(attended).display() else displayTime(attended)),
-                    style = typography.bodySmall, color = colors.onSurfaceVariant,
-                )
-                if (c.transcribedFromPaper || late) {
+        Column(Modifier.padding(16.dp)) {
+            Row {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(c.reason, style = typography.titleMedium)
+                    // R-11: who wrote it and when the patient was seen (its day only if no time was given, C26); a past
+                    // visit also says when it was recorded, the time audit goes by.
+                    val attended = c.attendedAt ?: c.createdAt
+                    val late = localDay(attended) != localDay(c.createdAt)
                     Text(
-                        stringResource(if (c.transcribedFromPaper) Res.string.consultation_from_paper else Res.string.consultation_recorded, displayTime(c.createdAt)),
+                        stringResource(Res.string.consultation_meta, c.authorName ?: c.authorEmail, if (c.attendedDayOnly) localDay(attended).display() else displayTime(attended)),
                         style = typography.bodySmall, color = colors.onSurfaceVariant,
                     )
+                    if (c.transcribedFromPaper || late) {
+                        Text(
+                            stringResource(if (c.transcribedFromPaper) Res.string.consultation_from_paper else Res.string.consultation_recorded, displayTime(c.createdAt)),
+                            style = typography.bodySmall, color = colors.onSurfaceVariant,
+                        )
+                    }
+                    replacedAt?.let {
+                        Text(stringResource(Res.string.consultation_replaced, displayTime(it)), style = typography.labelMedium, color = colors.error)
+                    }
+                    LabeledValue(Res.string.consultation_history, c.history)
+                    LabeledValue(Res.string.consultation_current_illness, c.currentIllness)
+                    LabeledValue(Res.string.consultation_vitals, vitalsText(c.vitals))
+                    LabeledValue(Res.string.consultation_exam, c.exam)
+                    c.diagnoses.forEach { d ->
+                        Text(
+                            stringResource(Res.string.consultation_diagnosis_line, d.code, d.description, stringResource(d.kind.label)),
+                            style = typography.bodyMedium,
+                        )
+                    }
+                    LabeledValue(Res.string.consultation_plan, c.plan)
                 }
-                replacedAt?.let {
-                    Text(stringResource(Res.string.consultation_replaced, displayTime(it)), style = typography.labelMedium, color = colors.error)
-                }
-                LabeledValue(Res.string.consultation_history, c.history)
-                LabeledValue(Res.string.consultation_current_illness, c.currentIllness)
-                LabeledValue(Res.string.consultation_vitals, vitalsText(c.vitals))
-                LabeledValue(Res.string.consultation_exam, c.exam)
-                c.diagnoses.forEach { d ->
-                    Text(
-                        stringResource(Res.string.consultation_diagnosis_line, d.code, d.description, stringResource(d.kind.label)),
-                        style = typography.bodyMedium,
-                    )
-                }
-                LabeledValue(Res.string.consultation_plan, c.plan)
+                OverflowMenu(listOfNotNull(onCorrect?.let { MenuAction(Res.string.consultation_correct, onClick = it) }))
             }
-            OverflowMenu(
-                listOfNotNull(
-                    onCorrect?.let { MenuAction(Res.string.consultation_correct, onClick = it) },
-                    onCertificate?.let { MenuAction(Res.string.rest_certificate_new, onClick = it) },
-                ),
-            )
+            if (verbs.isNotEmpty()) {
+                // Pulled back by the buttons' own padding so the first label lines up with the text above.
+                FlowRow(Modifier.padding(top = 8.dp).offset(x = (-12).dp)) {
+                    verbs.forEach { verb ->
+                        TextButton(onClick = verb.onClick, enabled = verb.enabled, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
+                            Icon(painterResource(verb.icon), null, Modifier.size(ButtonDefaults.IconSize))
+                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            Text(stringResource(verb.label))
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+/**
+ * «▸ 1 receta · 1 certificado · 1 consentimiento» under a consultation: what was issued from it, collapsed until
+ * clicked. Nothing is drawn when nothing was issued.
+ */
+@Composable
+private fun DocumentsToggle(prescriptions: Int, certificates: Int, consents: Int, open: Boolean, onToggle: () -> Unit) {
+    val parts = listOfNotNull(
+        prescriptions.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.consultation_documents_prescriptions, it, it) },
+        certificates.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.consultation_documents_certificates, it, it) },
+        consents.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.consultation_documents_consents, it, it) },
+    )
+    if (parts.isEmpty()) return
+    TextButton(onClick = onToggle, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
+        Icon(painterResource(if (open) Res.drawable.ic_expand_more else Res.drawable.ic_chevron_right), null, Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text(parts.joinToString(" · "))
     }
 }
 
@@ -332,10 +405,11 @@ private val ConsultationError.message get() = when (this) {
     ConsultationError.ATTENDED_TIME_INVALID -> Res.string.consultation_attended_time_invalid
 }
 
-/** New consultation or correction ([ConsultationDraft.replaces]); [onSave] gets it cleaned and valid. */
+/** New consultation or correction ([ConsultationDraft.replaces]), [allergies] on top; [onSave] gets it cleaned and valid. */
 @Composable
 private fun ConsultationDialog(
     initial: ConsultationDraft,
+    allergies: String?,
     saving: Boolean,
     onDismiss: () -> Unit,
     onSave: (Consultation) -> Unit,
@@ -372,6 +446,7 @@ private fun ConsultationDialog(
         onCancel = cancel,
         onBack = { step = steps[step.ordinal - 1] },
         onNext = next,
+        header = { AllergyStrip(allergies, Modifier.padding(bottom = 8.dp)) }, // R-43: in sight on every step
     ) {
         // R-12: say up front that the original is kept.
         if (initial.replaces != null) {

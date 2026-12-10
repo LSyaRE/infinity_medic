@@ -31,6 +31,8 @@ import org.jetbrains.compose.resources.stringResource
  * @param onCancel runs on Cancelar, Esc or Back. Ask before discarding typed data here.
  * @param onBack runs on Volver; the caller moves to the previous step.
  * @param onNext runs on Siguiente and on the last step's save; the caller validates and moves on or saves.
+ * @param header what must stay in sight on every step, above the fields and outside their scroll (the consultation
+ *   form's allergies); empty by default.
  * @param content the current step's fields, stacked in a scrolling column.
  */
 @Composable
@@ -46,6 +48,7 @@ fun StepDialog(
     onBack: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    header: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(
@@ -57,7 +60,8 @@ fun StepDialog(
             color = MaterialTheme.colorScheme.surfaceContainerLowest,
             modifier = modifier.padding(16.dp).widthIn(max = 560.dp).fillMaxWidth(),
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {
+            // Only the fields scroll: the title, the step, [header] and the buttons stay in sight.
+            Column(Modifier.padding(24.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(12.dp))
                 LinearProgressIndicator(progress = { (step + 1f) / stepCount }, modifier = Modifier.fillMaxWidth())
@@ -65,8 +69,9 @@ fun StepDialog(
                 Text(stringResource(Res.string.wizard_step, step + 1, stepCount, stepTitle), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(stepHint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(20.dp))
-                content()
+                Spacer(Modifier.height(16.dp))
+                header()
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp)) { content() }
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onCancel) { Text(stringResource(Res.string.action_cancel)) }

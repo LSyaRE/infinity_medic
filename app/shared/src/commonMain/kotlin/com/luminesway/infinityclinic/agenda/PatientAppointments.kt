@@ -18,11 +18,12 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * The «Citas» section of a patient's file (F8): upcoming appointments first, then past ones, each with its status
- * and what the account may do with it. Opening it logs a READ for the patient on the server (R-22). «Nueva cita» opens
- * the booking dialog with the patient filled in.
+ * and what the account may do with it. Opening it logs a READ for the patient on the server (R-22). «Nueva cita», the
+ * page's main action, opens the booking dialog with the patient filled in.
  *
  * @param onBack returns to the patient overview.
  * @param onOpenConsultation runs when the signed-in professional starts one of these appointments.
+ * @param newRequested the page action asked for «Nueva cita»: the booking dialog opens, then [onNewHandled] runs.
  */
 @Composable
 fun PatientAppointments(
@@ -35,6 +36,8 @@ fun PatientAppointments(
     onOpenConsultation: (Appointment) -> Unit,
     onSessionExpired: () -> Unit,
     modifier: Modifier = Modifier,
+    newRequested: Boolean = false,
+    onNewHandled: () -> Unit = {},
 ) {
     val api = remember { AgendaApi() }
     var appointments by remember { mutableStateOf<List<Appointment>?>(null) }
@@ -42,6 +45,12 @@ fun PatientAppointments(
     var reload by remember { mutableStateOf(0) }
     var booking by remember { mutableStateOf<BookingDraft?>(null) }
     var rescheduling by remember { mutableStateOf<Appointment?>(null) }
+    LaunchedEffect(newRequested) {
+        if (newRequested) {
+            booking = BookingDraft(document = patient.document)
+            onNewHandled()
+        }
+    }
     LaunchedEffect(patient.document, reload) {
         failed = false
         when (val result = api.appointments(token, clinic.id, null, null, document = patient.document)) {
@@ -51,14 +60,12 @@ fun PatientAppointments(
         }
     }
     Column(modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(stringResource(Res.string.patient_appointments_title, patient.displayLabel), onBack) {
-            Button(onClick = { booking = BookingDraft(document = patient.document) }) { Text(stringResource(Res.string.agenda_new)) }
-        }
+        SectionHeader(stringResource(Res.string.option_appointments_title), onBack)
         val list = appointments
         when {
             failed -> {
                 EmptyState(Res.drawable.ic_cloud_off, Res.string.agenda_error_title, Res.string.agenda_error_body)
-                Button(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
             }
             list == null -> CircularProgressIndicator()
             list.isEmpty() -> EmptyState(Res.drawable.ic_event, Res.string.patient_appointments_empty_title, Res.string.patient_appointments_empty_body)

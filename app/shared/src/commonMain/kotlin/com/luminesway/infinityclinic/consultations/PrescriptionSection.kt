@@ -16,6 +16,7 @@ import com.luminesway.infinityclinic.confidentialFileName
 import com.luminesway.infinityclinic.patients.DocumentType
 import com.luminesway.infinityclinic.rememberPdfSaver
 import com.luminesway.infinityclinic.sync.displayTime
+import com.luminesway.infinityclinic.ui.AllergyStrip
 import com.luminesway.infinityclinic.ui.CheckboxRow
 import com.luminesway.infinityclinic.ui.ConfirmDialog
 import com.luminesway.infinityclinic.ui.LoadingButton
@@ -29,7 +30,9 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * The prescriptions (R-43) written in one consultation, below its card. Anyone who sees clinical data sees them and
+ * The prescriptions (R-43) written in one consultation, below its card, shown while [expanded] (the card's documents
+ * toggle). «Recetar» on the card sends [newRequests]: each increment opens the new-prescription form, with the
+ * patient's [allergies] pinned on top (R-43). Anyone who sees clinical data sees them and
  * downloads their PDF; only [canPrescribe] staff (LOS art. 168) issue or reissue them. R-43: reissuing and voiding are
  * offered only on prescriptions [mayBeReplacedBy] the signed-in account (their author or the clinic's administrator).
  * R-12: nothing is edited; a voided or replaced prescription stays, marked. R-46: nothing here sends it to the patient.
@@ -40,8 +43,8 @@ import org.jetbrains.compose.resources.stringResource
  * @param hasDiagnosis whether [currentId] has a CIE‑10 diagnosis, which a controlled prescription needs.
  * @param myEmail the signed-in account; with [isClinicAdmin], who may void or reissue ([mayBeReplacedBy]).
  * @param onChanged runs after one is issued or voided, to reload the list.
- * @param canIssue false while the profile lacks what issuing needs (R-42): «Nueva receta» is disabled and reissuing
- *   hidden; voiding stays, since it issues nothing.
+ * @param canIssue false while the profile lacks what issuing needs (R-42): reissuing is hidden (the card disables
+ *   «Recetar»); voiding stays, since it issues nothing.
  */
 @Composable
 internal fun PrescriptionSection(
@@ -59,6 +62,9 @@ internal fun PrescriptionSection(
     snackbar: SnackbarHostState,
     onChanged: () -> Unit,
     onSessionExpired: () -> Unit,
+    expanded: Boolean,
+    newRequests: Int,
+    allergies: String?,
     canIssue: Boolean = true,
 ) {
     val api = remember { PrescriptionApi() }
@@ -67,7 +73,7 @@ internal fun PrescriptionSection(
     var voiding by remember { mutableStateOf<Prescription?>(null) }
     var saving by remember { mutableStateOf(false) }
     val shown = prescriptions.filter { it.status == PrescriptionStatus.EMITIDA && it.consultationId in consultationIds }
-    if (shown.isEmpty() && !canPrescribe) return
+    LaunchedEffect(newRequests) { if (newRequests > 0 && canPrescribe && canIssue) draft = PrescriptionDraft(currentId) }
 
     suspend fun notify(text: StringResource) {
         snackbar.currentSnackbarData?.dismiss()
@@ -88,11 +94,7 @@ internal fun PrescriptionSection(
         }
     }
 
-    Column(Modifier.padding(start = 24.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.prescriptions_title), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (canPrescribe) TextButton(onClick = { draft = PrescriptionDraft(currentId) }, enabled = canIssue) { Text(stringResource(Res.string.prescription_new)) }
-        }
+    if (expanded) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { p ->
             val newer = prescriptions.firstOrNull { it.id == p.replacedById }
             val replaceable = newer == null && p.mayBeReplacedBy(myEmail, isClinicAdmin)
@@ -116,7 +118,7 @@ internal fun PrescriptionSection(
     }
 
     draft?.let { initial ->
-        PrescriptionDialog(initial, documentType, hasDiagnosis, saving, onDismiss = { draft = null }, onSave = { send(it, Res.string.prescription_issued) })
+        PrescriptionDialog(initial, documentType, hasDiagnosis, allergies, saving, onDismiss = { draft = null }, onSave = { send(it, Res.string.prescription_issued) })
     }
     voiding?.let { p ->
         val uid = remember(p) { newUid() } // A08: one per confirmation, so a retry doesn't void twice
@@ -238,6 +240,7 @@ private fun PrescriptionDialog(
     initial: PrescriptionDraft,
     documentType: DocumentType?,
     hasDiagnosis: Boolean,
+    allergies: String?,
     saving: Boolean,
     onDismiss: () -> Unit,
     onSave: (Prescription) -> Unit,
@@ -254,53 +257,57 @@ private fun PrescriptionDialog(
         onDismissRequest = {},
         title = { Text(stringResource(if (initial.replaces == null) Res.string.prescription_new else Res.string.prescription_replace_title)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (initial.replaces != null) {
-                    Text(stringResource(Res.string.prescription_replace_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                CheckboxRow(d.controlled, { d = d.copy(controlled = it) }, stringResource(Res.string.prescription_controlled))
-                if (d.controlled) {
-                    Text(stringResource(Res.string.prescription_controlled_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                d.items.forEachIndexed { index, item ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
-                        Text(stringResource(Res.string.prescription_item, index + 1), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        if (d.items.size > 1) {
-                            IconButton(onClick = { d = d.copy(items = d.items.filterIndexed { i, _ -> i != index }) }) {
-                                Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.prescription_remove_item))
+            // R-43: the allergies stay in sight above the scrolling items.
+            Column {
+                AllergyStrip(allergies, Modifier.padding(bottom = 12.dp))
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    if (initial.replaces != null) {
+                        Text(stringResource(Res.string.prescription_replace_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    CheckboxRow(d.controlled, { d = d.copy(controlled = it) }, stringResource(Res.string.prescription_controlled))
+                    if (d.controlled) {
+                        Text(stringResource(Res.string.prescription_controlled_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    d.items.forEachIndexed { index, item ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                            Text(stringResource(Res.string.prescription_item, index + 1), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            if (d.items.size > 1) {
+                                IconButton(onClick = { d = d.copy(items = d.items.filterIndexed { i, _ -> i != index }) }) {
+                                    Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.prescription_remove_item))
+                                }
                             }
                         }
-                    }
-                    Field(item.generic, { setItem(index, item.copy(generic = it)) }, Res.string.prescription_generic)
-                    Field(item.brand, { setItem(index, item.copy(brand = it)) }, Res.string.prescription_brand)
-                    Field(item.concentration, { setItem(index, item.copy(concentration = it)) }, Res.string.prescription_concentration)
-                    Field(item.form, { setItem(index, item.copy(form = it)) }, Res.string.prescription_form)
-                    Field(item.route, { setItem(index, item.copy(route = it)) }, Res.string.prescription_route)
-                    Field(item.dose, { setItem(index, item.copy(dose = it)) }, Res.string.prescription_dose)
-                    Field(item.frequency, { setItem(index, item.copy(frequency = it)) }, Res.string.prescription_frequency)
-                    Field(item.days, { setItem(index, item.copy(days = it)) }, Res.string.prescription_days, keyboardType = KeyboardType.Number)
-                    // R-43: the quantity in numbers (spelled out on the PDF) next to its unit.
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            Field(
-                                item.amount, { setItem(index, item.copy(amount = it)) }, Res.string.prescription_amount,
-                                error = Res.string.prescription_error_amount.takeIf { attempted && item.amount.trim().toIntOrNull() !in 1..999 },
-                                keyboardType = KeyboardType.Number,
-                            )
+                        Field(item.generic, { setItem(index, item.copy(generic = it)) }, Res.string.prescription_generic)
+                        Field(item.brand, { setItem(index, item.copy(brand = it)) }, Res.string.prescription_brand)
+                        Field(item.concentration, { setItem(index, item.copy(concentration = it)) }, Res.string.prescription_concentration)
+                        Field(item.form, { setItem(index, item.copy(form = it)) }, Res.string.prescription_form)
+                        Field(item.route, { setItem(index, item.copy(route = it)) }, Res.string.prescription_route)
+                        Field(item.dose, { setItem(index, item.copy(dose = it)) }, Res.string.prescription_dose)
+                        Field(item.frequency, { setItem(index, item.copy(frequency = it)) }, Res.string.prescription_frequency)
+                        Field(item.days, { setItem(index, item.copy(days = it)) }, Res.string.prescription_days, keyboardType = KeyboardType.Number)
+                        // R-43: the quantity in numbers (spelled out on the PDF) next to its unit.
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.weight(1f)) {
+                                Field(
+                                    item.amount, { setItem(index, item.copy(amount = it)) }, Res.string.prescription_amount,
+                                    error = Res.string.prescription_error_amount.takeIf { attempted && item.amount.trim().toIntOrNull() !in 1..999 },
+                                    keyboardType = KeyboardType.Number,
+                                )
+                            }
+                            Box(Modifier.weight(2f)) { Field(item.quantity, { setItem(index, item.copy(quantity = it)) }, Res.string.prescription_unit) }
                         }
-                        Box(Modifier.weight(2f)) { Field(item.quantity, { setItem(index, item.copy(quantity = it)) }, Res.string.prescription_unit) }
+                        CheckboxRow(item.antimicrobial, { setItem(index, item.copy(antimicrobial = it)) }, stringResource(Res.string.prescription_antimicrobial))
                     }
-                    CheckboxRow(item.antimicrobial, { setItem(index, item.copy(antimicrobial = it)) }, stringResource(Res.string.prescription_antimicrobial))
-                }
-                if (!d.controlled) {
-                    TextButton(onClick = { d = d.copy(items = d.items + ItemDraft()) }) { Text(stringResource(Res.string.prescription_add_item)) }
-                }
-                Text(stringResource(Res.string.prescription_indications), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                Text(stringResource(Res.string.prescription_indications_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
-                Field(d.warningSigns, { d = d.copy(warningSigns = it) }, Res.string.prescription_warning_signs, multiline = true)
-                Field(d.recommendations, { d = d.copy(recommendations = it) }, Res.string.prescription_recommendations, multiline = true)
-                if (attempted) errors.distinct().forEach {
-                    Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (!d.controlled) {
+                        TextButton(onClick = { d = d.copy(items = d.items + ItemDraft()) }) { Text(stringResource(Res.string.prescription_add_item)) }
+                    }
+                    Text(stringResource(Res.string.prescription_indications), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                    Text(stringResource(Res.string.prescription_indications_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+                    Field(d.warningSigns, { d = d.copy(warningSigns = it) }, Res.string.prescription_warning_signs, multiline = true)
+                    Field(d.recommendations, { d = d.copy(recommendations = it) }, Res.string.prescription_recommendations, multiline = true)
+                    if (attempted) errors.distinct().forEach {
+                        Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         },

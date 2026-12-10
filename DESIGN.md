@@ -213,7 +213,7 @@ Per screen: `titleLarge` brand in the top bar → `headlineMedium` page title �
 - Widths in use: **<600dp** compact (phone: FAB, icon-only search, stacked forms), **≥560/600dp** two-column forms
   and tables with all columns, **≥1200dp** navigation rail instead of the ☰ drawer.
 - **The Fixed Primary Action Rule.** Each screen has **at most one filled button**, its main action, always in the
-  same place: **≥600dp** at the end of the page-title row (or of the `SectionHeader`); **<600dp** an extended FAB in
+  same place: **≥600dp** at the end of the page-title row (inside a patient, of the `PatientBand`); **<600dp** an extended FAB in
   the thumb zone. Same verb for the same action everywhere. Secondary actions are outlined or text buttons;
   row-level ones go behind ⋮.
 
@@ -300,7 +300,9 @@ screen follows:
   `CheckboxRow` (checkbox and its label as one toggle target; every yes/no option of a form),
   `StepDialog` (long form in steps: progress bar, "Paso n de m · …" and hint, Cancelar / Volver / Siguiente; new patient, consultation),
   `LabeledValue` (muted `labelMedium` label above its `bodyMedium` value; every read-only field, drops out when blank),
-  `SectionHeader` (back arrow, `headlineSmall` title and the main action at the end; every screen that replaces the patient overview),
+  `SectionHeader` (back arrow, `headlineSmall` title named like its overview tile, secondary controls at the end; every screen that replaces the patient overview),
+  `PatientBand` (the open patient's title row: «Pacientes ›» breadcrumb to the list, initials avatar, name in `headlineSmall` (document instead under R-08), "Doc. · edad · sucursal", the page action / ⋮ / ✕ at the end, `AllergyStrip` below for the health chain only; pinned above the overview and every patient section),
+  `AllergyStrip` (allergies in `errorContainer` with a warning icon and the word «Alergias:», never color alone; blank → muted "Alergias no registradas"; band, new-prescription dialog, consultation form, always in sight),
   `MfaCodeField` (second-factor code: number keyboard and sent on the sixth digit, or any keyboard when recovery codes are accepted; sign-in, enrolling, sync),
   `OverflowMenu` (⋮ with a row's secondary and destructive actions; draws nothing without actions),
   `WithTooltip` / `KeyHint` / `ShortcutsDialog` (`ui/Hints.kt`: shortcut hints, hidden without a keyboard),
@@ -322,9 +324,15 @@ screen follows:
   ↑/↓ move, Enter picks, Esc or a backdrop click closes. The trigger and the panel are one shared element
   (`sharedBounds`): opening lifts the control out of the header and morphs it into the panel, closing morphs it
   back. Search is never visible twice.
-- **Selected patient:** picking a patient in search replaces the empty state with the patient overview: initials
-  avatar, name, document · age, then one button per record section (personal details, medical history,
-  appointments, prescriptions, tests, allergies) in a 3/2/1-column grid by width. Search ignores accents and case.
+- **Selected patient:** picking a patient (search, table, agenda) replaces the page with the patient: the
+  `PatientBand` takes the page title's place (no "Pacientes" title above it) and stays pinned over the overview and
+  every section. The overview shows what needs fixing in the record (name to review, document type, representative;
+  the catastrophic-disease note only for the health chain, R-21), then one button per record section (personal
+  details, medical history, appointments, prescriptions, tests, allergies) in a 3/2/1-column grid by width. The page
+  action is the open section's: overview → "Nueva consulta" (health chain who attends patients) or "Nueva cita"
+  (everyone else); Historia clínica → "Nueva consulta"; Exámenes → "Nueva orden"; Citas → "Nueva cita"; Datos
+  personales and Alergias → "Editar"; Recetas → none. Never "Nuevo paciente" inside a patient. Search ignores
+  accents and case.
 - **Side menu:** a ☰ button left of the brand opens a modal navigation drawer (`AppDrawer.kt`): Inicio,
   Pacientes, Agenda, Clínicas, a divider, then Configuración; the current destination is highlighted. Esc or a backdrop
   click closes it. `MainScreen` is the shell (header, search, menu); only the body changes per destination.
@@ -333,10 +341,17 @@ screen follows:
   narrower, the document moves under the name. Footer: "Mostrando 1–5 de 12 registros" on the left, "Página [n] de 3"
   plus previous/next icon buttons on the right (disabled at the ends); 5 rows per page. The page number is an
   editable field: Enter or leaving it jumps there; a page beyond the last goes to the last.
-- **Consultations (`consultations/ConsultationsScreen.kt`):** "Historia clínica" in the overview opens them (health
-  chain only, R-21). One card per current consultation (reason, author · date, details); ⋮ → "Corregir" opens the
-  5-step form (motivo → signos vitales → examen → diagnósticos with `DiagnosisPicker` → plan) on its data and saves a
-  new version (R-12). "Ver versiones anteriores (n)" lists the replaced ones, muted and marked "Reemplazada el …".
+- **Consultations (`consultations/ConsultationsScreen.kt`):** "Historia clínica" in the overview opens a screen of
+  the same name (health chain only, R-21), newest consultation first. One card per current consultation (reason,
+  author · date, details) with a row of icon + verb text buttons for what the viewer may do from it: "Recetar",
+  "Certificado" (with diagnoses and a rest limit, R-44), "Consentimiento", "Exámenes" (opens a new order on that
+  consultation in Exámenes). What was issued from it sits collapsed behind one summary line ("› 1 receta ·
+  1 certificado · 1 consentimiento", none when nothing was issued); expanded, each document has its own ⋮. The
+  card's ⋮ → "Corregir" opens the 5-step form (motivo → signos vitales → examen → diagnósticos with
+  `DiagnosisPicker` → plan) on its data and saves a new version (R-12). "Ver versiones anteriores (n)" lists the
+  replaced ones, muted and marked "Reemplazada el …". The consultation form and the new-prescription dialog keep the
+  `AllergyStrip` on top, outside their scroll (R-43). "Recetas" in the overview is a read-only list with one muted
+  line saying prescriptions are issued from a consultation in Historia clínica.
 - **New patient modal (`NewPatientDialog.kt`):** opened by "Nuevo paciente", `Ctrl/⌘+N` or "Agregar nuevo paciente «…»"
   in search (prefills the name). A 4-step `StepDialog` (progress bar + "Paso n de 4 · título" + one-line hint) so it
   never shows more than ~4 fields at once: 1 Identificación (full name*, ID document*, date of birth* with picker
@@ -355,8 +370,8 @@ screen follows:
   top with the `RoleTag` of the active clinic under them, then "Mi perfil", "Atajos de teclado", "Cerrar sesión".
 - **Mi perfil** (account menu → its own page, not in the side menu): a live header (avatar 72dp, name with a role pill (`RoleTag`: administrator in `primaryContainer`, head and worker in `secondaryContainer`), "cargo ·
   sucursal · clínica"), then the clinic form's sections: *Datos personales* (photo, name, phone), *Datos
-  profesionales* (job/specialty, professional registration no.) with one "Guardar cambios" (Ctrl/⌘+S, discard guard
-  like the clinic editor); *Seguridad* (Cambiar contraseña: current + new twice, signs out other devices) and *Cuenta*
+  profesionales* (job/specialty, professional registration no.) with one "Guardar cambios" at the end of the page's
+  title row, "Cambios sin guardar" beside it (Ctrl/⌘+S, discard guard like the clinic editor); *Seguridad* (Cambiar contraseña: current + new twice, signs out other devices) and *Cuenta*
   (sign-in e-mail, read only; Eliminar cuenta). Everything is optional. The team list shows the name, e-mail and job.
 - **Clinics:** after sign-in, an account with no clinic sees "Crea tu clínica" (same centered layout as the login,
   capped at 640dp) with the clinic form, "Crear clínica" and "Cerrar sesión".
@@ -368,9 +383,9 @@ screen follows:
   not a pill, and focuses the new name), **Pacientes** (the sharing switch; the whole row toggles it). Two columns from 560dp, stacked below.
   Supporting lines are always reserved so fields don't jump. Errors appear on the first save attempt (a branch with
   an error gets a red outline) and the form scrolls to the first one. New/edit clinic is a **page** of Clínicas
-  (‹ back + "Nueva clínica"/"Editar clínica" as the title, no page action), not a modal. "Cambios sin guardar" sits
-  beside "Guardar", which stays disabled until something changes. Ctrl/⌘+S saves, Esc goes back; leaving with
-  changes by any path (‹, Cancelar, Esc, menu, rail, clinic switch) asks "¿Descartar los cambios?". Deleting is not
+  (‹ back + "Nueva clínica"/"Editar clínica" as the title, "Guardar" at the end of that title row), not a modal.
+  "Cambios sin guardar" sits beside "Guardar" (under the title below 600dp), which stays disabled until something changes. Ctrl/⌘+S saves, Esc goes back; leaving with
+  changes by any path (‹, Esc, menu, rail, clinic switch) asks "¿Descartar los cambios?". Deleting is not
   in the editor: it is in the row's ⋮ menu (confirm, then a snackbar "Se eliminó «X»" with Deshacer; the delete is logical). Deleting the active clinic opens the first
   remaining one, or "Crea tu clínica" if none is left.
 - **Row options live behind ⋮** (`OverflowMenu`), never as a row of buttons: Clínicas (Usar esta clínica, Editar,
@@ -400,7 +415,7 @@ screen follows:
   **Deshacer**. A red "Sin conexión" pill sits left of the avatar while the server is unreachable. Icon-only
   controls have tooltips; header and navigation controls draw a 2dp `primary` **focus ring** only after Tab/arrow keys, never after a click
   (`ui/Hints.kt: focusRing`). `?` / `F1` or "Atajos de teclado" in the account menu list every shortcut.
-- **Errors:** patients that fail to load show an empty state with "Reintentar" (plus a snackbar with the same
+- **Errors:** patients that fail to load show an empty state with an outlined "Reintentar" (plus a snackbar with the same
   action). Cancelling the new-patient wizard with anything typed asks "¿Descartar este paciente?" first. In "Clínicas" the page action
   becomes "Nueva clínica" (a new clinic becomes the active one). Logos are picked with FileKit and shrunk to 256 px PNG in the app.
 - **Patients:** load from the server for the active clinic (spinner while loading; switching clinics reloads). Saving keeps the modal open (button

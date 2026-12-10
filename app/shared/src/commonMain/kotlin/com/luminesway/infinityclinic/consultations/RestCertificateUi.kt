@@ -27,7 +27,7 @@ import org.jetbrains.compose.resources.stringResource
 /** One issued certificate (R-44) under its consultation; an annulled one says so (R-12) and can't be annulled again. */
 @Composable
 internal fun RestCertificateRow(cert: RestCertificate, onPdf: () -> Unit, onReplace: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
                 stringResource(Res.string.rest_certificate_row, cert.id, cert.from.display(), cert.to.display(), daysText(cert.days)),

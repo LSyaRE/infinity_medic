@@ -166,7 +166,6 @@
     <string name="clinic_branch_duplicate">There is already a branch with that name.</string>
     <string name="clinic_branches_list">Branches: %1$s</string>
     <string name="new_patient_branch">Registering branch *</string>
-    <string name="patient_branch">Registered at %1$s</string>
     <string name="clinic_section_identity">Identity</string>
     <string name="clinic_section_contact">Contact</string>
     <string name="clinic_section_contact_hint">Optional: you can fill them in later.</string>
@@ -555,7 +554,6 @@
     <string name="backup_failed_notice">Today’s backup failed. See Settings › Server › Backups.</string>
     <string name="backup_restore_failed_title">The backup could not be restored</string>
     <string name="backup_restore_failed_body">The data was left as it was before restoring.\n\nDetails: %1$s</string>
-    <string name="consultations_title">Consultations</string>
     <string name="consultations_empty_title">No consultations yet</string>
     <string name="consultations_empty_body">Record the first one with “New consultation”.</string>
     <string name="consultations_error_title">Couldn’t load the consultations</string>
@@ -636,7 +634,6 @@
     <string name="rest_certificate_issued">Certificate issued.</string>
     <string name="rest_certificate_issue_failed">Couldn’t issue the certificate. Check the data and try again.</string>
     <string name="rest_certificate_already_annulled">Someone already annulled that certificate. Its replacement is shown.</string>
-    <string name="prescriptions_title">Prescriptions</string>
     <string name="profile_incomplete_notice">Complete your professional profile to issue prescriptions and certificates. Missing: %1$s.</string>
     <string name="profile_incomplete_action">Go to profile</string>
     <string name="issuer_gap_name">name</string>
@@ -713,7 +710,6 @@
     <string name="pdf_sign_failed">Couldn't sign. Check the certificate and the password.</string>
     <string name="pdf_sign_confirm">Sign and save</string>
     <string name="pdf_save_unsigned">Save unsigned</string>
-    <string name="consents_title">Consents</string>
     <string name="consent_new">Informed consent</string>
     <string name="consent_status_accepted">Accepted</string>
     <string name="consent_status_refused">Refused</string>
@@ -823,7 +819,6 @@
     <string name="booking_taken">That slot was just taken. Pick another one.</string>
     <string name="booking_refused">Couldn't book: that slot is no longer available or you can't book for that professional.</string>
     <string name="booking_failed">Couldn't reach the server. Try again.</string>
-    <string name="patient_appointments_title">%1$s's appointments</string>
     <string name="patient_appointments_empty_title">No appointments</string>
     <string name="patient_appointments_empty_body">Use “New appointment” to book one.</string>
     <string name="patient_appointments_upcoming">Upcoming</string>
@@ -985,4 +980,23 @@
     <string name="chart_empty_body">Once the Agenda has appointments, you'll see here how many there were each day.</string>
     <string name="professionals_title">By professional</string>
     <string name="professional_column">Professional</string>
+    <string name="allergies_label">Allergies:</string>
+    <string name="allergies_not_recorded">Allergies not recorded</string>
+    <string name="prescriptions_issued_from_history">Prescriptions are issued from a consultation, in Medical history.</string>
+    <string name="consultation_verb_prescribe">Prescribe</string>
+    <string name="consultation_verb_certificate">Certificate</string>
+    <string name="consultation_verb_consent">Consent</string>
+    <string name="consultation_verb_exams">Tests</string>
+    <plurals name="consultation_documents_prescriptions">
+        <item quantity="one">%1$d prescription</item>
+        <item quantity="other">%1$d prescriptions</item>
+    </plurals>
+    <plurals name="consultation_documents_certificates">
+        <item quantity="one">%1$d certificate</item>
+        <item quantity="other">%1$d certificates</item>
+    </plurals>
+    <plurals name="consultation_documents_consents">
+        <item quantity="one">%1$d consent</item>
+        <item quantity="other">%1$d consents</item>
+    </plurals>
 </resources>

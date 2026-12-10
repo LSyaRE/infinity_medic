@@ -117,7 +117,8 @@ private fun ServerSettings(email: String) {
             },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            // Settings › Servidor keeps one filled button, «Sincronizar ahora» (desktop); the rest are outlined.
+            OutlinedButton(
                 onClick = { settings.updateServerUrl(normalized.takeIf { it != default }) },
                 enabled = normalized != null && !insecure && normalized != (settings.serverUrl ?: default),
             ) { Text(stringResource(Res.string.settings_server_save)) }

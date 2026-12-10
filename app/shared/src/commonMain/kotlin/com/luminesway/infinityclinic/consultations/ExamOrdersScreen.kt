@@ -64,10 +64,13 @@ private val ExamOrderError.message get() = when (this) {
  * Anyone in the health chain sees them, prints them (R-40) and attaches or opens the scanned result, once (R-12).
  * «New order» and «Annul» only for [ordersExams] staff (D-F9-1); annulling only their own orders unless
  * administrator ([mayBeAnnulledBy]). An order is written on one of the patient's consultations, the newest by default
- * (D-F9-3), so without consultations «New order» is disabled with the reason. The server logs every step (R-22).
+ * (D-F9-3), so without consultations a line says why there is nothing to write it on. The server logs every step (R-22).
+ * «Nueva orden» is the page's main action, drawn by the caller.
  *
  * @param onBack back to the patient overview.
  * @param onSessionExpired called when the server says the session ended.
+ * @param newRequested «Nueva orden» was asked (the page action, or «Exámenes» on a consultation): once the list has
+ *   loaded the form opens on consultation [newOn] (the newest when null), then [onNewHandled] runs.
  */
 @Composable
 fun ExamOrdersScreen(
@@ -79,6 +82,9 @@ fun ExamOrdersScreen(
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
     modifier: Modifier = Modifier,
+    newRequested: Boolean = false,
+    newOn: Long? = null,
+    onNewHandled: () -> Unit = {},
 ) {
     val clinicId = clinic.id
     val canOrder = clinic.myStaffType.ordersExams
@@ -98,11 +104,12 @@ fun ExamOrdersScreen(
         failed = false
         when (val result = api.list(token, clinicId, document)) {
             is ApiResult.Ok -> {
-                orders = result.value
-                // D-F9-3: the current version of each consultation, newest first, to write the order on.
+                // D-F9-3: the current version of each consultation, newest first, to write the order on. Before the
+                // orders, so a requested new order (which waits for them) finds its consultation.
                 (consultationApi.list(token, clinicId, document) as? ApiResult.Ok)?.let { c ->
                     consultations = versionChains(c.value).map { it.first() }.sortedByDescending { it.attendedAt ?: it.createdAt }
                 }
+                orders = result.value
             }
             ApiResult.SessionExpired -> onSessionExpired()
             else -> failed = true
@@ -111,6 +118,14 @@ fun ExamOrdersScreen(
     suspend fun notify(text: StringResource) {
         snackbar.currentSnackbarData?.dismiss()
         snackbar.showSnackbar(getString(text), withDismissAction = true)
+    }
+    LaunchedEffect(newRequested, orders) {
+        if (!newRequested || orders == null) return@LaunchedEffect
+        if (canOrder) {
+            val on = consultations.firstOrNull { it.id == newOn } ?: consultations.firstOrNull()
+            if (on != null) draft = ExamOrderDraft(on.id) else scope.launch { notify(Res.string.exam_no_consultation) }
+        }
+        onNewHandled()
     }
     val onSaved: (Boolean) -> Unit = { saved -> if (saved) scope.launch { notify(Res.string.exam_file_saved) } }
     val savePdf = rememberPdfSaver(onSaved)
@@ -153,13 +168,7 @@ fun ExamOrdersScreen(
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
-        SectionHeader(stringResource(Res.string.option_exams_title), onBack) {
-            if (canOrder) {
-                Button(onClick = { consultations.firstOrNull()?.let { draft = ExamOrderDraft(it.id) } }, enabled = consultations.isNotEmpty()) {
-                    Text(stringResource(Res.string.exam_new))
-                }
-            }
-        }
+        SectionHeader(stringResource(Res.string.option_exams_title), onBack)
         if (canOrder && orders != null && consultations.isEmpty()) {
             Text(
                 stringResource(Res.string.exam_no_consultation), style = MaterialTheme.typography.bodyMedium,
@@ -172,7 +181,7 @@ fun ExamOrdersScreen(
             failed -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(Res.drawable.ic_cloud_off, Res.string.exam_error_title, Res.string.consultations_error_body)
                 Spacer(Modifier.height(20.dp))
-                Button(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
+                OutlinedButton(onClick = { reload++ }) { Text(stringResource(Res.string.server_retry)) }
             }
             list == null -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             list.none { it.status == ExamOrderStatus.SOLICITADA } -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

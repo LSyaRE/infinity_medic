@@ -167,7 +167,6 @@
     <string name="clinic_branch_duplicate">Ya hay una sucursal con ese nombre.</string>
     <string name="clinic_branches_list">Sucursales: %1$s</string>
     <string name="new_patient_branch">Sucursal que lo registra *</string>
-    <string name="patient_branch">Registrado en %1$s</string>
     <string name="clinic_section_identity">Identidad</string>
     <string name="clinic_section_contact">Contacto</string>
     <string name="clinic_section_contact_hint">Opcionales: puedes completarlos después.</string>
@@ -556,7 +555,6 @@
     <string name="backup_failed_notice">El respaldo de hoy falló. Revisa Ajustes › Servidor › Respaldos.</string>
     <string name="backup_restore_failed_title">No se pudo restaurar el respaldo</string>
     <string name="backup_restore_failed_body">Los datos quedaron como estaban antes de restaurar.\n\nDetalle: %1$s</string>
-    <string name="consultations_title">Consultas</string>
     <string name="consultations_empty_title">Aún no hay consultas</string>
     <string name="consultations_empty_body">Registra la primera con «Nueva consulta».</string>
     <string name="consultations_error_title">No se pudieron cargar las consultas</string>
@@ -637,7 +635,6 @@
     <string name="rest_certificate_issued">Certificado emitido.</string>
     <string name="rest_certificate_issue_failed">No se pudo emitir el certificado. Revisa los datos e inténtalo de nuevo.</string>
     <string name="rest_certificate_already_annulled">Alguien ya anuló ese certificado. Se muestra el que lo reemplaza.</string>
-    <string name="prescriptions_title">Recetas</string>
     <string name="profile_incomplete_notice">Completa tu perfil profesional para emitir recetas y certificados. Falta: %1$s.</string>
     <string name="profile_incomplete_action">Ir al perfil</string>
     <string name="issuer_gap_name">nombre</string>
@@ -714,7 +711,6 @@
     <string name="pdf_sign_failed">No se pudo firmar. Revisa el certificado y la contraseña.</string>
     <string name="pdf_sign_confirm">Firmar y guardar</string>
     <string name="pdf_save_unsigned">Guardar sin firmar</string>
-    <string name="consents_title">Consentimientos</string>
     <string name="consent_new">Consentimiento informado</string>
     <string name="consent_status_accepted">Aceptado</string>
     <string name="consent_status_refused">Negado</string>
@@ -824,7 +820,6 @@
     <string name="booking_taken">Ese horario se acaba de ocupar. Elige otro.</string>
     <string name="booking_refused">No se pudo reservar: ese horario ya no está disponible o no puedes reservar para ese profesional.</string>
     <string name="booking_failed">No se pudo conectar con el servidor. Inténtalo de nuevo.</string>
-    <string name="patient_appointments_title">Citas de %1$s</string>
     <string name="patient_appointments_empty_title">Sin citas</string>
     <string name="patient_appointments_empty_body">Usa «Nueva cita» para reservar una.</string>
     <string name="patient_appointments_upcoming">Próximas</string>
@@ -986,4 +981,23 @@
     <string name="chart_empty_body">Cuando haya citas en la Agenda, aquí verás cuántas hubo cada día.</string>
     <string name="professionals_title">Por profesional</string>
     <string name="professional_column">Profesional</string>
+    <string name="allergies_label">Alergias:</string>
+    <string name="allergies_not_recorded">Alergias no registradas</string>
+    <string name="prescriptions_issued_from_history">Las recetas se emiten desde una consulta, en Historia clínica.</string>
+    <string name="consultation_verb_prescribe">Recetar</string>
+    <string name="consultation_verb_certificate">Certificado</string>
+    <string name="consultation_verb_consent">Consentimiento</string>
+    <string name="consultation_verb_exams">Exámenes</string>
+    <plurals name="consultation_documents_prescriptions">
+        <item quantity="one">%1$d receta</item>
+        <item quantity="other">%1$d recetas</item>
+    </plurals>
+    <plurals name="consultation_documents_certificates">
+        <item quantity="one">%1$d certificado</item>
+        <item quantity="other">%1$d certificados</item>
+    </plurals>
+    <plurals name="consultation_documents_consents">
+        <item quantity="one">%1$d consentimiento</item>
+        <item quantity="other">%1$d consentimientos</item>
+    </plurals>
 </resources>

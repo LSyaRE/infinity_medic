@@ -24,12 +24,13 @@ internal fun PatientSummary.hasBaseline(): Boolean =
  * medication, for the health chain only (R-21). Allergies come first and stand out (patient safety), in
  * `secondaryContainer`, never in `error`, which is kept for errors.
  *
- * Edits go through the patient form; the server keeps every replaced version (R-12), shown by [onShowHistory].
- * Without any of the four fields an [EmptyState] offers to record them.
+ * Edits go through the patient form («Editar», the page's main action, drawn by the caller); the server keeps every
+ * replaced version (R-12), shown by [onShowHistory]. Without any of the four fields an [EmptyState] offers to record them.
  *
  * @param onBack back to the patient overview.
  * @param onShowHistory opens the patient's change history ([PatientVersionsDialog]).
- * @param onEdit opens the patient form on its health step; null where the patient can't be edited from here.
+ * @param onRecord opens the patient form on its health step, from the empty state; null where the patient can't be
+ *   edited from here.
  */
 @Composable
 fun PatientBaselineScreen(
@@ -37,19 +38,18 @@ fun PatientBaselineScreen(
     onBack: () -> Unit,
     onShowHistory: () -> Unit,
     modifier: Modifier = Modifier,
-    onEdit: (() -> Unit)? = null,
+    onRecord: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 96.dp)) {
         SectionHeader(stringResource(PatientSection.ALLERGIES.title), onBack) {
             TextButton(onClick = onShowHistory) { Text(stringResource(Res.string.patient_versions)) }
-            if (patient.hasBaseline()) onEdit?.let { Button(onClick = it) { Text(stringResource(Res.string.action_edit)) } }
         }
         Spacer(Modifier.height(16.dp))
         if (!patient.hasBaseline()) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(Res.drawable.ic_warning, Res.string.baseline_empty_title, Res.string.baseline_empty_body)
-                onEdit?.let {
+                onRecord?.let {
                     Spacer(Modifier.height(20.dp))
                     Button(onClick = it) { Text(stringResource(Res.string.baseline_record)) }
                 }

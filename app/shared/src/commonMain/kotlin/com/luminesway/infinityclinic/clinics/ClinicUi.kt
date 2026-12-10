@@ -309,13 +309,14 @@ internal fun FormSection(
  * be removed before saving. Errors show after the first save attempt, then update live.
  * [onSubmit] gets a validated, cleaned clinic; the caller saves it and keeps the form up until the server answers.
  * [onDirtyChange] reports whether anything differs from [initial], so the caller can guard leaving; each increment
- * of [saveRequests] (e.g. Ctrl/⌘+S) acts like pressing the save button.
+ * of [saveRequests] (e.g. Ctrl/⌘+S) acts like pressing the save button. With [submitLabel] null the form draws no
+ * save button: the page has it in its title row and sends [saveRequests].
  */
 @Composable
 fun ClinicForm(
     initial: Clinic,
     saving: Boolean,
-    submitLabel: StringResource,
+    submitLabel: StringResource?,
     onSubmit: (Clinic) -> Unit,
     secondaryAction: @Composable RowScope.() -> Unit = {},
     onDirtyChange: (Boolean) -> Unit = {},
@@ -519,8 +520,7 @@ fun ClinicForm(
                 if (initial.id == 0L) StaffTypeChips(staffType, { staffType = it }, Res.string.clinic_my_staff_type)
             }
 
-            Spacer(Modifier.height(32.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (submitLabel != null) Row(Modifier.fillMaxWidth().padding(top = 32.dp), verticalAlignment = Alignment.CenterVertically) {
                 secondaryAction()
                 Spacer(Modifier.weight(1f))
                 if (dirty && initial.id != 0L) {
@@ -791,13 +791,13 @@ private fun ClinicRow(
 
 /**
  * New (id 0) or edit clinic as a page of the Clínicas section, not a modal: the form is long and deserves the room,
- * and nothing is lost to a stray click. [onCancel] goes back to the list. [footer] goes under the form (the danger zone).
+ * and nothing is lost to a stray click. Its save sits in the page's title row and arrives as [saveRequests]; the way
+ * back is the title row's ‹. [footer] goes under the form (the danger zone).
  */
 @Composable
 fun ClinicEditor(
     initial: Clinic,
     saving: Boolean,
-    onCancel: () -> Unit,
     onSave: (Clinic) -> Unit,
     onDirtyChange: (Boolean) -> Unit,
     saveRequests: Int,
@@ -808,8 +808,7 @@ fun ClinicEditor(
         Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 24.dp, bottom = 96.dp)) {
             Column(Modifier.widthIn(max = 720.dp)) {
                 ClinicForm(
-                    initial, saving, Res.string.clinic_save, onSave,
-                    secondaryAction = { TextButton(onClick = onCancel) { Text(stringResource(Res.string.action_cancel)) } },
+                    initial, saving, submitLabel = null, onSubmit = onSave,
                     onDirtyChange = onDirtyChange,
                     saveRequests = saveRequests,
                 )
