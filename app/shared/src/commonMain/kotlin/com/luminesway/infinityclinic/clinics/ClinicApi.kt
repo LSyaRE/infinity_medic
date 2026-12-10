@@ -32,6 +32,26 @@ class ClinicApi(
         }
     }
 
+    /** A13: the logo's bytes, which [list] leaves out (see [Clinic.logoHash]). [ApiResult.Failed] if it has none. */
+    suspend fun logo(token: String, clinicId: Long): ApiResult<ByteArray> = apiCall {
+        client.get("$baseUrl/clinics/$clinicId/logo") { bearerAuth(token) }
+    }
+
+    /** A13: removes the logo (a null [Clinic.logo] on [save] keeps it). Administrator only. Answers with the clinic as stored. */
+    suspend fun removeLogo(token: String, clinicId: Long): ApiResult<Clinic> = apiCall {
+        client.delete("$baseUrl/clinics/$clinicId/logo") { bearerAuth(token) }
+    }
+
+    /**
+     * Saves [clinic] as edited from [before] (A13): the logo goes only when it changed, and one removed in the form is
+     * removed apart, since a null logo keeps the stored one.
+     */
+    suspend fun save(token: String, clinic: Clinic, before: Clinic): ApiResult<Clinic> {
+        val saved = save(token, if (clinic.logo == before.logo) clinic.copy(logo = null) else clinic)
+        if (saved !is ApiResult.Ok || before.logo == null || clinic.logo != null) return saved
+        return removeLogo(token, saved.value.id)
+    }
+
     /** Soft delete: the server keeps it, and [restore] undoes it. Answers with the clinic as it was. */
     suspend fun delete(token: String, id: Long): ApiResult<Clinic> = apiCall {
         client.delete("$baseUrl/clinics/$id") { bearerAuth(token) }

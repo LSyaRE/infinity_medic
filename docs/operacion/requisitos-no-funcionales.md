@@ -46,6 +46,7 @@ Techos `ponytail:` que dependen de volumen (los de UI o idioma no), frente a las
 | Sin migraciones | `server/.../Database.kt:430` | No es de volumen; bloquea cambiar columnas | A07 (Flyway) |
 | Incidentes escaneados en Kotlin | `server/.../Database.kt:355` | No | — |
 | Binarios en la base | `server/.../Database.kt:340` (`ConsentAttachments`), `:374` (`ClinicExports`) | Probablemente en 1–2 años si el supuesto de escaneos es real (techo de A13: central > 20 GB o `backups/` > 50 GB) | A13 bloque O |
+| Logo en cada respuesta de `/clinics` | `server/.../clinics/ClinicRoutes.kt` (`answered`, `logoHash`) | Resuelto: viaja aparte por su hash, con `ETag` | A13 bloque L |
 
 ## Qué tarea usa cada fila
 

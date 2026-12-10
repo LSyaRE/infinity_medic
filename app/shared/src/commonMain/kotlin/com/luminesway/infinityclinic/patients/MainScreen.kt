@@ -313,7 +313,7 @@ fun MainScreen(
     fun saveClinic(draft: Clinic, edited: Clinic) {
         savingClinic = true
         scope.launch {
-            val result = clinicApi.save(session.token, edited)
+            val result = clinicApi.save(session.token, edited, before = draft)
             savingClinic = false
             when (result) {
                 is ApiResult.Ok -> {

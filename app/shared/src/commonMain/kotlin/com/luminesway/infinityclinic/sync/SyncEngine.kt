@@ -28,7 +28,10 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 
 enum class SyncKind { PROFILE, CLINIC, BRANCH, PATIENT }
@@ -88,7 +91,8 @@ class SyncFailure(val error: SyncError) : Exception(error.name)
 private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
 internal val PROFILE_FIELDS = listOf("name", "phone", "title", "acessRegistration", "photo", "cedula", "profession", "specialty")
-internal val CLINIC_FIELDS = listOf("name", "logo", "sharePatients", "taxId", "phone", "email")
+// A13: the logo by its hash; the clinic list doesn't carry the bytes, [write] copies them.
+internal val CLINIC_FIELDS = listOf("name", "logoHash", "sharePatients", "taxId", "phone", "email")
 internal val BRANCH_FIELDS = listOf("name", "address", "city", "phone", "typology", "ruesCode", "permitExpiresOn", "province")
 // nameNeedsReview isn't merged: each server clears it itself once the first surname is filled in. Nor contactErasedAt:
 // each server sets its own (R-32), and syncPatients answers an erasure on the other side instead of merging it.
@@ -506,7 +510,11 @@ class SyncEngine(
             SyncKind.PROFILE -> side.auth.saveProfile(side.token, side.profile().withFields(Profile.serializer(), merged, fields)).ok(side.remote)
             SyncKind.CLINIC -> {
                 val clinic = side.clinic(clinicId) ?: return
-                side.clinics.save(side.token, clinic.withFields(Clinic.serializer(), merged, fields)).ok(side.remote)
+                // A13: a null logo keeps this side's; a new hash brings the bytes from the other side, which has them.
+                val hash = merged["logoHash"]?.jsonPrimitive?.contentOrNull
+                val logo = if (hash == null || hash == clinic.logoHash) null else logoOf(if (side.remote) local else remote, target.clinicId)
+                side.clinics.save(side.token, clinic.withFields(Clinic.serializer(), merged, fields).copy(logo = logo)).ok(side.remote)
+                if (hash == null && clinic.logoHash != null) side.clinics.removeLogo(side.token, clinicId).ok(side.remote)
             }
             SyncKind.BRANCH -> {
                 val clinic = side.clinic(clinicId) ?: return
@@ -576,6 +584,12 @@ class SyncEngine(
             { s, c, d -> s.consents.list(s.token, c, d, syncPull = true) }, { s, c, d, r, at -> s.consents.create(s.token, c, d, r, at) },
             { it.id }, { it.authorEmail }, { it.createdAt }, { it.replacesId }, { it.consultationId },
         ) { r, replaces, consultation, _ -> r.copy(replacesId = replaces, consultationId = consultation!!) }
+    }
+
+    /** A13: the logo of local clinic [localId] as [side] stores it, in Base64. */
+    private suspend fun logoOf(side: Side, localId: Long): String? {
+        val id = if (side.remote) clinicMap[localId] ?: return null else localId
+        return Base64.encode(side.clinics.logo(side.token, id).ok(side.remote))
     }
 
     private suspend fun Side.profile(): Profile = auth.profile(token).ok(remote)
