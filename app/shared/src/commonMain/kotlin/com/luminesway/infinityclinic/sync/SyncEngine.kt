@@ -339,10 +339,13 @@ class SyncEngine(
     /**
      * Returns how many patients it went through. With [onlyBranch] (a local branch id) only that branch's patients go
      * up and come down. Clinical fields a member doesn't see (R-21) arrive empty on both sides, so they merge as
-     * unchanged, and each server keeps the stored ones on update.
+     * unchanged, and each server keeps the stored ones on update. A patient that leaves [onlyBranch] while still alive
+     * here (its member moved to another branch) is only forgotten from the base, never deleted on the server (C36,
+     * R-30, R-22): a later return to that branch merges without a base, asking instead of trusting an old one.
      */
     private suspend fun syncPatients(lid: Long, rid: Long, onlyBranch: Long? = null, progress: (Int) -> Unit): Int {
-        val mine = local.patientsOf(lid).filter { onlyBranch == null || it.branchId == onlyBranch }.toMutableList()
+        val all = local.patientsOf(lid)
+        val mine = all.filter { onlyBranch == null || it.branchId == onlyBranch }.toMutableList()
         val theirs = remote.patientsOf(rid).associateBy { it.document }
         val uploaded = mine.size
         mine.forEachIndexed { i, p ->
@@ -394,7 +397,8 @@ class SyncEngine(
         for (k in base.keys.filter { it.startsWith(prefix) }) {
             val document = k.removePrefix(prefix)
             if (mine.none { it.document == document }) {
-                if (document in theirs) remote.patients.delete(remoteToken, rid, document).ok(true)
+                // Still alive here but out of this member's branch (it was moved, R-21): forgotten, not deleted there (C36, R-30).
+                if (all.none { it.document == document } && document in theirs) remote.patients.delete(remoteToken, rid, document).ok(true)
                 base -= k
             }
         }

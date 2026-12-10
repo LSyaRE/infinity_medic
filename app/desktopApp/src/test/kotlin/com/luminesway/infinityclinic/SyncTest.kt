@@ -1,5 +1,6 @@
 package com.luminesway.infinityclinic
 
+import com.luminesway.infinityclinic.audit.AccessAction
 import com.luminesway.infinityclinic.auth.AuthApi
 import com.luminesway.infinityclinic.auth.AuthResult
 import com.luminesway.infinityclinic.auth.Profile
@@ -242,6 +243,51 @@ class SyncTest {
         assertEquals("Penicilina", rPatients.getValue("1700000001").allergies) // not lost on the server
         assertEquals("Penicilina", patients.list(owner, norte.id).value().single { it.document == "1700000001" }.allergies) // nor here
         assertEquals(1, rClinics.list(ownerRemote).value().size) // the worker created no clinic
+    }
+
+    /**
+     * R-30, R-22 (C36): a member moved to another branch doesn't delete its old branch's patients on the server; a
+     * patient really deleted here still is.
+     */
+    @Test
+    fun aMemberMovedToAnotherBranchDoesntDeleteItsOldBranchOnTheServer() = runBlocking {
+        val here = startServer()
+        val there = startServer()
+        val files = mutableMapOf<String, String>()
+        val storage = object : SyncStorage {
+            override fun read(name: String) = files[name]
+            override fun write(name: String, text: String) { files[name] = text }
+        }
+        suspend fun account(email: String) = (AuthApi(server = { here }).register(email, "secreto123") as AuthResult.Success).session.token
+        val clinics = ClinicApi(server = { here })
+        val patients = PatientApi(server = { here })
+        val owner = account("doc@clinica.com")
+        val worker = account("recepcion@clinica.com")
+        val norte = clinics.save(owner, Clinic(name = "Norte", branches = listOf(Branch(name = "Matriz", address = "Av. 1"), Branch(name = "Sur", address = "Av. 2")))).value()
+        val matriz = norte.branches.single { it.name == "Matriz" }.id
+        clinics.addMember(owner, norte.id, Member("recepcion@clinica.com", Role.WORKER, matriz, staffType = StaffType.RECEPCION)).value()
+        val ana = PatientSummary(firstSurname = "Torres", firstName = "Ana", document = "1700000001", birthDate = LocalDate(1990, 1, 1), sex = Sex.FEMALE, branchId = matriz)
+        patients.create(owner, norte.id, ana).value()
+        patients.create(owner, norte.id, ana.copy(firstSurname = "Pérez", firstName = "Luis", document = "1700000002")).value()
+        suspend fun sync(email: String, token: String) = SyncController(storage, there, email, token, localUrl = { here }).apply {
+            assertTrue(connect("secreto123"))
+            sync()
+            assertNull(error)
+        }
+        sync("doc@clinica.com", owner)
+        sync("recepcion@clinica.com", worker) // the worker's base now holds Ana and Luis
+
+        patients.delete(owner, norte.id, "1700000002").value() // a real deletion here
+        val sur = norte.branches.single { it.name == "Sur" }.id
+        clinics.updateMember(owner, norte.id, Member("recepcion@clinica.com", Role.WORKER, sur, staffType = StaffType.RECEPCION)).value()
+        sync("recepcion@clinica.com", worker)
+
+        val ownerRemote = connectRemote(there, "doc@clinica.com", "secreto123")
+        val rNorte = ClinicApi(server = { there }).list(ownerRemote).value().single()
+        val alive = PatientApi(server = { there }).list(ownerRemote, rNorte.id).value().map { it.document }
+        assertEquals(listOf("1700000001"), alive) // Ana left the worker's branch, not the clinic; Luis was deleted
+        val deletes = ClinicApi(server = { there }).accessLog(ownerRemote, rNorte.id).value().entries.filter { it.action == AccessAction.DELETE }
+        assertEquals(listOf("1700000002"), deletes.map { it.document })
     }
 
     /**
